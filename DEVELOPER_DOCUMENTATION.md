@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.4 (Stable, Maintainable & Debuggable Production Hardening — Modular BFF, Shared Bridge per Account, FFmpeg & Tile Cache Guards, Structured Logger + `X-Request-Id`, React `ErrorBoundary`, Automated Test Suite)  
+> **Versi Dokumen:** 2.5 (Fase 1–3 Production Hardening Selesai 100% — Modular BFF & Modular Frontend `live/` + `reports/`, Shared Bridge per Account, FFmpeg & Tile Cache Guards, Structured Logger + `X-Request-Id`, React `ErrorBoundary`, Automated Test Suite)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -149,7 +149,14 @@ mdvr-production-dashboard/
             ├── AppLoader.tsx             # Reusable loader (AppLoader, InlineButtonLoader, FullScreenLoader via Portal tanpa kotak pembatas)
             ├── BrandPendulumLoader.tsx   # Animasi HTML5 Canvas 3-DOF Triple Pendulum berlogo MineSafeDrive (740x740 1:1 HiDPI)
             ├── LoginPage.tsx             # Split-screen terpisah & proporsional (lg:items-stretch) dengan logo MineSafeDrive (tanpa mengekspos URL server upstream) + tombol Install PWA
-            ├── LiveOperationsView.tsx    # 6 KPI cards sejajar, feed alarm (+100 Load More), escalation banner, bulk ACK/validate, map card
+            ├── LiveOperationsView.tsx    # Orkestrator tab Live Operations (state filter, map modal, bulk actions)
+            ├── live/                     # Sub-komponen modular Live Operations
+            │   ├── FatigueEscalationBanner.tsx  # Banner eskalasi High Risk Fatigue (#657/#673 >= 2 dalam 30m)
+            │   ├── LiveKpiStrip.tsx             # 6 KPI cards sejajar (Armada Online, Open, Critical, Overspeed, True/False, Belum Validasi)
+            │   ├── LiveAlarmFeedPanel.tsx       # Panel feed alarm 24 jam, filter lengkap, tombol bulk ACK/validate, & +100 Load More
+            │   ├── LiveMapCard.tsx              # Kartu FleetMap + tombol Custom Map + quick-toggle multi-layer GeoTIFF
+            │   ├── FleetStatusPanel.tsx         # Kartu Status Unit Production (tab Semua/Online/Offline, pencarian, SignalBars)
+            │   └── BulkValidateModal.tsx        # Modal validasi massal True/False Alarm (cakupan filter/semua + remark)
             ├── AlarmDetailDrawer.tsx     # Drawer detail alarm, foto/video, sticky validation footer (T/F), Review Mode + Auto-Next
             ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, legend, multi-layer GeoTIFF
             ├── CustomMapManagerModal.tsx # Drag-and-drop upload GeoTIFF, toggle multi-layer, opacity, urutan, zoom, custom confirm hapus
@@ -157,7 +164,17 @@ mdvr-production-dashboard/
             ├── PwaInstallButton.tsx      # Tombol Install App (Chrome/Edge/Android) & panduan Add to Home Screen iOS Safari
             ├── SignalBars.tsx            # Visualisasi 4-bar kekuatan sinyal GSM/WiFi/Ethernet
             ├── SnapshotThumbnail.tsx     # Komponen thumbnail anti-broken-icon + auto-retry upload tertunda
-            ├── ReportsView.tsx           # Dashboard analitik & reporting (isolated blocking vs silent SSE load) + CSV export + print
+            ├── ReportsView.tsx           # Orkestrator tab Reports & Analytics (isolated blocking vs silent SSE load)
+            ├── reports/                  # Sub-komponen & helper modular Reports & Analytics
+            │   ├── reportUtils.ts               # RangePreset, computeRange, ChartTheme, formatter tanggal/bucket, & heatmapCellClass
+            │   ├── ReportsFilterToolbar.tsx     # Preset periode, filter dimensi, DateTimeRangePicker custom, aksi CSV/Print, & Quick-Jump
+            │   ├── ReportsKpiSection.tsx        # 4 KPI operasional + 4 KPI validasi interaktif & Akurasi AI
+            │   ├── DmsShiftAnalyticsCard.tsx    # Analitik Jam Rawan DMS, Shift Siang vs Malam, 24h Heatmap, & Stacked BarChart
+            │   ├── SeverityAndEventCharts.tsx   # Tren Severity, Distribusi Jenis Alarm, & Perbandingan Validasi True vs False
+            │   ├── SafetyScorecardTable.tsx     # Tabel interaktif Safety Scorecard Armada (badge risiko & klik filter unit)
+            │   ├── DailyAlarmTrendCard.tsx      # LineChart Agregat Tren Alarm Harian (Total & Validasi / Per Kategori)
+            │   ├── SpeedAnalyticsCard.tsx       # Average Speed Armada & Deteksi Overspeed (Per Unit / Tren Harian)
+            │   └── AlarmDetailTableCard.tsx     # Tabel detail alarm terpaginasi + link Google Maps + tombol Unduh CSV
             └── FleetView.tsx             # Tabel status detail seluruh armada dengan SignalBars & Jaringan / Signal resmi MS06
 ```
 
@@ -675,7 +692,7 @@ Beberapa peningkatan strategis yang direkomendasikan untuk fase pengembangan ber
    - Data `tracker.dvrInfo` dari `POST /Location/GetAllLastLocations` sudah menyertakan URL `rtmp://` dan `wsPort` / `wssPort` (`34010`/`34011`) untuk tiap channel kamera — dapat dikembangkan menjadi fitur *Live Camera Preview* di dashboard.
 4. **Audit Trail & Role-Based Access Control (RBAC):**
    - Menambahkan tabel `audit_logs` untuk mencatat histori aksi dispatcher (siapa mengubah status, memvalidasi, atau menghapus custom map) serta pemisahan hak akses *Admin Site* (boleh upload/hapus GeoTIFF) vs *Dispatcher* (hanya melihat & toggle layer).
-5. **CI/CD Pipeline & Modularisasi Komponen Frontend Besar:**
-   - Otomatiskan eksekusi `npm test` + `npm run build:web` pada GitHub Actions saat setiap pull request/push. Untuk fase refactor frontend berikutnya, komponen besar (`ReportsView.tsx` & `LiveOperationsView.tsx`) dapat dipecah menjadi sub-komponen chart/filter yang lebih kecil.
+5. **CI/CD Pipeline (GitHub Actions):**
+   - Otomatiskan eksekusi `npm test` + `npm run build:web` pada GitHub Actions saat setiap pull request/push (seluruh **Fase 1–3** — Stability, Debuggability, dan Maintainability termasuk modularisasi BFF & frontend `live/` + `reports/` — telah selesai 100%).
 6. **PWA Phase 2 (Web Push Notification Background) & Native Wrapper Opsional:**
    - Menambahkan VAPID Web Push API pada Service Worker (`sw.js`) agar notifikasi alarm kritis tetap masuk saat tab/browser tertutup, serta opsi pembungkusan native (Tauri untuk Desktop / Capacitor untuk Android-iOS) bila suatu saat diperlukan distribusi via Store.

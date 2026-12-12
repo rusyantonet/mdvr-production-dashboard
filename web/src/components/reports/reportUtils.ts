@@ -1,0 +1,97 @@
+export type RangePreset = 'today' | '24h' | '3d' | '7d' | '14d' | '30d' | 'custom';
+
+export interface ChartTheme {
+  axisColor: string;
+  gridColor: string;
+  tooltipStyle: {
+    backgroundColor: string;
+    borderColor: string;
+    color: string;
+    borderRadius: string;
+    fontSize: string;
+    boxShadow: string;
+  };
+}
+
+export function buildChartTheme(darkMode: boolean): ChartTheme {
+  return {
+    axisColor: darkMode ? '#94a3b8' : '#475569',
+    gridColor: darkMode ? '#1e293b' : '#e2e8f0',
+    tooltipStyle: {
+      backgroundColor: darkMode ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.98)',
+      borderColor: darkMode ? '#334155' : '#cbd5e1',
+      color: darkMode ? '#f1f5f9' : '#0f172a',
+      borderRadius: '12px',
+      fontSize: '12px',
+      boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.35)',
+    },
+  };
+}
+
+export function toLocalDateTimeInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function computeRange(preset: RangePreset, customFrom: string, customTo: string) {
+  const now = new Date();
+  if (preset === 'custom') {
+    const fDate = customFrom ? new Date(customFrom) : null;
+    const tDate = customTo ? new Date(customTo) : null;
+    const fromValid = fDate && !Number.isNaN(fDate.getTime()) ? fDate : null;
+    const toValid = tDate && !Number.isNaN(tDate.getTime()) ? tDate : null;
+    const invalidOrder = Boolean(fromValid && toValid && fromValid.getTime() > toValid.getTime());
+    return {
+      from: fromValid ? fromValid.toISOString() : undefined,
+      to: toValid ? toValid.toISOString() : undefined,
+      invalidOrder,
+    };
+  }
+  if (preset === 'today') {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false };
+  }
+  const hoursMap = { '24h': 24, '3d': 72, '7d': 168, '14d': 336, '30d': 720 };
+  const start = new Date(now.getTime() - hoursMap[preset] * 3600 * 1000);
+  return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false };
+}
+
+export function formatDayShort(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return ymd;
+  return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+}
+
+export function formatBucketLabel(bucket: string, granularity: 'hour' | 'day'): string {
+  if (granularity === 'hour') {
+    const d = new Date(bucket);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+  }
+  return bucket;
+}
+
+export const BAR_COLORS: Record<string, string> = {
+  critical: '#ef4444',
+  high: '#f97316',
+  medium: '#eab308',
+  low: '#38bdf8',
+};
+
+export function heatmapCellClass(intensity: number, count: number): string {
+  if (count === 0) {
+    return 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 border-slate-200 dark:border-slate-800';
+  }
+  if (intensity >= 0.75) {
+    return 'bg-red-600 text-white border-red-500 shadow-sm shadow-red-600/30';
+  }
+  if (intensity >= 0.5) {
+    return 'bg-orange-500 text-white border-orange-400';
+  }
+  if (intensity >= 0.25) {
+    return 'bg-amber-400/90 text-slate-950 border-amber-400';
+  }
+  return 'bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-500/35';
+}
