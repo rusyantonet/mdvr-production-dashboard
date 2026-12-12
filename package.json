@@ -1,0 +1,17 @@
+{
+  "name": "mdvr-production-dashboard",
+  "version": "1.0.0",
+  "description": "Production Web Dashboard & Reporting terhubung ke Meitrack MS06 OpenAPI",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "build:web": "npm --prefix web run build",
+    "dev:web": "npm --prefix web run dev",
+    "install:web": "npm --prefix web install"
+  },
+  "dependencies": {
+    "geotiff": "^3.0.5",
+    "geotiff-geokeys-to-proj4": "^2026.12.12",
+    "proj4": "^2.23.0"
+  }
+}

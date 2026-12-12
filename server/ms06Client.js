@@ -1,0 +1,956 @@
+'use strict';
+
+const http = require('http');
+const https = require('https');
+const crypto = require('crypto');
+
+const EVENT_NAMES = {
+  1: 'SOS_PRESSED',
+  2: 'INPUT_2_ACTIVE',
+  3: 'INPUT_3_ACTIVE',
+  4: 'INPUT_4_ACTIVE',
+  5: 'INPUT_5_ACTIVE',
+  6: 'INPUT_6_ACTIVE',
+  7: 'INPUT_7_ACTIVE',
+  8: 'INPUT_8_ACTIVE',
+  118: 'INPUT_9_ACTIVE',
+  9: 'INPUT_1_INACTIVE',
+  10: 'INPUT_2_INACTIVE',
+  11: 'INPUT_3_INACTIVE',
+  12: 'INPUT_4_INACTIVE',
+  13: 'INPUT_5_INACTIVE',
+  14: 'INPUT_6_INACTIVE',
+  15: 'INPUT_7_INACTIVE',
+  16: 'INPUT_8_INACTIVE',
+  119: 'INPUT_9_INACTIVE',
+  17: 'LOW_BATTERY',
+  18: 'LOW_EXTERNAL_POWER',
+  19: 'SPEEDING',
+  20: 'ENTER_GEOFENCE',
+  21: 'EXIT_GEOFENCE',
+  22: 'EXTERNAL_POWER_ON',
+  23: 'EXTERNAL_POWER_OFF',
+  24: 'NO_GPS_SIGNAL',
+  25: 'GPS_SIGNAL_RECOVERY',
+  26: 'ENTER_SLEEP',
+  27: 'EXIT_SLEEP',
+  28: 'GPS_ANTENNA_CUT',
+  29: 'DEVICE_REBOOT',
+  31: 'HEARTBEAT',
+  32: 'CORNERING',
+  33: 'TRACK_BY_DISTANCE',
+  34: 'REPLY_CURRENT',
+  35: 'TRACK_BY_TIME_INTERVAL',
+  36: 'TOW',
+  37: 'RFID',
+  39: 'PHOTO',
+  41: 'STOP_MOVING',
+  42: 'START_MOVING',
+  44: 'GSM_JAMMED',
+  50: 'TEMP_HIGH',
+  51: 'TEMP_LOW',
+  52: 'FULL_FUEL',
+  53: 'LOW_FUEL',
+  54: 'FUEL_THEFT',
+  63: 'NO_GSM_JAMMED',
+  70: 'REJECT_INCOMING_CALL',
+  71: 'GET_LOCATION_BY_CALL',
+  72: 'AUTO_ANSWER_INCOMING_CALL',
+  78: 'IMPACT',
+  82: 'FUEL_FILLING',
+  83: 'ULTRASONIC_DROP',
+  87: 'TPMS_ALARM',
+  90: 'SHARP_TURN_LEFT',
+  91: 'SHARP_TURN_RIGHT',
+  94: 'OUTPUT_1_ACTIVE',
+  95: 'OUTPUT_2_ACTIVE',
+  96: 'OUTPUT_3_ACTIVE',
+  97: 'OUTPUT_4_ACTIVE',
+  98: 'OUTPUT_5_ACTIVE',
+  159: 'OUTPUT_6_ACTIVE',
+  160: 'OUTPUT_7_ACTIVE',
+  161: 'OUTPUT_8_ACTIVE',
+  99: 'OUTPUT_1_INACTIVE',
+  100: 'OUTPUT_2_INACTIVE',
+  101: 'OUTPUT_3_INACTIVE',
+  102: 'OUTPUT_4_INACTIVE',
+  103: 'OUTPUT_5_INACTIVE',
+  162: 'OUTPUT_6_INACTIVE',
+  163: 'OUTPUT_7_INACTIVE',
+  164: 'OUTPUT_8_INACTIVE',
+  117: 'PEOPLE_COUNTER',
+  122: 'SD_STATE',
+  128: 'ROLLOVER',
+  129: 'HARSH_BREAKING',
+  130: 'HARSH_ACCELERATION',
+  133: 'IDLE_OVERTIME',
+  134: 'IDLE_RECOVERY',
+  135: 'FATIGIE_DRIVING',
+  136: 'NOT_ENOUGH_REST',
+  138: 'SPEED_REC0VERY',
+  139: 'MAINTENANCE_NOTICE',
+  144: 'IGNITION_ON',
+  145: 'IGNITION_OFF',
+  165: 'BLUETOOTH_ALARM',
+  192: 'EXT_INPUT',
+  576: 'CH_1_VIDEO_LOSS',
+  577: 'CH2_VIDEO_LOSS',
+  578: 'CH3_VIDEO_LOSS',
+  579: 'CH4_VIDEO_LOSS',
+  580: 'CH5_VIDEO_LOSS',
+  581: 'CH_6_VIDEO_LOSS',
+  608: 'STORAGE_FAILURE',
+  609: 'STORAGE_FULL',
+  610: 'CH1_VIDEO_RECOVERY',
+  611: 'CH2_VIDEO_RECOVERY',
+  612: 'CH3_VIDEO_RECOVERY',
+  613: 'CH4_VIDEO_RECOVERY',
+  614: 'CH5_VIDEO_RECOVERY',
+  615: 'CH6_VIDEO_RECOVERY',
+  647: 'FACE_ID_ALARM',
+  // ADAS Events (Meitrack MDVR)
+  648: 'FORWARD_COLLISION',
+  650: 'PEDESTRIAN_COLLISION',
+  651: 'LANE_DEPARTURE_LEFT',
+  652: 'LANE_DEPARTURE_RIGHT',
+  653: 'TO_CLOSE_VEHICLE_AHEAD',
+  // DMS Events (Meitrack MDVR)
+  655: 'PHONE_CALL',
+  656: 'SMOKING',
+  657: 'FATIGUE_LEVEL1',
+  658: 'YAWNING',
+  659: 'DISTRACTED_DRIVING',
+  660: 'DRIVER_OFF_POSITION',
+  661: 'CAMERA_COVERED',
+  662: 'IR_BLOCK',
+  663: 'SEATBELT_NOT_BUCKLED',
+  673: 'FATIGUE_LEVEL2',
+  // BSD Events (Meitrack MDVR)
+  669: 'BSD_FRONT',
+  670: 'BSD_BEHIND',
+  671: 'BSD_LEFT',
+  672: 'BSD_RIGHT',
+};
+
+function getEventName(code) {
+  return EVENT_NAMES[code] || `EVENT_${code}`;
+}
+
+const ALLOWED_ALARM_CATEGORIES = new Set(['DMS', 'ADAS', 'BSD', 'OVERSPEED']);
+
+function getAlarmCategory(code) {
+  if (code >= 669 && code <= 672) return 'BSD';
+  if (code === 647 || (code >= 655 && code <= 673)) return 'DMS';
+  if (code >= 648 && code <= 653) return 'ADAS';
+  if (code === 1) return 'SOS';
+  if (code === 19) return 'OVERSPEED';
+  return 'DEVICE_ALERT';
+}
+
+function isAllowedAlarmCategory(category) {
+  return ALLOWED_ALARM_CATEGORIES.has(category);
+}
+
+const ALLOWED_ALARM_CODES = Object.keys(EVENT_NAMES)
+  .map((k) => Number(k))
+  .filter((code) => isAllowedAlarmCategory(getAlarmCategory(code)));
+
+// Kode event fatigue untuk Escalation Fatigue Berulang (strict: #657 Fatigue L1 & #673 Fatigue L2)
+const FATIGUE_ESCALATION_CODES = new Set([657, 673]);
+const SEVERE_FATIGUE_CODES = new Set([657, 673]);
+
+function isFatigueAlarmCode(code) {
+  return FATIGUE_ESCALATION_CODES.has(Number(code));
+}
+
+function isSevereFatigueCode(code) {
+  return SEVERE_FATIGUE_CODES.has(Number(code));
+}
+
+function formatMs06LocalPlus8(dateInput) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  // MS06 web login menggunakan timezone=480 (UTC+8 / WITA)
+  const local = new Date(d.getTime() + 8 * 3600 * 1000);
+  return (
+    `${local.getUTCFullYear()}-${pad2(local.getUTCMonth() + 1)}-${pad2(local.getUTCDate())}` +
+    `+${pad2(local.getUTCHours())}:${pad2(local.getUTCMinutes())}:${pad2(local.getUTCSeconds())}`
+  );
+}
+
+function parseMs06Plus8ToMs(str) {
+  if (!str || str === '-') return null;
+  const iso = String(str).trim().replace(' ', 'T') + '+08:00';
+  const ms = new Date(iso).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function parseMs06HandleState(str) {
+  if (!str) return null;
+  const s = String(str).trim();
+  if (!s || s === '-' || /^unconfirmed$/i.test(s) || /unhandle/i.test(s)) return null;
+  const m = s.match(/^Confirmed\s*\(([^)]+)\)(?:\((.*)\))?$/i);
+  if (!m) return null;
+  const typeStr = m[1].trim().toLowerCase();
+  const isTrueAlarm = !typeStr.includes('false') && !typeStr.includes('misinform');
+  const remark = (m[2] || '').trim();
+  return { isTrueAlarm, remark };
+}
+
+function getAlarmSeverity(code) {
+  if ([1, 650, 657, 661, 662, 673, 670].includes(code)) return 'critical';
+  if ([19, 648, 651, 652, 653, 655, 663, 671, 672].includes(code)) {
+    return 'high';
+  }
+  if ([656, 658, 659, 660, 669].includes(code)) return 'medium';
+  return 'low';
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function formatMs06Utc(dateInput) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  const yy = String(d.getUTCFullYear()).slice(-2);
+  return `${yy}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}`;
+}
+
+function parseMs06UtcToIso(str) {
+  if (!str) return null;
+  const cleaned = String(str).trim().replace(' ', 'T');
+  const iso = cleaned.endsWith('Z') ? cleaned : `${cleaned}Z`;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function parseObdStream(base64Str) {
+  if (!base64Str) return { connectedChannels: [], networkDesc: '' };
+  try {
+    const decoded = Buffer.from(base64Str, 'base64').toString('utf8');
+    // Contoh: "0XA049:111000|0XA04B:1,TDD LTE"
+    let connectedChannels = [];
+    let networkDesc = '';
+    for (const part of decoded.split('|')) {
+      const [key, val] = part.split(':');
+      if (!key || !val) continue;
+      if (key.toUpperCase() === '0XA049') {
+        connectedChannels = [];
+        for (let i = 0; i < val.length; i++) {
+          if (val[i] === '1') connectedChannels.push(i + 1);
+        }
+      } else if (key.toUpperCase() === '0XA04B') {
+        const segs = val.split(',');
+        networkDesc = segs.slice(1).join(',').trim() || val.trim();
+      }
+    }
+    return { connectedChannels, networkDesc };
+  } catch {
+    return { connectedChannels: [], networkDesc: '' };
+  }
+}
+
+function extractMediaFromAlarm(rawAlarm) {
+  const loc = rawAlarm.tracker_location || {};
+  const mediaInfos = loc.event_detail?.mediaInfos || [];
+  let snapshotFile = null;
+  let videoFile = null;
+  let channel = null;
+
+  for (const m of mediaInfos) {
+    const name = m.showName || (m.name ? m.name.split(/[\\/]/).pop() : null);
+    if (!name) continue;
+    if (m.type === 0 || /\.(jpg|jpeg|png)$/i.test(name)) {
+      snapshotFile = snapshotFile || name;
+      channel = channel ?? m.chn ?? null;
+    } else if (m.type === 1 || /\.(avmsg|mp4|avi|h264)$/i.test(name)) {
+      videoFile = videoFile || name;
+      channel = channel ?? m.chn ?? null;
+    }
+  }
+
+  // Fallback ke extend_alarm_info jika mediaInfos kosong
+  const extInfo = loc.extend_alarm_info || loc.event_detail?.extendStr || '';
+  if (extInfo && (!snapshotFile || !videoFile)) {
+    for (const token of extInfo.split(',')) {
+      const t = token.trim();
+      if (!snapshotFile && /\.(jpg|jpeg|png)$/i.test(t)) snapshotFile = t;
+      if (!videoFile && /\.(avmsg|mp4|avi)$/i.test(t)) videoFile = t;
+    }
+  }
+
+  const imei = loc.sn_imei_id || '';
+  if (!snapshotFile && !videoFile) return null;
+
+  return {
+    channel,
+    snapshotFile,
+    snapshotUrl: snapshotFile
+      ? `/api/media/download?imei=${encodeURIComponent(imei)}&file=${encodeURIComponent(snapshotFile)}`
+      : null,
+    videoFile,
+    videoUrl: videoFile
+      ? `/api/media/download?imei=${encodeURIComponent(imei)}&file=${encodeURIComponent(videoFile)}&playable=1`
+      : null,
+    videoDownloadUrl: videoFile
+      ? `/api/media/download?imei=${encodeURIComponent(imei)}&file=${encodeURIComponent(videoFile)}&download=1`
+      : null,
+  };
+}
+
+function normalizeAlarm(rawAlarm, trackerMap = new Map()) {
+  const loc = rawAlarm.tracker_location || {};
+  const gps = loc.gps_info || {};
+  const imei = String(loc.sn_imei_id || '');
+  const tracker = trackerMap.get(imei);
+  const eventCode = Number(rawAlarm.meitrackeventid ?? loc.alarm_id ?? 0);
+  const eventName = getEventName(eventCode);
+  const occurredAt =
+    parseMs06UtcToIso(gps.l_datetime) ||
+    parseMs06UtcToIso(loc.r_datetime) ||
+    new Date().toISOString();
+  const receivedAt = parseMs06UtcToIso(loc.r_datetime) || occurredAt;
+  const obd = parseObdStream(loc.obd_stream);
+
+  const alarmKey = `${imei}:${loc.id || occurredAt}:${eventCode}`;
+
+  return {
+    alarmKey,
+    ms06Id: loc.id ?? null,
+    ms06Completed: Boolean(rawAlarm.completed),
+    imei,
+    trackerName: loc.tracker_name || tracker?.tracker_name || `MDVR-${imei.slice(-4)}`,
+    trackerType: tracker?.tracker_type_name || 'MD600',
+    eventCode,
+    eventName,
+    category: getAlarmCategory(eventCode),
+    severity: getAlarmSeverity(eventCode),
+    occurredAt,
+    receivedAt,
+    latitude: typeof gps.latitude === 'number' ? Number(gps.latitude.toFixed(6)) : null,
+    longitude: typeof gps.longitude === 'number' ? Number(gps.longitude.toFixed(6)) : null,
+    speedKmh: typeof gps.speed === 'number' ? gps.speed : 0,
+    altitudeM: typeof gps.altitude === 'number' ? gps.altitude : null,
+    headingDeg: typeof gps.azimuth === 'number' ? gps.azimuth : null,
+    satellites: typeof gps.satellite_number === 'number' ? gps.satellite_number : null,
+    gpsValid: Boolean(gps.gps_valid),
+    gsmSignal: typeof loc.gsm_signal === 'number' ? loc.gsm_signal : null,
+    mileageM: typeof loc.journey === 'number' ? loc.journey : null,
+    runTimeSec: typeof loc.run_time === 'number' ? loc.run_time : null,
+    networkType: obd.networkDesc || 'CELLULAR',
+    connectedChannels: obd.connectedChannels,
+    media: extractMediaFromAlarm(rawAlarm),
+  };
+}
+
+function normalizeDevice(tracker, lastLoc, onlineThresholdMs = 300000, webLocItem = null) {
+  const imei = String(tracker.sn_imei_id || webLocItem?.tracker?.imei || '');
+  const gps = lastLoc?.gps_info || {};
+  const wl = webLocItem?.lastLoc || null;
+  const wt = webLocItem?.tracker || null;
+
+  // Prioritaskan data realtime dari Web MS06 (/Location/GetAllLastLocations) agar 100% sama dengan server production
+  const webReceivedMs = wl?.receivedTime ? parseMs06Plus8ToMs(wl.receivedTime) : null;
+  const webGpsMs = wl?.gpsTime ? parseMs06Plus8ToMs(wl.gpsTime) : null;
+  const webLastSeenAt =
+    webReceivedMs !== null
+      ? new Date(webReceivedMs).toISOString()
+      : webGpsMs !== null
+      ? new Date(webGpsMs).toISOString()
+      : null;
+
+  const openApiLastSeenAt =
+    parseMs06UtcToIso(lastLoc?.r_datetime) ||
+    parseMs06UtcToIso(gps.l_datetime) ||
+    null;
+
+  const lastSeenAt = webLastSeenAt || openApiLastSeenAt;
+
+  // Status online 100% mengikuti field lastLoc.online dari server production MS06 (fallback ke threshold hanya jika webLoc kosong)
+  const online =
+    wl && typeof wl.online === 'boolean'
+      ? Boolean(wl.online)
+      : lastSeenAt
+      ? Date.now() - new Date(lastSeenAt).getTime() <= onlineThresholdMs
+      : false;
+
+  const obd = parseObdStream(lastLoc?.obd_stream);
+
+  const lat =
+    typeof wl?.latitude === 'number' && wl.latitude !== 0
+      ? Number(wl.latitude.toFixed(6))
+      : typeof gps.latitude === 'number'
+      ? Number(gps.latitude.toFixed(6))
+      : null;
+  const lng =
+    typeof wl?.longitude === 'number' && wl.longitude !== 0
+      ? Number(wl.longitude.toFixed(6))
+      : typeof gps.longitude === 'number'
+      ? Number(gps.longitude.toFixed(6))
+      : null;
+
+  const speedKmh =
+    typeof wl?.speed === 'number'
+      ? wl.speed
+      : typeof gps.speed === 'number'
+      ? gps.speed
+      : 0;
+  const headingDeg =
+    typeof wl?.direction === 'number'
+      ? wl.direction
+      : typeof gps.azimuth === 'number'
+      ? gps.azimuth
+      : 0;
+  const satellites =
+    typeof wl?.satellites === 'number'
+      ? wl.satellites
+      : typeof gps.satellite_number === 'number'
+      ? gps.satellite_number
+      : null;
+  const hdop =
+    typeof wl?.hdop === 'number'
+      ? Number(wl.hdop.toFixed(1))
+      : typeof gps.hdop === 'number'
+      ? Number(gps.hdop.toFixed(1))
+      : null;
+  const gsmSignal =
+    typeof wl?.gsmsignal === 'number'
+      ? wl.gsmsignal
+      : typeof lastLoc?.gsm_signal === 'number'
+      ? lastLoc.gsm_signal
+      : null;
+  const mileageM =
+    typeof wl?.journey === 'number'
+      ? wl.journey
+      : typeof lastLoc?.journey === 'number'
+      ? lastLoc.journey
+      : null;
+  const runTimeSec =
+    typeof wl?.runtime === 'number'
+      ? wl.runtime
+      : typeof lastLoc?.run_time === 'number'
+      ? lastLoc.run_time
+      : null;
+  const eventCode = wl?.eventId ?? lastLoc?.alarm_id ?? null;
+  const networkType =
+    (wl?.currentNetwork && String(wl.currentNetwork).trim()) || obd.networkDesc || '-';
+
+  return {
+    imei,
+    trackerName: tracker.tracker_name || wt?.name || lastLoc?.tracker_name || `MDVR-${imei.slice(-4)}`,
+    trackerType: tracker.tracker_type_name || wt?.typeName || 'MD600',
+    firmware: tracker.tracker_firmware_version || wt?.firmware || '-',
+    channelCount: Number(tracker.chnum || wt?.channel_num || 6),
+    channels: tracker.channels || '1,2,3,4,5,6',
+    expiredAt: tracker.tracker_expired_time || wt?.expTime || null,
+    online,
+    lastSeenAt,
+    latitude: lat,
+    longitude: lng,
+    speedKmh,
+    headingDeg,
+    altitudeM:
+      typeof wl?.altitude === 'number'
+        ? wl.altitude
+        : typeof gps.altitude === 'number'
+        ? gps.altitude
+        : null,
+    satellites,
+    hdop,
+    gpsValid: wl ? Boolean(wl.gpsAvailable) : Boolean(gps.gps_valid),
+    gsmSignal,
+    mileageM,
+    runTimeSec,
+    lastEventCode: eventCode,
+    lastEventName: eventCode ? getEventName(eventCode) : null,
+    networkType,
+    connectedChannels: obd.connectedChannels,
+    gsmStation: wl?.stationID || lastLoc?.gsm_station_id || null,
+  };
+}
+
+class Ms06Client {
+  constructor({ baseUrl, userId, password, strictSsl = false, timeoutMs = 20000 }) {
+    this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
+    this.userId = userId;
+    this.password = password;
+    this.strictSsl = strictSsl;
+    this.timeoutMs = timeoutMs;
+    this.token = null;
+    this.tokenAcquiredAt = 0;
+    this.loginPromise = null;
+    // Web MS06 JWT + sssid (untuk endpoint validasi alarm /Alarm/AddAndUpdateAlarmHandlerModle)
+    this.webToken = null;
+    this.webSssid = null;
+    this.webTokenAcquiredAt = 0;
+    this.webLoginPromise = null;
+  }
+
+  _request(urlStr, { method = 'GET', headers = {}, body = null } = {}) {
+    return new Promise((resolve, reject) => {
+      const parsedUrl = new URL(urlStr);
+      const transport = parsedUrl.protocol === 'https:' ? https : http;
+      const bodyBuf =
+        body === null || body === undefined
+          ? null
+          : Buffer.isBuffer(body)
+          ? body
+          : Buffer.from(String(body), 'utf8');
+
+      const finalHeaders = { ...headers };
+      if (bodyBuf !== null && finalHeaders['Content-Length'] === undefined && finalHeaders['content-length'] === undefined) {
+        finalHeaders['Content-Length'] = bodyBuf.length;
+      }
+
+      const req = transport.request(
+        parsedUrl,
+        {
+          method,
+          headers: finalHeaders,
+          rejectUnauthorized: this.strictSsl,
+          timeout: this.timeoutMs,
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            resolve({
+              status: res.statusCode || 500,
+              headers: res.headers,
+              body: Buffer.concat(chunks),
+            });
+          });
+        }
+      );
+      req.on('error', reject);
+      req.on('timeout', () => {
+        req.destroy();
+        reject(new Error(`MS06_TIMEOUT: ${parsedUrl.pathname}`));
+      });
+      if (bodyBuf !== null) {
+        req.write(bodyBuf);
+      }
+      req.end();
+    });
+  }
+
+  _requestRaw(urlStr) {
+    return this._request(urlStr, { method: 'GET' });
+  }
+
+  async _getJson(urlStr) {
+    const res = await this._requestRaw(urlStr);
+    const text = res.body.toString('utf8');
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(`MS06_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+    }
+    return { status: res.status, json };
+  }
+
+  async ensureToken(forceRefresh = false) {
+    // Refresh otomatis setiap 25 menit atau bila diminta paksa
+    const ageMs = Date.now() - this.tokenAcquiredAt;
+    if (!forceRefresh && this.token && ageMs < 25 * 60 * 1000) {
+      return this.token;
+    }
+    if (this.loginPromise) return this.loginPromise;
+
+    this.loginPromise = (async () => {
+      const qs = new URLSearchParams({
+        userid: this.userId,
+        password: this.password,
+      });
+      const url = `${this.baseUrl}/openapi/api/Login?${qs.toString()}`;
+      const { json } = await this._getJson(url);
+      if (!json?.state || !json?.value) {
+        throw new Error(`MS06_LOGIN_FAILED: ${json?.message || json?.errorMessage || 'Unknown'}`);
+      }
+      this.token = json.value;
+      this.tokenAcquiredAt = Date.now();
+      return this.token;
+    })();
+
+    try {
+      return await this.loginPromise;
+    } finally {
+      this.loginPromise = null;
+    }
+  }
+
+  async _authedGetJson(pathStr, queryObj = {}) {
+    const exec = async (forceRefresh) => {
+      const token = await this.ensureToken(forceRefresh);
+      const sp = new URLSearchParams();
+      sp.set('Token', token);
+      for (const [k, v] of Object.entries(queryObj)) {
+        if (v !== undefined && v !== null) sp.set(k, String(v));
+      }
+      const url = `${this.baseUrl}${pathStr}?${sp.toString()}`;
+      return this._getJson(url);
+    };
+
+    const first = await exec(false);
+    const msg = String(first.json?.message || first.json?.errorMessage || '').toLowerCase();
+    if (first.json && first.json.state === false && (msg.includes('token') || msg.includes('auth'))) {
+      return exec(true);
+    }
+    return first;
+  }
+
+  async getTrackers() {
+    const { json } = await this._authedGetJson('/openapi/api/Tracker');
+    if (!json?.state) {
+      throw new Error(`MS06_TRACKERS_ERR: ${json?.message || json?.errorMessage}`);
+    }
+    return Array.isArray(json.value) ? json.value : [];
+  }
+
+  async getLastLocations(imeis) {
+    if (!imeis || imeis.length === 0) return [];
+    const results = [];
+    const batchSize = 50;
+    for (let i = 0; i < imeis.length; i += batchSize) {
+      const slice = imeis.slice(i, i + batchSize);
+      const { json } = await this._authedGetJson('/openapi/api/LastLocation', {
+        Imeis: slice.join(','),
+      });
+      if (json?.state && Array.isArray(json.value)) {
+        results.push(...json.value);
+      }
+    }
+    return results;
+  }
+
+  async getHistoryAlarms({ imeis, beginDate, endDate, alarmTypes = '', startIdx = 0, limit = 0 }) {
+    if (!imeis || imeis.length === 0) return [];
+    const beginStr = formatMs06Utc(beginDate);
+    const endStr = formatMs06Utc(endDate);
+    const results = [];
+    const batchSize = 25;
+
+    for (let i = 0; i < imeis.length; i += batchSize) {
+      const slice = imeis.slice(i, i + batchSize);
+      const { json } = await this._authedGetJson('/openapi/api/HistoryAlarm', {
+        Imeis: slice.join(','),
+        BeginGMT: beginStr,
+        EndGMT: endStr,
+        AlarmTypes: alarmTypes,
+        StartIdx: startIdx,
+        Limit: limit,
+      });
+      if (json?.state && Array.isArray(json.value)) {
+        results.push(...json.value);
+      }
+    }
+    return results;
+  }
+
+  async searchFtpFiles({ imei, channels = 0, startDate, endDate, fileType = 1 }) {
+    const { json } = await this._authedGetJson('/openapi/api/Stream/SearchFTPFile', {
+      imei,
+      channels,
+      startTime: formatMs06Utc(startDate),
+      endTime: formatMs06Utc(endDate),
+      filetype: fileType,
+      alarmtype: '',
+      adasalarmtype: '',
+    });
+    if (!json?.state) return [];
+    return Array.isArray(json.value) ? json.value : [];
+  }
+
+  async downloadMedia(imei, filename) {
+    const url = `${this.baseUrl}/openapi/api/Download?f=${encodeURIComponent(imei)},${encodeURIComponent(filename)}`;
+    return this._requestRaw(url);
+  }
+
+  async ensureWebAuth(forceRefresh = false) {
+    // Refresh JWT web MS06 setiap 20 menit atau bila diminta paksa
+    const ageMs = Date.now() - this.webTokenAcquiredAt;
+    if (!forceRefresh && this.webToken && this.webSssid && ageMs < 20 * 60 * 1000) {
+      return { token: this.webToken, sssid: this.webSssid };
+    }
+    if (this.webLoginPromise) return this.webLoginPromise;
+
+    this.webLoginPromise = (async () => {
+      const boundary = `----Ms06FormBoundary${crypto.randomBytes(8).toString('hex')}`;
+      const fields = {
+        language: 'en-us',
+        timezone: '480',
+        useraccount: this.userId,
+        password: this.password,
+        domain: 'localhost',
+        platform: 'web',
+      };
+      const parts = [];
+      for (const [key, val] of Object.entries(fields)) {
+        parts.push(
+          `--${boundary}\r\n` +
+            `Content-Disposition: form-data; name="${key}"\r\n\r\n` +
+            `${val}\r\n`
+        );
+      }
+      parts.push(`--${boundary}--\r\n`);
+      const formBody = Buffer.from(parts.join(''), 'utf8');
+
+      const res = await this._request(`${this.baseUrl}/Login/UserLoginWithCaptcha`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          Accept: 'application/json, text/plain, */*',
+          language: 'en-us',
+          'x-account': '',
+        },
+        body: formBody,
+      });
+
+      const text = res.body.toString('utf8');
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error(`MS06_WEB_LOGIN_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+      }
+      if (!json?.state || !json?.value?.userToken || !json?.value?.sssid) {
+        throw new Error(
+          `MS06_WEB_LOGIN_FAILED: ${json?.message || json?.errorMessage || 'Gagal mendapatkan token Web MS06'}`
+        );
+      }
+
+      this.webToken = json.value.userToken;
+      this.webSssid = json.value.sssid;
+      this.webTokenAcquiredAt = Date.now();
+      return { token: this.webToken, sssid: this.webSssid };
+    })();
+
+    try {
+      return await this.webLoginPromise;
+    } finally {
+      this.webLoginPromise = null;
+    }
+  }
+
+  async validateAlarm({ alarmInfoAutoId, isTrueAlarm, remark = '' }) {
+    const cleanId = String(alarmInfoAutoId || '').trim();
+    if (!cleanId) {
+      throw new Error('MS06_INVALID_ALARM_ID: alarm_info_auto_id kosong');
+    }
+
+    const exec = async (forceRefresh) => {
+      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+      const handlerObj = {
+        handler_remark: String(remark || '').trim(),
+        is_misinformation: !Boolean(isTrueAlarm),
+        alarm_info_auto_id: cleanId,
+      };
+      const payload = JSON.stringify({
+        ...handlerObj,
+        alarmHandler: handlerObj,
+      });
+
+      const url = `${this.baseUrl}/Alarm/AddAndUpdateAlarmHandlerModle?sAccount=${encodeURIComponent(sssid)}`;
+      const res = await this._request(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-account': sssid,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/plain, */*',
+          language: 'en-us',
+        },
+        body: payload,
+      });
+
+      const text = res.body.toString('utf8');
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error(`MS06_VALIDATE_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+      }
+      return { status: res.status, json };
+    };
+
+    let result = await exec(false);
+    const errMsg = String(result.json?.message || result.json?.errorMessage || '').toLowerCase();
+    if (
+      result.status === 401 ||
+      (result.json && result.json.state === false && (errMsg.includes('token') || errMsg.includes('auth') || errMsg.includes('login')))
+    ) {
+      result = await exec(true);
+    }
+
+    if (result.status !== 200 || result.json?.state === false) {
+      throw new Error(
+        `MS06_VALIDATE_FAILED (HTTP ${result.status}): ${result.json?.message || result.json?.errorMessage || 'Unknown error'}`
+      );
+    }
+
+    return {
+      state: true,
+      message: result.json?.message || 'success',
+      alarmInfoAutoId: cleanId,
+      isMisinformation: !Boolean(isTrueAlarm),
+      raw: result.json,
+    };
+  }
+
+  async getValidatedAlarmsFromReport({ imeis, beginDate, endDate }) {
+    if (!imeis || imeis.length === 0) return [];
+    const startStr = formatMs06LocalPlus8(beginDate);
+    const endStr = formatMs06LocalPlus8(endDate);
+    const alarmIds = ALLOWED_ALARM_CODES.join(',');
+    const url =
+      `${this.baseUrl}/Report/Alarm/Total` +
+      `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=5000&total=true&alarmIds=${alarmIds}`;
+
+    const exec = async (forceRefresh) => {
+      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+      const res = await this._request(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-account': sssid,
+          'X-Imeis': imeis.join(','),
+          Accept: 'application/json, text/plain, */*',
+          language: 'en-us',
+        },
+      });
+      const text = res.body.toString('utf8');
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error(`MS06_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+      }
+      return { status: res.status, json };
+    };
+
+    let result = await exec(false);
+    if (result.status === 401) {
+      result = await exec(true);
+    }
+    if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+      return [];
+    }
+
+    const detailBlock = result.json.value.find((b) => b.type === 'Total.Detail');
+    if (!detailBlock || !Array.isArray(detailBlock.device)) return [];
+
+    const validated = [];
+    for (const dev of detailBlock.device) {
+      for (const row of dev.rows || []) {
+        const parsed = parseMs06HandleState(row.handle_state);
+        if (!parsed) continue;
+        const occurredMs = parseMs06Plus8ToMs(row.start_time);
+        const eventCode = Number(row.event_id);
+        if (!occurredMs || !Number.isFinite(eventCode)) continue;
+        const handleTimeMs = parseMs06Plus8ToMs(row.handle_time);
+        validated.push({
+          monitorObject: String(row.monitor_object || dev.monitor_object || '').trim(),
+          eventCode,
+          occurredMs,
+          isTrueAlarm: parsed.isTrueAlarm,
+          remark: parsed.remark,
+          handlerUser: row.handle && row.handle !== '-' ? String(row.handle).trim() : 'MS06',
+          handlerTime: handleTimeMs ? new Date(handleTimeMs).toISOString() : null,
+        });
+      }
+    }
+    return validated;
+  }
+
+  async getAllWebLastLocations({ onlyOnline = false } = {}) {
+    const payload = JSON.stringify({
+      onlinePlanPar: {
+        type: 1,
+        onlineType: 1,
+        onlineInterval: 1,
+        isOfflineWhenSleep: false,
+        positioningSpeedOffline: false,
+        offlineSpeedCondition: 15,
+        offlineTimeCondition: 15,
+      },
+      vehicleParkingPar: { isEnable: false, speed: 15 },
+      onlyOnline: Boolean(onlyOnline),
+      compress: false,
+      fields: [
+        'tracker.sssid',
+        'tracker.name',
+        'tracker.imei',
+        'tracker.typeName',
+        'lastLoc.latitude',
+        'lastLoc.longitude',
+        'lastLoc.gpsTime',
+        'lastLoc.speed',
+        'lastLoc.direction',
+        'lastLoc.gpsAvailable',
+        'lastLoc.stationID',
+        'lastLoc.online',
+        'lastLoc.receivedTime',
+        'lastLoc.gsmsignal',
+        'lastLoc.eventId',
+        'lastLoc.trackerState',
+        'lastLoc.satellites',
+        'lastLoc.hdop',
+        'lastLoc.runtime',
+        'lastLoc.journey',
+        'lastLoc.currentNetwork',
+        'lastLoc.altitude',
+      ],
+    });
+
+    const exec = async (forceRefresh) => {
+      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+      const res = await this._request(`${this.baseUrl}/Location/GetAllLastLocations`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-account': sssid,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/plain, */*',
+          language: 'en-us',
+        },
+        body: payload,
+      });
+      const text = res.body.toString('utf8');
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error(`MS06_WEBLOC_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+      }
+      return { status: res.status, json };
+    };
+
+    let result = await exec(false);
+    if (result.status === 401) {
+      result = await exec(true);
+    }
+    if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+      return [];
+    }
+    return result.json.value;
+  }
+}
+
+module.exports = {
+  Ms06Client,
+  normalizeAlarm,
+  normalizeDevice,
+  getEventName,
+  getAlarmCategory,
+  isAllowedAlarmCategory,
+  ALLOWED_ALARM_CATEGORIES,
+  ALLOWED_ALARM_CODES,
+  FATIGUE_ESCALATION_CODES,
+  SEVERE_FATIGUE_CODES,
+  isFatigueAlarmCode,
+  isSevereFatigueCode,
+  parseMs06HandleState,
+  getAlarmSeverity,
+  formatMs06Utc,
+  EVENT_NAMES,
+};

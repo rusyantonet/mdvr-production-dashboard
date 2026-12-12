@@ -1,0 +1,284 @@
+import type {
+  AlarmListResponse,
+  AlarmRecord,
+  AlarmSeverity,
+  AlarmStatus,
+  AlarmValidationFilter,
+  AuthMeResponse,
+  AuthUser,
+  CustomMapLayer,
+  FatigueEscalation,
+  FleetDevice,
+  HealthResponse,
+  ReportSummary,
+} from './types';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn;
+}
+
+function toQuery(params: Record<string, string | number | null | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== null && v !== undefined && v !== '') sp.set(k, String(v));
+  }
+  const q = sp.toString();
+  return q ? `?${q}` : '';
+}
+
+async function fetchJson<T>(
+  url: string,
+  init?: RequestInit,
+  options: { skipUnauthorizedCallback?: boolean } = {}
+): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...init,
+  });
+
+  if (res.status === 401 && !options.skipUnauthorizedCallback) {
+    unauthorizedHandler?.();
+  }
+
+  if (!res.ok) {
+    let message = res.statusText;
+    try {
+      const data = await res.json();
+      message = data?.error || data?.message || message;
+    } catch {
+      const txt = await res.text().catch(() => '');
+      if (txt) message = txt;
+    }
+    const err = new Error(message) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  getAuthMe: async (): Promise<AuthMeResponse> => {
+    const res = await fetch('/api/auth/me', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const data = (await res.json().catch(() => ({ authenticated: false }))) as AuthMeResponse;
+    return res.ok ? data : { authenticated: false, serverUrl: data.serverUrl };
+  },
+
+  login: (payload: { userId: string; password: string }) =>
+    fetchJson<{ authenticated: true; user: AuthUser }>(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      { skipUnauthorizedCallback: true }
+    ),
+
+  logout: () =>
+    fetchJson<{ authenticated: false }>(
+      '/api/auth/logout',
+      { method: 'POST' },
+      { skipUnauthorizedCallback: true }
+    ),
+
+  getHealth: () => fetchJson<HealthResponse>('/api/health'),
+
+  forceSync: () => fetchJson<{ status: string; syncedAt: string }>('/api/sync', { method: 'POST' }),
+
+  getFleet: () =>
+    fetchJson<{
+      count: number;
+      onlineCount: number;
+      syncedAt: string | null;
+      escalations?: FatigueEscalation[];
+      data: FleetDevice[];
+    }>('/api/fleet'),
+
+  getAlarms: (params: {
+    imei?: string;
+    eventCode?: string | number;
+    category?: string;
+    severity?: AlarmSeverity | '';
+    status?: AlarmStatus | '';
+    validation?: AlarmValidationFilter;
+    from?: string;
+    to?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  } = {}) => fetchJson<AlarmListResponse>(`/api/alarms${toQuery(params)}`),
+
+  updateAlarm: (
+    alarmKey: string,
+    payload: { imei?: string; status: AlarmStatus; acknowledgedBy: string; notes?: string }
+  ) =>
+    fetchJson<{ data: AlarmRecord }>(`/api/alarms/item/${encodeURIComponent(alarmKey)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  validateAlarm: (
+    alarmKey: string,
+    payload: {
+      imei?: string;
+      ms06Id?: number | null;
+      isTrueAlarm: boolean;
+      remark?: string;
+      acknowledgedBy?: string;
+    }
+  ) =>
+    fetchJson<{ data: AlarmRecord; ms06?: { state: boolean; message: string } }>(
+      `/api/alarms/item/${encodeURIComponent(alarmKey)}/validate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  bulkAcknowledge: (payload: { imei?: string; acknowledgedBy?: string; notes?: string }) =>
+    fetchJson<{ data: { updatedCount: number } }>('/api/alarms/bulk-acknowledge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  bulkValidate: (payload: {
+    imei?: string;
+    category?: string;
+    severity?: string;
+    status?: string;
+    alarmKeys?: string[];
+    isTrueAlarm: boolean;
+    remark?: string;
+    acknowledgedBy?: string;
+  }) =>
+    fetchJson<{
+      data: {
+        totalTargeted: number;
+        validatedCount: number;
+        failedCount: number;
+        skippedCount: number;
+        errors: string[];
+      };
+    }>('/api/alarms/bulk-validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  getReportSummary: (params: {
+    from?: string;
+    to?: string;
+    imei?: string;
+    category?: string;
+    severity?: AlarmSeverity | '';
+    validation?: AlarmValidationFilter;
+  } = {}) => fetchJson<{ data: ReportSummary }>(`/api/reports/summary${toQuery(params)}`),
+
+  getCsvExportUrl: (params: {
+    imei?: string;
+    eventCode?: string | number;
+    category?: string;
+    severity?: AlarmSeverity | '';
+    validation?: AlarmValidationFilter;
+    status?: string;
+    from?: string;
+    to?: string;
+  } = {}) => `/api/reports/export.csv${toQuery(params)}`,
+
+  getCustomMaps: () =>
+    fetchJson<{ count: number; data: CustomMapLayer[] }>('/api/custom-maps'),
+
+  updateCustomMap: (
+    id: string,
+    payload: { name?: string; enabled?: boolean; opacity?: number; zOrder?: number }
+  ) =>
+    fetchJson<{ data: CustomMapLayer }>(`/api/custom-maps/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteCustomMap: (id: string) =>
+    fetchJson<{ deleted: boolean; id: string }>(`/api/custom-maps/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  uploadCustomMap: async (
+    file: File,
+    options: { name?: string; opacity?: number; enabled?: boolean } = {},
+    onProgress?: (info: { phase: 'uploading' | 'processing'; loaded: number; total: number; pct: number }) => void,
+    signal?: AbortSignal
+  ): Promise<CustomMapLayer> => {
+    const initRes = await fetchJson<{ uploadId: string; chunkSize: number; totalBytes: number }>(
+      '/api/custom-maps/upload/init',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          fileSize: file.size,
+          name: options.name || file.name.replace(/\.(geo)?tiff?$/i, ''),
+          opacity: options.opacity ?? 1,
+          enabled: options.enabled ?? true,
+        }),
+        signal,
+      }
+    );
+
+    const { uploadId, chunkSize } = initRes;
+    const total = file.size;
+    let offset = 0;
+
+    try {
+      while (offset < total) {
+        if (signal?.aborted) {
+          throw new DOMException('Upload dibatalkan', 'AbortError');
+        }
+        const end = Math.min(offset + chunkSize, total);
+        const chunk = file.slice(offset, end);
+
+        await fetchJson<{ uploadId: string; receivedBytes: number; totalBytes: number }>(
+          `/api/custom-maps/upload/chunk?uploadId=${encodeURIComponent(uploadId)}&offset=${offset}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: chunk,
+            signal,
+          }
+        );
+
+        offset = end;
+        onProgress?.({
+          phase: 'uploading',
+          loaded: offset,
+          total,
+          pct: Math.min(99, Math.round((offset / total) * 100)),
+        });
+      }
+
+      onProgress?.({ phase: 'processing', loaded: total, total, pct: 100 });
+      const done = await fetchJson<{ data: CustomMapLayer }>('/api/custom-maps/upload/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uploadId }),
+        signal,
+      });
+      return done.data;
+    } catch (err) {
+      fetch(`/api/custom-maps/upload/${encodeURIComponent(uploadId)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      }).catch(() => {});
+      throw err;
+    }
+  },
+};

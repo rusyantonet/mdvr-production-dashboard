@@ -1,0 +1,333 @@
+export type AlarmSeverity = 'critical' | 'high' | 'medium' | 'low';
+export type AlarmStatus = 'open' | 'acknowledged' | 'resolved';
+export type AlarmValidation = 'true_alarm' | 'false_alarm';
+export type AlarmValidationFilter = '' | 'true_alarm' | 'false_alarm' | 'unvalidated';
+
+export interface AlarmMedia {
+  channel: number | null;
+  snapshotFile: string | null;
+  snapshotUrl: string | null;
+  readyAt?: number | null;
+  videoFile: string | null;
+  videoUrl: string | null;
+  videoDownloadUrl: string | null;
+}
+
+export interface AlarmRecord {
+  alarmKey: string;
+  ms06Id: number | null;
+  ms06Completed?: boolean;
+  imei: string;
+  trackerName: string;
+  trackerType: string;
+  eventCode: number;
+  eventName: string;
+  category: string;
+  severity: AlarmSeverity;
+  occurredAt: string;
+  receivedAt: string;
+  latitude: number | null;
+  longitude: number | null;
+  speedKmh: number;
+  altitudeM: number | null;
+  headingDeg: number | null;
+  satellites: number | null;
+  gpsValid: boolean;
+  gsmSignal: number | null;
+  mileageM: number | null;
+  runTimeSec: number | null;
+  networkType: string;
+  connectedChannels: number[];
+  media: AlarmMedia | null;
+  status: AlarmStatus;
+  acknowledgedBy: string | null;
+  acknowledgedAt: string | null;
+  notes: string;
+  validation?: AlarmValidation | null;
+  ms06SyncedAt?: string | null;
+}
+
+export interface FleetDevice {
+  imei: string;
+  trackerName: string;
+  trackerType: string;
+  firmware: string;
+  channelCount: number;
+  channels: string;
+  expiredAt: string | null;
+  online: boolean;
+  lastSeenAt: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  speedKmh: number;
+  headingDeg: number;
+  altitudeM: number | null;
+  satellites: number | null;
+  hdop: number | null;
+  gpsValid: boolean;
+  gsmSignal: number | null;
+  mileageM: number | null;
+  runTimeSec: number | null;
+  lastEventCode: number | null;
+  lastEventName: string | null;
+  networkType: string;
+  connectedChannels: number[];
+  gsmStation: string | null;
+  alarms24h: number;
+  openAlarms24h: number;
+  latestAlarm: AlarmRecord | null;
+}
+
+export interface AuthUser {
+  userId: string;
+  serverUrl: string;
+  loginAt: string;
+  deviceCount: number;
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean;
+  user?: AuthUser;
+  serverUrl?: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  source: string;
+  user?: AuthUser;
+  uptimeSec: number;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  pollIntervalMs: number;
+  sseSubscribers: number;
+  stats: {
+    totalDevices: number;
+    onlineDevices: number;
+    alarms24h: number;
+    openAlarms24h: number;
+  };
+  localIps: Array<{ interface: string; address: string }>;
+}
+
+export interface AlarmListResponse {
+  count: number;
+  data: AlarmRecord[];
+  summary: {
+    total: number;
+    open: number;
+    acknowledged: number;
+    resolved: number;
+    trueAlarms?: number;
+    falseAlarms?: number;
+    unvalidatedAlarms?: number;
+  };
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface FatigueEscalation {
+  imei: string;
+  trackerName: string;
+  riskLevel: 'critical' | 'high';
+  countInWindow: number;
+  severeCount: number;
+  trueCount: number;
+  windowMin: number;
+  threshold: number;
+  latestAt: string;
+  latestEventName: string;
+  speedKmh: number;
+  breakdown: Array<{ eventName: string; count: number }>;
+  recommendation: string;
+}
+
+export interface HourlyProfileBucket {
+  hour: number;
+  label: string;
+  shift: 'day' | 'night';
+  total: number;
+  fatigueCount: number;
+  adasBsdCount: number;
+  overspeedCount: number;
+  trueAlarms: number;
+  falseAlarms: number;
+  criticalAlarms: number;
+  intensity: number;
+}
+
+export interface ShiftBucketSummary {
+  total: number;
+  fatigueCount: number;
+  trueAlarms: number;
+  falseAlarms: number;
+  criticalAlarms: number;
+  percentage: number;
+}
+
+export interface ShiftAnalytics {
+  timezoneOffsetHours: number;
+  timezoneLabel: string;
+  dayShiftLabel: string;
+  nightShiftLabel: string;
+  day: ShiftBucketSummary;
+  night: ShiftBucketSummary;
+  peakHour: HourlyProfileBucket | null;
+  peakFatigueHour: HourlyProfileBucket | null;
+  drowsyWindow: {
+    label: string;
+    total: number;
+    fatigueCount: number;
+    fatigueSharePct: number;
+  };
+}
+
+export interface DailyTrendPoint {
+  date: string;
+  total: number;
+  dms: number;
+  adasBsd: number;
+  overspeed: number;
+  critical: number;
+  trueAlarms: number;
+  falseAlarms: number;
+  activeUnits: number;
+}
+
+export interface SpeedUnitStat {
+  imei: string;
+  trackerName: string;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
+  overspeedCount: number;
+  overspeedPeakKmh: number | null;
+  hasOverspeed: boolean;
+  sampleCount: number;
+}
+
+export interface DailySpeedPoint {
+  date: string;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
+  overspeedCount: number;
+  overspeedPeakKmh: number | null;
+}
+
+export interface SpeedAnalytics {
+  fleetAvgSpeedKmh: number;
+  fleetMaxSpeedKmh: number;
+  totalOverspeedEvents: number;
+  overspeedUnitsCount: number;
+  byUnit: SpeedUnitStat[];
+  daily: DailySpeedPoint[];
+}
+
+export interface ReportSummary {
+  range: {
+    from: string | null;
+    to: string | null;
+    imei: string | null;
+    granularity: 'hour' | 'day';
+  };
+  kpis: {
+    totalAlarms: number;
+    openAlarms: number;
+    acknowledgedAlarms: number;
+    resolvedAlarms: number;
+    trueAlarms: number;
+    falseAlarms: number;
+    unvalidatedAlarms: number;
+    aiAccuracyPct: number | null;
+    criticalAlarms: number;
+    handledRatePct: number;
+    activeDevices: number;
+    totalDevices: number;
+    maxSpeedKmh: number;
+    topViolation: {
+      eventCode: number;
+      eventName: string;
+      category: string;
+      severity: AlarmSeverity;
+      count: number;
+      percentage: number;
+    } | null;
+  };
+  bySeverity: Array<{ severity: AlarmSeverity; count: number }>;
+  byStatus: { open: number; acknowledged: number; resolved: number };
+  byValidation: {
+    trueAlarms: number;
+    falseAlarms: number;
+    unvalidatedAlarms: number;
+    aiAccuracyPct: number | null;
+  };
+  shiftAnalytics?: ShiftAnalytics;
+  hourlyProfile?: HourlyProfileBucket[];
+  dailyTrend?: DailyTrendPoint[];
+  speedAnalytics?: SpeedAnalytics;
+  byEvent: Array<{
+    eventCode: number;
+    eventName: string;
+    category: string;
+    severity: AlarmSeverity;
+    count: number;
+    trueAlarms: number;
+    falseAlarms: number;
+    unvalidatedAlarms: number;
+    percentage: number;
+  }>;
+  timeline: Array<{
+    bucket: string;
+    total: number;
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+  }>;
+  byDevice: Array<{
+    imei: string;
+    trackerName: string;
+    trackerType: string;
+    online: boolean;
+    totalAlarms: number;
+    openAlarms: number;
+    criticalAlarms: number;
+    trueAlarms: number;
+    falseAlarms: number;
+    unvalidatedAlarms: number;
+    topEvent: string;
+    maxSpeedKmh: number;
+  }>;
+}
+
+export interface CustomMapBounds {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export interface CustomMapLayer {
+  id: string;
+  userId: string;
+  name: string;
+  originalFilename: string;
+  fileSize: number;
+  width: number;
+  height: number;
+  crs: string;
+  bounds: CustomMapBounds | null;
+  center: { lat: number; lng: number } | null;
+  minZoom: number;
+  maxZoom: number;
+  overviewCount: number;
+  isTiled: boolean;
+  enabled: boolean;
+  opacity: number;
+  zOrder: number;
+  tileUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}

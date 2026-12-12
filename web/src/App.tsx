@@ -1,0 +1,767 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Bell,
+  Check,
+  Loader2,
+  LogOut,
+  Moon,
+  RefreshCw,
+  ShieldAlert,
+  Sun,
+  Truck,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { api, setUnauthorizedHandler } from './api';
+import { AlarmDetailDrawer } from './components/AlarmDetailDrawer';
+import { FleetView } from './components/FleetView';
+import { LiveOperationsView } from './components/LiveOperationsView';
+import { LoginPage } from './components/LoginPage';
+import { ReportsView } from './components/ReportsView';
+import { SnapshotThumbnail } from './components/SnapshotThumbnail';
+import type {
+  AlarmRecord,
+  AlarmStatus,
+  AuthUser,
+  CustomMapLayer,
+  FatigueEscalation,
+  FleetDevice,
+  HealthResponse,
+} from './types';
+import {
+  formatEventLabel,
+  formatRelativeTime,
+  formatTimeOnly,
+  severityAccentClass,
+  severityBadgeClass,
+} from './utils/format';
+import { playAlarmSound } from './utils/sound';
+
+type TabKey = 'live' | 'reports' | 'fleet';
+const TOAST_TTL_MS = 60_000; // 1 menit auto-close
+
+interface ToastAlarm {
+  key: string;
+  alarm: AlarmRecord;
+  expiresAt: number;
+}
+
+export function App() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [serverUrl, setServerUrl] = useState<string>('');
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const [tab, setTab] = useState<TabKey>('live');
+  const [darkMode, setDarkMode] = useState(() => (localStorage.getItem('ms06_theme') || 'dark') === 'dark');
+  const [soundEnabled, setSoundEnabled] = useState(() => (localStorage.getItem('ms06_sound') || 'true') === 'true');
+  const [sseConnected, setSseConnected] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [devices, setDevices] = useState<FleetDevice[]>([]);
+  const [escalations, setEscalations] = useState<FatigueEscalation[]>([]);
+  const [customMaps, setCustomMaps] = useState<CustomMapLayer[]>([]);
+  const [selectedImei, setSelectedImei] = useState<string | null>(null);
+  const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
+  const [alarmSummary, setAlarmSummary] = useState<{
+    total: number;
+    open: number;
+    acknowledged: number;
+    resolved: number;
+    trueAlarms?: number;
+    falseAlarms?: number;
+    unvalidatedAlarms?: number;
+  }>({ total: 0, open: 0, acknowledged: 0, resolved: 0, trueAlarms: 0, falseAlarms: 0, unvalidatedAlarms: 0 });
+  const [recentAlarmKeys, setRecentAlarmKeys] = useState<Set<string>>(new Set());
+  const [inspectedAlarm, setInspectedAlarm] = useState<AlarmRecord | null>(null);
+  const [inspectedQueue, setInspectedQueue] = useState<AlarmRecord[]>([]);
+  const [toasts, setToasts] = useState<ToastAlarm[]>([]);
+  const [reportRefreshToken, setReportRefreshToken] = useState(0);
+  const [clock, setClock] = useState(() => new Date());
+
+  const soundRef = useRef(soundEnabled);
+  soundRef.current = soundEnabled;
+
+  const resetSessionData = useCallback(() => {
+    setSseConnected(false);
+    setHealth(null);
+    setDevices([]);
+    setEscalations([]);
+    setCustomMaps([]);
+    setSelectedImei(null);
+    setAlarms([]);
+    setAlarmSummary({ total: 0, open: 0, acknowledged: 0, resolved: 0 });
+    setRecentAlarmKeys(new Set());
+    setInspectedAlarm(null);
+    setInspectedQueue([]);
+    setToasts([]);
+    setTab('live');
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
+    localStorage.setItem('ms06_theme', darkMode ? 'dark' : 'light');
+  }, [darkMode]);
+
+  useEffect(() => {
+    localStorage.setItem('ms06_sound', String(soundEnabled));
+  }, [soundEnabled]);
+
+  // Cek sesi login aktif saat aplikasi pertama kali dibuka
+  useEffect(() => {
+    let active = true;
+    api
+      .getAuthMe()
+      .then((res) => {
+        if (!active) return;
+        if (res.serverUrl) setServerUrl(res.serverUrl);
+        if (res.authenticated && res.user) {
+          setUser(res.user);
+          if (res.user.serverUrl) setServerUrl(res.user.serverUrl);
+          localStorage.setItem('ms06_operator_name', res.user.userId);
+        } else {
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Tangani 401 otomatis jika sesi berakhir saat dashboard terbuka
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      resetSessionData();
+      setUser(null);
+      setAuthNotice('Sesi login Anda telah berakhir. Silakan masuk kembali.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [resetSessionData]);
+
+  // Otomatis load Custom GeoTIFF Maps milik user aktif saat login / berganti akun
+  useEffect(() => {
+    if (!user?.userId) {
+      setCustomMaps([]);
+      return;
+    }
+    let active = true;
+    api
+      .getCustomMaps()
+      .then((res) => {
+        if (active) setCustomMaps(res.data || []);
+      })
+      .catch(() => {
+        if (active) setCustomMaps([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.userId]);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now();
+      setClock(new Date(now));
+      setToasts((prev) => {
+        if (prev.length === 0) return prev;
+        const alive = prev.filter((item) => item.expiresAt > now);
+        return alive.length === prev.length ? prev : alive;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    if (!user) return;
+    try {
+      const [hRes, fRes, aRes] = await Promise.all([
+        api.getHealth(),
+        api.getFleet(),
+        api.getAlarms({ page: 1, limit: 150 }),
+      ]);
+      setHealth(hRes);
+      setDevices(fRes.data);
+      setEscalations(fRes.escalations || []);
+      setAlarms(aRes.data);
+      setAlarmSummary(aRes.summary);
+      // Sinkronkan juga toast & detail drawer yang sedang terbuka jika foto/status alarm baru saja terupdate
+      const byKey = new Map(aRes.data.map((a) => [a.alarmKey, a]));
+      setToasts((prev) =>
+        prev.map((t) => {
+          const fresh = byKey.get(t.key);
+          return fresh ? { ...t, alarm: fresh } : t;
+        })
+      );
+      setInspectedAlarm((curr) => (curr ? byKey.get(curr.alarmKey) || curr : curr));
+      setInspectedQueue((prev) => prev.map((a) => byKey.get(a.alarmKey) || a));
+    } catch (err) {
+      const status = (err as Error & { status?: number })?.status;
+      if (status !== 401) {
+        console.error('Refresh error:', err);
+      }
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    refreshData();
+    const timer = setInterval(refreshData, 20000);
+    return () => clearInterval(timer);
+  }, [user, refreshData]);
+
+  useEffect(() => {
+    if (!user) return;
+    const es = new EventSource('/api/stream');
+    es.onopen = () => setSseConnected(true);
+    es.onerror = () => setSseConnected(false);
+    es.addEventListener('connected', () => setSseConnected(true));
+
+    es.addEventListener('fleet_update', () => {
+      refreshData();
+    });
+
+    es.addEventListener('alarm', (ev) => {
+      try {
+        const alarm = JSON.parse(ev.data) as AlarmRecord;
+        if (soundRef.current) playAlarmSound(alarm.severity);
+
+        setAlarms((prev) => [alarm, ...prev.filter((a) => a.alarmKey !== alarm.alarmKey)].slice(0, 200));
+        setAlarmSummary((prev) => ({ ...prev, total: prev.total + 1, open: prev.open + 1 }));
+        setRecentAlarmKeys((prev) => {
+          const next = new Set(prev);
+          next.add(alarm.alarmKey);
+          return next;
+        });
+        setTimeout(() => {
+          setRecentAlarmKeys((prev) => {
+            const next = new Set(prev);
+            next.delete(alarm.alarmKey);
+            return next;
+          });
+        }, 2500);
+
+        const now = Date.now();
+        setToasts((prev) =>
+          [
+            { key: alarm.alarmKey, alarm, expiresAt: now + TOAST_TTL_MS },
+            ...prev.filter((t) => t.key !== alarm.alarmKey),
+          ].slice(0, 3)
+        );
+        setReportRefreshToken((n) => n + 1);
+      } catch (_) {}
+    });
+
+    es.addEventListener('alarm_updated', (ev) => {
+      try {
+        const payload = JSON.parse(ev.data);
+        if (payload.bulk) {
+          refreshData();
+          setReportRefreshToken((n) => n + 1);
+          return;
+        }
+        const updated = payload as AlarmRecord;
+        setAlarms((prev) => prev.map((a) => (a.alarmKey === updated.alarmKey ? updated : a)));
+        setToasts((prev) => prev.map((t) => (t.key === updated.alarmKey ? { ...t, alarm: updated } : t)));
+        setInspectedAlarm((curr) => (curr && curr.alarmKey === updated.alarmKey ? updated : curr));
+        setInspectedQueue((prev) => prev.map((a) => (a.alarmKey === updated.alarmKey ? updated : a)));
+        refreshData();
+        setReportRefreshToken((n) => n + 1);
+      } catch (_) {}
+    });
+
+    return () => es.close();
+  }, [user, refreshData]);
+
+  const handleLoginSuccess = (loggedInUser: AuthUser) => {
+    resetSessionData();
+    setAuthNotice(null);
+    if (loggedInUser.serverUrl) setServerUrl(loggedInUser.serverUrl);
+    localStorage.setItem('ms06_operator_name', loggedInUser.userId);
+    setUser(loggedInUser);
+  };
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await api.logout().catch(() => {});
+    } finally {
+      resetSessionData();
+      setAuthNotice(null);
+      setUser(null);
+      setLoggingOut(false);
+    }
+  };
+
+  const handleForceSync = async () => {
+    setSyncing(true);
+    try {
+      await api.forceSync();
+      await refreshData();
+      setReportRefreshToken((n) => n + 1);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleInspectAlarm = useCallback((alarm: AlarmRecord, queue?: AlarmRecord[]) => {
+    setInspectedAlarm(alarm);
+    if (queue && queue.length > 0) {
+      setInspectedQueue(queue);
+    } else {
+      setInspectedQueue((prev) => (prev.some((a) => a.alarmKey === alarm.alarmKey) ? prev : [alarm]));
+    }
+  }, []);
+
+  const queueIndex = inspectedAlarm
+    ? inspectedQueue.findIndex((a) => a.alarmKey === inspectedAlarm.alarmKey)
+    : -1;
+  const hasPrevAlarm = queueIndex > 0;
+  const hasNextAlarm = queueIndex >= 0 && queueIndex < inspectedQueue.length - 1;
+  const unvalidatedRemainingInQueue = inspectedQueue.filter(
+    (a) => !a.validation && a.alarmKey !== inspectedAlarm?.alarmKey
+  ).length;
+
+  const handlePrevAlarm = useCallback(() => {
+    if (queueIndex > 0) setInspectedAlarm(inspectedQueue[queueIndex - 1]);
+  }, [queueIndex, inspectedQueue]);
+
+  const handleNextAlarm = useCallback(() => {
+    if (queueIndex >= 0 && queueIndex < inspectedQueue.length - 1) {
+      setInspectedAlarm(inspectedQueue[queueIndex + 1]);
+    }
+  }, [queueIndex, inspectedQueue]);
+
+  const handleNextUnvalidatedAlarm = useCallback(() => {
+    if (inspectedQueue.length === 0) return;
+    const start = queueIndex >= 0 ? queueIndex + 1 : 0;
+    for (let i = start; i < inspectedQueue.length; i++) {
+      if (!inspectedQueue[i].validation && inspectedQueue[i].alarmKey !== inspectedAlarm?.alarmKey) {
+        setInspectedAlarm(inspectedQueue[i]);
+        return;
+      }
+    }
+    for (let i = 0; i < Math.min(start, inspectedQueue.length); i++) {
+      if (!inspectedQueue[i].validation && inspectedQueue[i].alarmKey !== inspectedAlarm?.alarmKey) {
+        setInspectedAlarm(inspectedQueue[i]);
+        return;
+      }
+    }
+  }, [queueIndex, inspectedQueue, inspectedAlarm?.alarmKey]);
+
+  const handleUpdateAlarm = async (
+    alarmKey: string,
+    payload: { imei: string; status: AlarmStatus; acknowledgedBy: string; notes: string }
+  ) => {
+    const res = await api.updateAlarm(alarmKey, payload);
+    setAlarms((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
+    setInspectedAlarm(res.data);
+    setInspectedQueue((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
+    setToasts((prev) => prev.filter((t) => t.key !== alarmKey));
+    refreshData();
+    setReportRefreshToken((n) => n + 1);
+  };
+
+  const handleValidateAlarm = async (
+    alarmKey: string,
+    payload: {
+      imei: string;
+      ms06Id: number | null;
+      isTrueAlarm: boolean;
+      remark: string;
+      acknowledgedBy: string;
+    }
+  ) => {
+    const res = await api.validateAlarm(alarmKey, payload);
+    setAlarms((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
+    setInspectedAlarm(res.data);
+    setInspectedQueue((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
+    setToasts((prev) => prev.filter((t) => t.key !== alarmKey));
+    refreshData();
+    setReportRefreshToken((n) => n + 1);
+  };
+
+  const handleQuickStatus = async (alarm: AlarmRecord, status: AlarmStatus) => {
+    const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
+    await handleUpdateAlarm(alarm.alarmKey, {
+      imei: alarm.imei,
+      status,
+      acknowledgedBy: op,
+      notes: alarm.notes || '',
+    });
+  };
+
+  const handleBulkAck = async () => {
+    const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
+    await api.bulkAcknowledge({ imei: selectedImei || undefined, acknowledgedBy: op });
+    await refreshData();
+    setReportRefreshToken((n) => n + 1);
+  };
+
+  const handleBulkValidate = async (payload: {
+    imei?: string;
+    category?: string;
+    severity?: string;
+    status?: string;
+    alarmKeys?: string[];
+    isTrueAlarm: boolean;
+    remark: string;
+  }) => {
+    const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
+    const res = await api.bulkValidate({
+      ...payload,
+      acknowledgedBy: op,
+    });
+    await refreshData();
+    setReportRefreshToken((n) => n + 1);
+    return res.data;
+  };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-7 h-7 text-sky-500 animate-spin" />
+        <div className="text-xs text-slate-500 dark:text-slate-400">Memeriksa sesi autentikasi MS06...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginPage
+        serverUrl={serverUrl}
+        initialNotice={authNotice}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((v) => !v)}
+        onLoginSuccess={handleLoginSuccess}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+      <header className="no-print sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 flex items-center justify-center shadow-md shadow-sky-500/20">
+                <ShieldAlert className="w-5 h-5 text-white" />
+              </div>
+              <div className="leading-tight">
+                <div className="font-bold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white">
+                  MS06 Fleet Production
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Live ADAS / DMS / BSD &amp; Safety Reporting
+                </div>
+              </div>
+            </div>
+
+            <nav className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+              <button
+                onClick={() => setTab('live')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  tab === 'live'
+                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Bell className="w-3.5 h-3.5" />
+                Live Operations
+                {alarmSummary.open > 0 && (
+                  <span className="px-1.5 rounded-full text-[10px] bg-rose-500 text-white font-bold">
+                    {alarmSummary.open}
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => setTab('reports')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  tab === 'reports'
+                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Reports &amp; Analytics
+              </button>
+              <button
+                onClick={() => setTab('fleet')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  tab === 'fleet'
+                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Truck className="w-3.5 h-3.5" />
+                Fleet ({devices.length})
+              </button>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  sseConnected && health?.status === 'ok'
+                    ? 'bg-emerald-500 animate-pulse'
+                    : 'bg-amber-500'
+                }`}
+              />
+              <span className="font-semibold">MS06 LIVE</span>
+              <span className="text-slate-400">|</span>
+              <span className="text-slate-500">
+                Sync {formatRelativeTime(health?.lastSyncAt)}
+              </span>
+            </div>
+
+            <div
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs font-semibold text-sky-700 dark:text-sky-300"
+              title={`Login sebagai ${user.userId} (${user.serverUrl})`}
+            >
+              <User className="w-3.5 h-3.5" />
+              <span className="max-w-[110px] truncate">{user.userId}</span>
+            </div>
+
+            <button
+              onClick={handleForceSync}
+              disabled={syncing}
+              title="Sinkronisasi sekarang dari MS06"
+              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-500 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+            </button>
+
+            <button
+              onClick={() => setSoundEnabled((v) => !v)}
+              className={`p-2 rounded-lg border cursor-pointer ${
+                soundEnabled
+                  ? 'bg-sky-500/10 border-sky-500/30 text-sky-600 dark:text-sky-400'
+                  : 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400'
+              }`}
+              title={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            <button
+              onClick={() => setDarkMode((v) => !v)}
+              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+              title="Ganti tema Gelap/Terang"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              onClick={handleLogout}
+              disabled={loggingOut}
+              title="Keluar & ganti akun MS06"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-semibold text-rose-600 dark:text-rose-300 transition cursor-pointer disabled:opacity-50"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Keluar</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 pb-22 md:pb-6">
+        {tab === 'live' && (
+          <LiveOperationsView
+            userId={user.userId}
+            devices={devices}
+            escalations={escalations}
+            alarms={alarms}
+            recentAlarmKeys={recentAlarmKeys}
+            alarmSummary={alarmSummary}
+            selectedImei={selectedImei}
+            darkMode={darkMode}
+            customMaps={customMaps}
+            onCustomMapsChange={setCustomMaps}
+            onSelectDevice={setSelectedImei}
+            onInspectAlarm={handleInspectAlarm}
+            onQuickStatus={handleQuickStatus}
+            onBulkAck={handleBulkAck}
+            onBulkValidate={handleBulkValidate}
+          />
+        )}
+        {tab === 'reports' && (
+          <ReportsView
+            devices={devices}
+            darkMode={darkMode}
+            refreshToken={reportRefreshToken}
+            onInspectAlarm={handleInspectAlarm}
+          />
+        )}
+        {tab === 'fleet' && <FleetView devices={devices} />}
+      </main>
+
+      {/* Mobile / Tablet Bottom Navigation Bar */}
+      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5">
+        <div className="grid grid-cols-3 gap-1">
+          <button
+            onClick={() => setTab('live')}
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+              tab === 'live'
+                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+            <span>Live</span>
+            {alarmSummary.open > 0 && (
+              <span className="absolute top-1 right-4 px-1.5 rounded-full text-[9px] bg-rose-500 text-white font-bold">
+                {alarmSummary.open}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setTab('reports')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+              tab === 'reports'
+                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Reports</span>
+          </button>
+          <button
+            onClick={() => setTab('fleet')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+              tab === 'fleet'
+                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <Truck className="w-4 h-4" />
+            <span>Fleet ({devices.length})</span>
+          </button>
+        </div>
+      </nav>
+
+      <AlarmDetailDrawer
+        alarm={inspectedAlarm}
+        queueIndex={queueIndex}
+        queueTotal={inspectedQueue.length}
+        hasPrev={hasPrevAlarm}
+        hasNext={hasNextAlarm}
+        unvalidatedRemaining={unvalidatedRemainingInQueue}
+        onPrev={handlePrevAlarm}
+        onNext={handleNextAlarm}
+        onNextUnvalidated={unvalidatedRemainingInQueue > 0 ? handleNextUnvalidatedAlarm : undefined}
+        onClose={() => setInspectedAlarm(null)}
+        onUpdateStatus={handleUpdateAlarm}
+        onValidateAlarm={handleValidateAlarm}
+      />
+
+      {/* Popup Alarm Toast — 1 menit countdown */}
+      {toasts.length > 0 && (
+        <div className="no-print fixed bottom-20 md:bottom-5 right-4 md:right-5 z-40 flex flex-col gap-2.5 w-88 max-w-[calc(100vw-2rem)]">
+          {toasts.map(({ key, alarm, expiresAt }) => {
+            const remainMs = Math.max(0, expiresAt - clock.getTime());
+            const remainSec = Math.ceil(remainMs / 1000);
+            const pct = Math.max(0, Math.min(100, (remainMs / TOAST_TTL_MS) * 100));
+            const accent = severityAccentClass(alarm.severity);
+            return (
+              <div
+                key={key}
+                className={`animate-alarm-in rounded-xl bg-white dark:bg-slate-900 border ${accent.border} shadow-2xl overflow-hidden`}
+              >
+                <div className="p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className={`w-4 h-4 ${accent.icon} shrink-0`} />
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] font-bold uppercase rounded border ${severityBadgeClass(alarm.severity)}`}
+                      >
+                        {alarm.severity}
+                      </span>
+                      <span className="text-xs font-mono text-slate-400">
+                        {formatTimeOnly(alarm.occurredAt)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500">
+                        {remainSec}s
+                      </span>
+                      <button
+                        onClick={() => setToasts((prev) => prev.filter((t) => t.key !== key))}
+                        className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex items-start gap-2.5">
+                    {alarm.media?.snapshotUrl && (
+                      <SnapshotThumbnail
+                        src={alarm.media.snapshotUrl}
+                        alt="Snapshot"
+                        occurredAt={alarm.occurredAt}
+                        readyAt={alarm.media.readyAt}
+                        className="w-16 h-12 cursor-pointer"
+                        onClick={() => {
+                          handleInspectAlarm(alarm, alarms);
+                          setToasts((prev) => prev.filter((t) => t.key !== key));
+                        }}
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-sm text-slate-900 dark:text-white">
+                        {formatEventLabel(alarm.eventName)}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        {alarm.trackerName} · {alarm.speedKmh} km/h
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        handleInspectAlarm(alarm, alarms);
+                        setToasts((prev) => prev.filter((t) => t.key !== key));
+                      }}
+                      className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
+                    >
+                      Detail
+                    </button>
+                    <button
+                      onClick={() => handleQuickStatus(alarm, 'acknowledged')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" /> ACK
+                    </button>
+                  </div>
+                </div>
+                <div className="h-1 w-full bg-slate-200 dark:bg-slate-800">
+                  <div
+                    className={`h-full ${accent.bar} transition-all duration-1000 ease-linear`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

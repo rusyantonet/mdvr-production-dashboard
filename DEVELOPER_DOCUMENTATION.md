@@ -1,0 +1,546 @@
+# MDVR Production Fleet Dashboard & Safety Reporting — Developer Handover Documentation
+
+> **Versi Dokumen:** 1.0 (Handover Tahap Development)  
+> **Direktori Proyek:** `mdvr-production-dashboard`  
+> **Target Pembaca:** Backend Engineer, Frontend Engineer, DevOps / GIS Engineer yang melanjutkan pengembangan & deployment aplikasi.
+
+---
+
+## Daftar Isi
+1. [Ringkasan Proyek](#1-ringkasan-proyek)
+2. [Spesifikasi Lingkungan Development & Tech Stack](#2-spesifikasi-lingkungan-development--tech-stack)
+3. [Struktur Direktori & Pemetaan Modul](#3-struktur-direktori--pemetaan-modul)
+4. [Daftar Fitur & Aturan Bisnis](#4-daftar-fitur--aturan-bisnis)
+5. [Arsitektur Sistem & Flowchart](#5-arsitektur-sistem--flowchart)
+6. [Desain & Relasi Database](#6-desain--relasi-database)
+7. [Referensi API Internal (BFF) & Integrasi MS06](#7-referensi-api-internal-bff--integrasi-ms06)
+8. [Konfigurasi Environment Variables (.env)](#8-konfigurasi-environment-variables-env)
+9. [Panduan Menjalankan di Lokal & Testing](#9-panduan-menjalankan-di-lokal--testing)
+10. [Checklist Wajib Sebelum Deployment Production](#10-checklist-wajib-sebelum-deployment-production)
+11. [Rekomendasi Spesifikasi Server untuk Deployment](#11-rekomendasi-spesifikasi-server-untuk-deployment)
+12. [Catatan Pengembangan Lanjutan (Roadmap)](#12-catatan-pengembangan-lanjutan-roadmap)
+
+---
+
+## 1. Ringkasan Proyek
+
+**MDVR Production Fleet Dashboard & Safety Reporting** adalah platform web monitoring keselamatan armada (*fatigue & active safety monitoring*) yang terhubung secara realtime ke server **Meitrack MS06 Production** (`https://msd.snctechnologies.com:37495`).
+
+Aplikasi dibangun dengan pola **BFF (Backend-for-Frontend)** menggunakan **Node.js** + **SQLite (built-in `node:sqlite`)** di sisi server, serta **React + TypeScript + Vite + Tailwind CSS v4** di sisi frontend. Server Node.js sekaligus melayani API, realtime event stream (SSE), proxy media MDVR (foto & video transcoding), dynamic XYZ tile server untuk peta drone **GeoTIFF/COG**, dan static production SPA (`web/dist`).
+
+**Tujuan utama platform:**
+- Menyediakan tampilan *control room* modern untuk memantau alarm keselamatan (**DMS, ADAS, BSD, Overspeed**) secara realtime.
+- Mendukung **multi-account** langsung menggunakan kredensial akun MS06 (data unit, alarm, media, dan custom map terisolasi penuh per akun).
+- Memungkinkan dispatcher melakukan **Validasi Alarm 2 Arah (True Alarm / False Alarm)** langsung dari platform baru dan otomatis tersinkronisasi ke server MS06 Production.
+- Menampilkan **analitik keselamatan mendalam** (Jam Rawan DMS, Shift Siang vs Malam, Escalation Fatigue Berulang, Safety Scorecard, Tren Harian, dan Kecepatan/Overspeed).
+- Menampilkan posisi armada pada **Live Fleet Map** dengan dukungan **Multi-Layer Custom GeoTIFF / COG** (ortofoto drone tambang berukuran ratusan MB) yang otomatis terload sesuai akun aktif.
+
+---
+
+## 2. Spesifikasi Lingkungan Development & Tech Stack
+
+### 2.1 Lingkungan Development yang Digunakan
+| Komponen | Spesifikasi Development |
+|---|---|
+| **Sistem Operasi** | Windows 11 x64 (`win32`, build `10.0.26300`) |
+| **CPU (Dev Machine)** | Intel Core i7-13700H (20 logical cores) |
+| **RAM (Dev Machine)** | 16 GB (~13.7 GB usable) |
+| **Node.js Runtime** | **v26.13.0** *(wajib Node.js >= 22.5 karena memakai built-in `node:sqlite` `DatabaseSync`)* |
+| **Package Manager** | npm `11.20.0` |
+| **Video Transcoder** | FFmpeg `9.1` (opsional, untuk konversi `.avmsg` → `.mp4` playable di browser) |
+| **Public Tunnel (Dev)** | Cloudflare Tunnel (`cloudflared` via `--protocol http2 --edge-ip-version 4`) |
+
+### 2.2 Tech Stack Backend (`server/`)
+| Layer | Teknologi / Paket | Versi | Fungsi |
+|---|---|---|---|
+| **HTTP Server & BFF** | Native Node.js `http`, `https`, `fs`, `zlib`, `crypto` | Built-in | Zero-framework overhead, full control atas streaming upload, SSE, dan byte-range video |
+| **Database** | Built-in `node:sqlite` (`DatabaseSync`, WAL mode) | Built-in | Menyimpan workflow alarm, status validasi MS06, dan metadata custom GeoTIFF map |
+| **GIS / GeoTIFF Engine** | `geotiff` | `^3.0.5` | Membaca internal tiles, overviews, `readRGB()` (YCbCr→RGB), dan 1-bit mask IFD |
+| **CRS / Proyeksi Peta** | `geotiff-geokeys-to-proj4` + `proj4` | `^2026.12.12` / `^2.23.0` | Konversi otomatis CRS (WGS84, Web Mercator, UTM Zona 46–54 N/S, dll) |
+| **Video Conversion** | `ffmpeg` CLI (`child_process.spawn`) | `9.1` | Transcoding/remux video `.avmsg` MDVR menjadi `.mp4` (H.264/AAC) agar dapat diputar di browser |
+
+### 2.3 Tech Stack Frontend (`web/`)
+| Layer | Teknologi / Paket | Versi | Fungsi |
+|---|---|---|---|
+| **UI Library** | `react`, `react-dom` | `^19.1.0` | SPA component architecture |
+| **Language** | `typescript` | `^5.8.3` | Strict static typing |
+| **Build Tool** | `vite` + `@vitejs/plugin-react` | `^6.3.5` / `^4.5.0` | Fast HMR & code-split production bundle (`index`, `charts`, `map`) |
+| **Styling** | `tailwindcss` + `@tailwindcss/vite` | `^4.1.8` | Utility-first styling + Dark/Light mode (`@custom-variant dark`) |
+| **Charts / Analytics** | `recharts` | `^2.15.3` | LineChart, BarChart, ComposedChart untuk tren alarm, shift, & kecepatan |
+| **Interactive Map** | `leaflet` + `@types/leaflet` | `^1.9.4` / `^1.9.18` | Peta armada realtime + multi-layer XYZ Custom GeoTIFF overlays |
+| **Icons** | `lucide-react` | `^0.511.0` | Ikon UI konsisten & ringan |
+
+---
+
+## 3. Struktur Direktori & Pemetaan Modul
+
+```text
+mdvr-production-dashboard/
+├── .env                          # Konfigurasi runtime lokal (JANGAN di-commit ke Git!)
+├── .env.example                  # Template variabel lingkungan
+├── package.json                  # Script utama & dependency backend (geotiff, proj4)
+├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini
+├── data/
+│   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
+│   └── custom-maps/
+│       ├── _tmp/                 # Folder sementara chunked upload (.part)
+│       └── <userId>/             # File GeoTIFF (.tif) terisolasi per akun
+├── cache/
+│   ├── media/<imei>/             # Cache foto & video MDVR yang diunduh dari MS06
+│   └── map-tiles/v2/<userId>/    # Cache PNG tile 256x256 hasil render GeoTIFF
+├── server/
+│   ├── index.js                  # Entry point HTTP server, BFF API routes, ProductionBridge, SSE, analytics
+│   ├── ms06Client.js             # Klien MS06 OpenAPI + Web API (JWT), normalisasi device/alarm, event map
+│   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, TTL, isolasi bridge)
+│   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow & custom_maps
+│   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder
+│   └── devMediaCacheCleanup.js   # [DEV ONLY] Auto-hapus cache media > 1 hari (HAPUS SAAT DEPLOYMENT!)
+└── web/
+    ├── index.html                # HTML shell (default class="dark")
+    ├── vite.config.ts            # Vite proxy (/api -> :4000) & manualChunks (charts, map)
+    ├── dist/                     # Hasil build production SPA (dilayani oleh server/index.js)
+    └── src/
+        ├── main.tsx              # Entry point React 19
+        ├── index.css             # Tailwind v4 + Leaflet CSS overrides (fix plus-lighter bug)
+        ├── types.ts              # Definisi interface TypeScript (Alarm, FleetDevice, ReportSummary, CustomMap)
+        ├── api.ts                # HTTP client + chunked upload GeoTIFF (8 MB/chunk + progress/abort)
+        ├── App.tsx               # Auth gate, SSE subscriber, auto-load custom maps, toasts 60s, navigasi
+        ├── utils/
+        │   ├── format.ts         # Mapping label 122 event, kategori, badge warna, formatter waktu
+        │   └── sound.ts          # Web Audio API alert beep untuk alarm baru
+        └── components/
+            ├── LoginPage.tsx             # Halaman login per akun MS06
+            ├── LiveOperationsView.tsx    # Feed alarm 24j, escalation banner, KPI, bulk ACK/validate, map card
+            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm, foto/video, Review Mode + Auto-Next, validasi 2 arah
+            ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, multi-layer GeoTIFF
+            ├── CustomMapManagerModal.tsx # Modal upload GeoTIFF, toggle multi-layer, opacity, urutan, zoom, hapus
+            ├── SnapshotThumbnail.tsx     # Komponen thumbnail anti-broken-icon + auto-retry upload tertunda
+            ├── ReportsView.tsx           # Dashboard analitik & reporting lengkap + CSV export + print
+            └── FleetView.tsx             # Tabel status detail seluruh armada
+```
+
+---
+
+## 4. Daftar Fitur & Aturan Bisnis
+
+### 4.1 Autentikasi Multi-Account & Isolasi Data
+- Login melalui `POST /api/auth/login` memverifikasi kredensial langsung ke **MS06 OpenAPI** (`/openapi/api/Login`) sekaligus menyiapkan sesi **MS06 Web API** (`/Login/UserLoginWithCaptcha`, JWT + `x-account`).
+- Cookie sesi `ms06_sid` diset `HttpOnly; SameSite=Lax` dengan masa aktif default 12 jam (`SESSION_TTL_MS`).
+- Setiap akun yang login memiliki instance `ProductionBridge` (polling & SSE) sendiri di memori.
+- **Proteksi Lintas Akun (`401` & `403`):**
+  - Endpoint `/api/media/download` memverifikasi bahwa `imei` termasuk dalam daftar perangkat milik sesi aktif.
+  - Endpoint `/api/custom-maps/*` selalu memfilter query berdasarkan `user_id = session.userId`.
+
+### 4.2 Sinkronisasi Armada & Status Online/Offline
+- Polling berjalan setiap `15 detik` (`POLL_INTERVAL_MS`) per sesi aktif.
+- Status **Online / Offline** mengambil langsung field `lastLoc.online` dari MS06 Web API (`POST /Location/GetAllLastLocations`) sehingga **100% identik** dengan platform MS06 Production (fallback ke `ONLINE_THRESHOLD_MS` hanya jika endpoint Web API sedang tidak mengembalikan data).
+
+### 4.3 Scope Kategori Alarm (Ketat)
+- Hanya **4 kategori keselamatan** yang masuk dan diproses oleh platform (`ALLOWED_ALARM_CATEGORIES` di `server/ms06Client.js`):
+  1. **`DMS`** (Driver Monitoring System — kantuk, menguap, merokok, telepon, distraksi, kamera tertutup, dll.)
+  2. **`ADAS`** (Advanced Driver Assistance — FCW, LDW, HMW, PCW, dll.)
+  3. **`BSD`** (Blind Spot Detection — kode `669–672`, dievaluasi **sebelum** rentang DMS `655–673` di `getAlarmCategory()`)
+  4. **`OVERSPEED`** (Pelanggaran batas kecepatan)
+- Event non-safety / device event (ACC On/Off, Heartbeat, Low Battery, dll.) otomatis disaring di `syncNow()` dan `fetchAlarmsForRange()`.
+
+### 4.4 Workflow Dispatcher & Validasi Alarm 2 Arah (Sync MS06)
+- **Status Lokal (`alarm_workflow.status`):**
+  - `open`: Alarm baru masuk, belum ditangani.
+  - `acknowledged`: Sudah diketahui dispatcher (`ACK` satuan atau `Ack Semua Open`).
+  - `resolved`: Sudah selesai ditangani (otomatis menjadi `resolved` saat alarm divalidasi True/False).
+- **Validasi 2 Arah (`true_alarm` / `false_alarm`):**
+  - **Write ke MS06:** Klik **True Alarm** (`is_misinformation: false`) atau **False Alarm** (`is_misinformation: true`) di platform baru akan mengirim `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` ke MS06 Production, lalu menyimpan status + `ms06_synced_at` ke SQLite.
+  - **Read-back dari MS06:** Saat sync, `getValidatedAlarmsFromReport()` memanggil `GET /Report/Alarm/Total` (dengan header `X-Imeis`) untuk menarik alarm yang divalidasi dari platform MS06 lama (`Confirmed (Valid)(...)` / `Confirmed (False Alarm)(...)`) dan menyinkronkannya ke SQLite via `syncFromMs06Handlers()`.
+  - **Validasi Massal (Bulk Validate):** `POST /api/alarms/bulk-validate` menggunakan concurrency pool 8 worker untuk memvalidasi banyak alarm sekaligus ke MS06.
+- **Review Mode & Auto-Next:** Di `AlarmDetailDrawer`, dispatcher bisa menekan `Alt + ←/→` untuk berpindah antar alarm, mengaktifkan toggle **Auto-Next** agar otomatis pindah ke alarm belum tervalidasi berikutnya setelah klik True/False, dan `Esc` untuk menutup.
+
+### 4.5 Penanganan Media MDVR Tertunda (Delayed Upload)
+- Perangkat MDVR mengirim paket TCP alarm lebih dulu daripada upload foto/video via FTP (delay 5–60 detik).
+- Solusi yang diterapkan:
+  - `GET /api/media/download` memvalidasi *magic bytes* JPEG/PNG sebelum menyimpan cache dan mengembalikan `404` dengan `Cache-Control: no-store` bila file belum selesai terupload.
+  - Background worker `prefetchRecentSnapshots()` memantau alarm terbaru dan memancarkan SSE `alarm_updated` berisi `media.readyAt` segera setelah foto tersedia.
+  - `SnapshotThumbnail.tsx` otomatis me-retry secara senyap untuk alarm < 5 menit dan langsung me-refresh gambar ketika `readyAt` berubah (nol ikon gambar rusak).
+  - Video `.avmsg` di-transcode on-demand via `ffmpeg` menjadi `.mp4` dan disajikan dengan HTTP `206 Partial Content` (Range streaming).
+
+### 4.6 High Risk Fatigue Escalation
+- **Aturan Bisnis (Strict):**
+  - Hanya menghitung kode event **Fatigue Level 1 (`657`)** dan **Fatigue Level 2 (`673`)**.
+  - Mengecualikan alarm berstatus `validation === 'false_alarm'`.
+  - Memicu banner eskalasi & badge **`FATIGUE RISK`** pada unit apabila terjadi **`>= 2` kejadian dalam `30` menit** (`FATIGUE_ESCALATION_THRESHOLD`, `FATIGUE_ESCALATION_WINDOW_MIN`).
+
+### 4.7 Analitik & Reporting (`ReportsView.tsx`)
+- Filter periode custom (preset 24 Jam, 7 Hari, 30 Hari, Custom Date), Unit, Kategori, Severity, dan Status Validasi.
+- **KPI Validasi & AI Accuracy:** Total Alarm, Open/Handled Rate, True vs False Alarm, Akurasi AI (`True / (True + False)`).
+- **Analitik Jam Rawan DMS & Shift Siang vs Malam:** Menggunakan zona waktu operasional WITA (`UTC+8`, `TIMEZONE_OFFSET_HOURS=8`), Shift Siang `06:00–18:00`, Shift Malam `18:00–06:00` *(catatan terminologi: bagian ini menggunakan istilah **DMS**, tidak mencampur istilah "Fatigue/Kantuk" dengan "DMS")*.
+- **Safety Scorecard Armada** per unit.
+- **Tren Agregat Alarm Harian** (Recharts `LineChart` — catatan teknis Recharts v2: `<Line>` harus menjadi direct child dari `<LineChart>`, jangan dibungkus React Fragment `<>...</>`).
+- **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Per Unit* & *Tren Harian* dengan highlight unit/hari yang mengalami overspeed).
+- **Export CSV** (`/api/reports/export.csv`) & Print Report.
+
+### 4.8 Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
+- **Basemap Switcher** persisten di `localStorage`: **Peta (OSM)**, **Satelit (Esri World Imagery + Label)**, **Dark (CARTO)** dengan **auto-fallback** jika CDN tile gagal/terblokir, plus tombol **Fit Semua Unit** dan **Fullscreen (`Esc` untuk keluar)**.
+- **Perbaikan CSS Leaflet 1.9.4 + Chromium:** `mix-blend-mode: normal !important` di `web/src/index.css` untuk mengatasi bug washout `plus-lighter` di Chrome/Edge Windows.
+- **Multi-Layer Custom GeoTIFF per User:**
+  - Upload **Chunked 8 MB** (`/api/custom-maps/upload/init` → `chunk` → `complete`) agar file ~200 MB+ (hingga 2 GB) lolos tanpa error `413` di Cloudflare Tunnel / reverse proxy.
+  - **Dynamic XYZ Tile Server (`server/customMapEngine.js`)**:
+    - Mendeteksi otomatis CRS & overview pyramids COG.
+    - Menggunakan `readRGB()` untuk konversi warna **YCbCr (JPEG-compressed COG) → True RGB**.
+    - Memasangkan setiap level overview RGB dengan **1-bit Transparency Mask IFD** (`NewSubfileType & 4` / `PhotometricInterpretation = 4`) sehingga area luar polygon drone 100% transparan.
+    - Resampling **Bilinear** + 17×17 projected control grid per tile (cepat ~35–45 ms cold render, ~1 ms dari disk cache `cache/map-tiles/v2/`).
+  - User dapat mengaktifkan beberapa layer sekaligus, mengatur **Opacity (10%–100%)**, urutan tumpukan (**▲/▼**), dan **Zoom ke Layer**. Semua status tersimpan di SQLite dan otomatis terload saat user tersebut login kembali.
+
+---
+
+## 5. Arsitektur Sistem & Flowchart
+
+### 5.1 Arsitektur Sistem End-to-End
+```mermaid
+flowchart TD
+    MDVR["Unit MDVR600 / Armada\n(TCP Alarm + FTP Foto/Video)"] --> MS06["Meitrack MS06 Production Server\n(OpenAPI + Web API JWT)"]
+
+    subgraph BFF["Node.js BFF Server (Port 4000)"]
+        SM["SessionManager\n(Cookie ms06_sid, Multi-Account)"]
+        PB["ProductionBridge per Akun\n(Polling 15s + Fatigue Escalation + SSE)"]
+        MC["Ms06Client\n(OpenAPI + Web JWT + 2-Way Sync)"]
+        CME["CustomMapEngine\n(GeoTIFF COG -> XYZ PNG Tile + Cache v2)"]
+        FF["FFmpeg Worker\n(.avmsg -> .mp4 Transcode)"]
+        DB[("SQLite WAL\ndata/workflow.db")]
+        FS[("Local Storage\ndata/custom-maps/\ncache/media/\ncache/map-tiles/")]
+    end
+
+    MS06 <-->|"HTTPS Polling, Validasi 2 Arah,\nDownload Media"| MC
+    SM --> PB
+    PB --> MC
+    PB <--> DB
+    PB --> FF
+    FF <--> FS
+    CME <--> FS
+    CME <--> DB
+
+    subgraph CLIENT["Browser Client (React 19 + Vite SPA)"]
+        UI["Dashboard UI\n(Live Ops, Reports, Fleet)"]
+        MAP["FleetMap (Leaflet)\n(OSM/Satelit + Multi-Layer GeoTIFF)"]
+    end
+
+    BFF <-->|"REST JSON + SSE /api/stream\n+ Chunked Upload + XYZ Tiles"| CLIENT
+```
+
+### 5.2 Alur Autentikasi & Isolasi Multi-Account
+```mermaid
+sequenceDiagram
+    actor User as Operator / Browser
+    participant BFF as Node.js BFF (index.js)
+    participant SM as SessionManager
+    participant MS06 as Meitrack MS06 Server
+    participant DB as SQLite (workflow.db)
+
+    User->>BFF: POST /api/auth/login (userId, password)
+    BFF->>SM: login(userId, password)
+    SM->>MS06: POST /openapi/api/Login
+    MS06-->>SM: OpenAPI Token
+    SM->>MS06: POST /Login/UserLoginWithCaptcha (Web JWT)
+    MS06-->>SM: userToken (JWT) + sssid (x-account)
+    SM->>SM: Buat ProductionBridge khusus sesi ini & start polling 15s
+    SM-->>BFF: Session (sid)
+    BFF-->>User: 200 OK + Set-Cookie: ms06_sid (HttpOnly, SameSite=Lax)
+
+    User->>BFF: GET /api/custom-maps (Cookie: ms06_sid)
+    BFF->>DB: SELECT * FROM custom_maps WHERE user_id = session.userId
+    DB-->>BFF: Daftar layer GeoTIFF milik akun aktif
+    BFF-->>User: 200 OK (otomatis render layer aktif di FleetMap)
+```
+
+### 5.3 Alur Realtime Alarm, Delayed Media & Validasi 2 Arah
+```mermaid
+sequenceDiagram
+    participant MS06 as MS06 Production
+    participant PB as ProductionBridge
+    participant DB as SQLite (alarm_workflow)
+    participant UI as Browser (SSE + UI)
+
+    loop Setiap 15 Detik
+        PB->>MS06: POST /Location/GetAllLastLocations (Status Online Akurat)
+        PB->>MS06: GET /openapi/api/HistoryAlarm (24 Jam)
+        PB->>PB: Filter kategori (DMS, ADAS, BSD, OVERSPEED)
+        PB->>MS06: GET /Report/Alarm/Total (Read-back validasi dari MS06)
+        PB->>DB: syncFromMs06Handlers() & mergeAlarms()
+        PB->>PB: Hitung Fatigue Escalation (#657/#673 >= 2 dalam 30m)
+        PB-->>UI: SSE event: alarm / fleet_update
+    end
+
+    opt Foto MDVR Baru Terupload Tertunda
+        PB->>MS06: Background prefetch snapshot (cek magic-bytes JPEG/PNG)
+        PB-->>UI: SSE event: alarm_updated (media.readyAt)
+        UI->>UI: SnapshotThumbnail reload otomatis tanpa refresh halaman
+    end
+
+    Note over UI,MS06: Dispatcher klik Validasi True / False Alarm
+    UI->>BFF: POST /api/alarms/item/:alarmKey/validate
+    BFF->>MS06: POST /Alarm/AddAndUpdateAlarmHandlerModle (JWT + x-account)
+    MS06-->>BFF: 200 OK (state: true)
+    BFF->>DB: updateValidation (status=resolved, validation, ms06_synced_at)
+    BFF-->>UI: 200 OK + SSE alarm_updated
+```
+
+### 5.4 Alur Chunked Upload & Dynamic XYZ Tile GeoTIFF
+```mermaid
+flowchart LR
+    A["Browser Pilih File\n(.geotiff ~200MB)"] --> B["POST /upload/init\n(Validasi ekstensi & size)"]
+    B --> C["Loop Potong File 8 MB\nPOST /upload/chunk?offset=..."]
+    C -->|"Stream ke _tmp/*.part"| D["POST /upload/complete"]
+    D --> E["CustomMapEngine.inspectGeoTiff()\nBaca CRS, Bounds WGS84, Overviews"]
+    E -->|"Valid"| F["Pindah ke data/custom-maps/<userId>/\nSimpan metadata ke SQLite"]
+    E -->|"Invalid / Non-GeoTIFF"| G["Hapus .part & Return HTTP 400"]
+
+    F --> H["Leaflet Request Tile\nGET /api/custom-maps/:id/tiles/z/x/y.png?v=2"]
+    H --> I{"Ada di Disk Cache\ncache/map-tiles/v2/?"}
+    I -->|"Ya (~1ms)"| J["Stream PNG ke Browser"]
+    I -->|"Tidak (~35ms)"| K["Proyeksi Grid 17x17\nEPSG:3857 -> Source CRS"]
+    K --> L{"Irisan dengan\nBounds GeoTIFF?"}
+    L -->|"Tidak"| M["Return 1x1 Transparent PNG"]
+    L -->|"Ya"| N["Pilih Overview <= 0.9x reqRes\nreadRGB() + 1-bit Mask IFD"]
+    N --> O["Bilinear Resample 256x256 RGBA\nEncode PNG + Simpan Cache Atomik"]
+    O --> J
+```
+
+---
+
+## 6. Desain & Relasi Database
+
+Aplikasi menggunakan **SQLite 3** (`data/workflow.db`) dalam mode **WAL (`PRAGMA journal_mode = WAL`)** untuk performa baca/tulis konkuren yang tinggi tanpa perlu server database terpisah selama skala *single-node*.
+
+### 6.1 Entity Relationship Diagram (ERD)
+```mermaid
+erDiagram
+    MS06_ACCOUNT_VIRTUAL {
+        string user_id PK "ID akun login MS06 (lowercase)"
+        string sssid "Encoded account ID untuk Web API"
+    }
+
+    MS06_TRACKER_VIRTUAL {
+        string imei PK "IMEI perangkat MDVR"
+        string user_id FK "Pemilik akun di MS06"
+        string tracker_name "Nama unit armada"
+    }
+
+    ALARM_WORKFLOW {
+        string alarm_key PK "Format: <imei>:<ms06Id>:<eventCode>"
+        string imei FK "IMEI unit armada"
+        string status "open | acknowledged | resolved"
+        string acknowledged_by "Nama operator / userId"
+        string acknowledged_at "ISO-8601 timestamp"
+        string notes "Catatan dispatcher / handler_remark MS06"
+        string validation "NULL | true_alarm | false_alarm"
+        string ms06_synced_at "ISO-8601 waktu sync terakhir ke/dari MS06"
+        string updated_at "ISO-8601 waktu update terakhir"
+    }
+
+    CUSTOM_MAPS {
+        string id PK "Format: cm_<timestamp>_<randomHex>"
+        string user_id FK "ID akun MS06 pemilik layer (isolasi per user)"
+        string name "Nama tampilan layer"
+        string original_filename "Nama file asli saat diupload"
+        string file_path "Path absolut file GeoTIFF di disk server"
+        integer file_size "Ukuran file dalam bytes"
+        integer width "Lebar raster asli (px)"
+        integer height "Tinggi raster asli (px)"
+        string crs "Label CRS (mis. EPSG:32751)"
+        string bounds_json "JSON {south, west, north, east} WGS84"
+        string center_json "JSON {lat, lng} WGS84"
+        integer min_zoom "Zoom minimum (default 4)"
+        integer max_zoom "Zoom maksimum (14..22 otomatis dari GSD)"
+        integer overview_count "Jumlah level overview COG"
+        integer is_tiled "1 jika internal tiled COG, 0 jika strip"
+        integer enabled "1 = aktif (auto-load saat login), 0 = nonaktif"
+        real opacity "Transparansi 0.05..1.0 (default 1.0)"
+        integer z_order "Urutan tumpukan layer (ASC, besar = paling atas)"
+        string created_at "ISO-8601 timestamp"
+        string updated_at "ISO-8601 timestamp"
+    }
+
+    MS06_ACCOUNT_VIRTUAL ||--o{ MS06_TRACKER_VIRTUAL : "memiliki armada (upstream MS06)"
+    MS06_TRACKER_VIRTUAL ||--o{ ALARM_WORKFLOW : "memiliki histori workflow/validasi"
+    MS06_ACCOUNT_VIRTUAL ||--o{ CUSTOM_MAPS : "memiliki multi-layer GeoTIFF"
+```
+
+### 6.2 Index Database (`server/workflowDb.js`)
+| Tabel | Nama Index | Kolom | Tujuan |
+|---|---|---|---|
+| `alarm_workflow` | `idx_wf_imei` | `(imei)` | Mempercepat filter workflow berdasarkan unit |
+| `alarm_workflow` | `idx_wf_status` | `(status)` | Mempercepat agregasi status `open`/`acknowledged`/`resolved` |
+| `custom_maps` | `idx_custom_maps_user` | `(user_id, z_order)` | Mempercepat auto-load & pengurutan multi-layer milik akun aktif |
+
+> **Catatan Relasi:** Data master perangkat (`MS06_TRACKER_VIRTUAL`) dan raw alarm historis bersumber langsung dari server **MS06 Production** (di-cache in-memory per sesi di `ProductionBridge`). SQLite hanya menyimpan *state tambahan* milik platform kita (`alarm_workflow` dan `custom_maps`). `alarm_key` dibentuk deterministik (`<imei>:<ms06Id>:<eventCode>`) agar selalu sinkron dengan record MS06.
+
+---
+
+## 7. Referensi API Internal (BFF) & Integrasi MS06
+
+### 7.1 API Internal Platform (`/api/*`)
+Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (jika tidak valid mengembalikan `401 Unauthorized`).
+
+| Method | Endpoint | Deskripsi |
+|---|---|---|
+| `GET` | `/api/auth/me` | Cek status sesi login aktif & profil akun |
+| `POST` | `/api/auth/login` | Login akun MS06 (`{ userId, password }`), set cookie `ms06_sid` |
+| `POST` | `/api/auth/logout` | Hapus sesi, hentikan polling bridge akun tersebut, clear cookie |
+| `GET` | `/api/health` | Status kesehatan BFF, waktu sync terakhir, statistik ringkas |
+| `POST` | `/api/sync` | Paksa sinkronisasi segera ke MS06 untuk sesi aktif |
+| `GET` | `/api/fleet` | Daftar unit armada, status online akurat MS06, dan daftar `escalations` fatigue aktif |
+| `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`imei`, `category`, `severity`, `status`, `validation`, `search`, pagination) |
+| `PATCH` | `/api/alarms/item/:alarmKey` | Update status lokal (`open` / `acknowledged` / `resolved`) & catatan |
+| `POST` | `/api/alarms/item/:alarmKey/validate` | Validasi 2 arah True/False Alarm ke MS06 + update lokal |
+| `POST` | `/api/alarms/bulk-acknowledge` | Acknowledge massal alarm berstatus `open` |
+| `POST` | `/api/alarms/bulk-validate` | Validasi massal True/False Alarm ke MS06 (8-worker pool) |
+| `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (KPI, shift, hourly DMS, daily trend, speed/overspeed, scorecard) |
+| `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV |
+| `GET` | `/api/media/download` | Proxy & cache foto/video MDVR (`?imei=...&file=...&playable=1&download=1`), proteksi `403` lintas akun |
+| `GET` | `/api/custom-maps` | Daftar seluruh layer GeoTIFF milik akun aktif |
+| `POST` | `/api/custom-maps/upload/init` | Inisiasi chunked upload GeoTIFF (mengembalikan `uploadId` & `chunkSize`) |
+| `POST` | `/api/custom-maps/upload/chunk` | Kirim potongan binary `8 MB` (`?uploadId=...&offset=...`) |
+| `POST` | `/api/custom-maps/upload/complete` | Finalisasi upload, inspeksi GeoTIFF, simpan ke SQLite |
+| `DELETE` | `/api/custom-maps/upload/:uploadId` | Batalkan upload & hapus file `.part` sementara |
+| `PATCH` | `/api/custom-maps/:id` | Ubah `name`, `enabled`, `opacity`, atau `zOrder` layer |
+| `DELETE` | `/api/custom-maps/:id` | Hapus layer GeoTIFF dari DB, disk, dan cache tile |
+| `GET` | `/api/custom-maps/:id/tiles/:z/:x/:y.png` | Dynamic XYZ tile PNG (`256×256`) hasil render GeoTIFF milik user aktif |
+| `GET` | `/api/stream` | Server-Sent Events (SSE) realtime (`connected`, `alarm`, `alarm_updated`, `fleet_update`) |
+
+### 7.2 Integrasi Upstream Meitrack MS06 (`server/ms06Client.js`)
+| Jenis | Method & Path MS06 | Catatan Teknis Penting |
+|---|---|---|
+| OpenAPI | `POST /openapi/api/Login` | Autentikasi OpenAPI (mengembalikan bearer/token OpenAPI) |
+| OpenAPI | `GET /openapi/api/Tracker` | Daftar unit milik akun |
+| OpenAPI | `GET /openapi/api/LastLocation` | Lokasi terakhir (fallback; timestamp dalam **UTC**) |
+| OpenAPI | `GET /openapi/api/HistoryAlarm` | Histori alarm & metadata media (timestamp dalam **UTC**) |
+| OpenAPI | `GET /openapi/api/Stream/SearchFTPFile` | Pencarian file media FTP MDVR |
+| OpenAPI | `GET /openapi/api/Download?f=<imei>,<file>` | Download media — **koma `,` wajib literal (jangan di-URL-encode menjadi `%2C`)** |
+| Web API | `POST /Login/UserLoginWithCaptcha` | Login Web API (`multipart/form-data`, `timezone=480`) → menghasilkan JWT `userToken` + `sssid` |
+| Web API | `POST /Location/GetAllLastLocations` | Header `Authorization: Bearer` + `x-account: <sssid>` → sumber akurat `lastLoc.online` (timestamp **UTC+8**) |
+| Web API | `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` | Validasi alarm True (`is_misinformation: false`) / False (`is_misinformation: true`) |
+| Web API | `GET /Report/Alarm/Total?...` | **Wajib header `X-Imeis`** dan koma literal pada `alarmIds` → read-back status validasi dari MS06 |
+
+---
+
+## 8. Konfigurasi Environment Variables (`.env`)
+
+Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `MS06_BASE_URL` | `https://msd.snctechnologies.com:37495` | URL server production Meitrack MS06 |
+| `MS06_STRICT_SSL` | `false` | Set `true` di production jika sertifikat SSL MS06 valid (CA publik) |
+| `PORT` | `4000` | Port HTTP server BFF |
+| `HOST` | `0.0.0.0` | Interface bind server |
+| `POLL_INTERVAL_MS` | `15000` | Interval polling MS06 per sesi aktif (ms) |
+| `ONLINE_THRESHOLD_MS` | `300000` | Fallback threshold online (5 menit) jika Web API kosong |
+| `SESSION_TTL_MS` | `43200000` | Masa aktif sesi login (12 jam) |
+| `TIMEZONE_OFFSET_HOURS` | `8` | Offset zona waktu lokal (`8` = WITA / UTC+8) |
+| `SHIFT_DAY_START_HOUR` | `6` | Jam mulai Shift Siang (06:00) |
+| `SHIFT_NIGHT_START_HOUR` | `18` | Jam mulai Shift Malam (18:00) |
+| `FATIGUE_ESCALATION_WINDOW_MIN` | `30` | Jendela waktu deteksi fatigue berulang (menit) |
+| `FATIGUE_ESCALATION_THRESHOLD` | `2` | Jumlah minimal kejadian `#657`/`#673` untuk memicu eskalasi |
+| `DB_PATH` | `./data/workflow.db` | Lokasi file database SQLite |
+| `MEDIA_CACHE_DIR` | `./cache/media` | Lokasi cache foto & video MDVR |
+| `CUSTOM_MAPS_DIR` | `./data/custom-maps` | Lokasi penyimpanan file GeoTIFF per user |
+| `CUSTOM_MAP_TILES_DIR` | `./cache/map-tiles` | Lokasi cache PNG tile GeoTIFF |
+| `CUSTOM_MAP_MAX_FILE_MB` | `2048` | Batas maksimal ukuran per file GeoTIFF (MB) |
+| `WEB_DIST_DIR` | `./web/dist` | Direktori static build frontend SPA |
+| `MEDIA_CACHE_CLEANUP_ENABLED` | `true` *(DEV)* | **[DEV ONLY]** Hapus fitur ini saat deployment! |
+| `MEDIA_CACHE_MAX_AGE_DAYS` | `1` *(DEV)* | **[DEV ONLY]** Umur maksimal cache media saat development (1 hari) |
+| `MEDIA_CACHE_CLEANUP_INTERVAL_MS` | `3600000` *(DEV)* | **[DEV ONLY]** Interval pembersihan cache media |
+
+---
+
+## 9. Panduan Menjalankan di Lokal & Testing
+
+### 9.1 Instalasi & Menjalankan (Mode Production Lokal)
+```bash
+# 1. Install dependency backend (root)
+npm install
+
+# 2. Install dependency frontend (web/)
+npm run install:web
+
+# 3. Build frontend SPA ke web/dist
+npm run build:web
+
+# 4. Jalankan server BFF + Dashboard pada http://localhost:4000
+npm start
+```
+
+### 9.2 Mode Development Frontend (Hot Reload)
+Jalankan 2 terminal terpisah:
+- Terminal 1 (Backend `:4000`): `npm start`
+- Terminal 2 (Vite Dev `:5174`, otomatis proxy `/api` ke `:4000`): `npm run dev:web`
+
+### 9.3 Ekspos Sementara untuk Demo (Cloudflare Quick Tunnel)
+```bash
+cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4000
+```
+
+---
+
+## 10. Checklist Wajib Sebelum Deployment Production
+
+> [!CAUTION]
+> **PENGINGAT KHUSUS DEPLOYMENT — HAPUS FITUR `[DEV ONLY]` AUTO-CLEANUP CACHE MEDIA!**  
+> Sesuai kesepakatan saat tahap development, fitur pembersihan otomatis cache media lokal dibuat **khusus untuk development** agar disk laptop tidak penuh. Sebelum deploy ke server production, **WAJIB menghapus:**
+> 1. File [`server/devMediaCacheCleanup.js`](file:///C:/Users/rusya/develop/mdvr-production-dashboard/server/devMediaCacheCleanup.js)
+> 2. Baris import `startDevMediaCacheCleanup` dan pemanggilannya + `mediaCleanup.stop()` di [`server/index.js`](file:///C:/Users/rusya/develop/mdvr-production-dashboard/server/index.js) (cari komentar `// [DEV ONLY]`)
+> 3. Variabel `MEDIA_CACHE_CLEANUP_*` di `.env` dan `.env.example`
+>
+> Di production, manajemen retensi media sebaiknya mengikuti kebijakan audit keselamatan perusahaan (misal arsip ke Object Storage / S3 / MinIO atau retensi jangka panjang sesuai regulasi tambang).
+
+### Checklist Keamanan & Operasional Production Lainnya
+- [ ] **HTTPS / Reverse Proxy:** Pasang Nginx / Caddy / Cloudflare Tunnel Named Route dengan sertifikat TLS valid di depan Node.js (`127.0.0.1:4000`).
+- [ ] **Cookie `Secure`:** Tambahkan flag `Secure` pada `buildSessionCookie()` di `server/sessionManager.js` begitu aplikasi berjalan penuh di belakang HTTPS.
+- [ ] **Reverse Proxy Timeout & SSE:** Pada Nginx, matikan buffering untuk `/api/stream` (`proxy_buffering off; proxy_read_timeout 3600s;`) dan set `client_max_body_size 32M;` (cukup untuk chunk 8 MB GeoTIFF).
+- [ ] **Process Manager:** Jalankan aplikasi menggunakan `PM2` atau `systemd` dengan auto-restart (`single instance` selama masih memakai SQLite lokal + in-memory `SessionManager`).
+- [ ] **SSL Verification Upstream:** Set `MS06_STRICT_SSL=true` apabila server MS06 menggunakan sertifikat SSL valid.
+- [ ] **Backup Rutin:** Jadwalkan backup harian untuk `data/workflow.db` (gunakan `sqlite3 .backup` agar konsisten di mode WAL) dan folder `data/custom-maps/`.
+- [ ] **Install FFmpeg di Server Production:** Pastikan binary `ffmpeg` tersedia di `PATH` server agar playback video `.avmsg` berjalan mulus.
+
+---
+
+## 11. Rekomendasi Spesifikasi Server untuk Deployment
+
+Perhitungan di bawah memperhitungkan:
+- Polling MS06 konkuren per akun aktif + SSE push realtime.
+- Rendering on-demand tile PNG dari **Optimized GeoTIFF (~200 MB/layer, multi-layer)**.
+- Transcoding video `.avmsg → .mp4` on-demand via FFmpeg.
+- Pertumbuhan storage untuk foto/video bukti alarm & file GeoTIFF multi-user.
+
+### 11.1 Sizing Server (3 Tier)
+
+| Parameter | Tier 1: Small / Pilot<br>*(1–5 akun, ≤ 50 unit, ≤ 10 layer GeoTIFF)* | Tier 2: Medium Production *(Direkomendasikan)*<br>*(5–20 akun, 50–250 unit, 10–40 layer GeoTIFF)* | Tier 3: Large / Multi-Site Enterprise<br>*(20+ akun, 250–1000+ unit, > 40 layer GeoTIFF)* |
+|---|---|---|---|
+| **OS** | Ubuntu 22.04 / 24.04 LTS x64 | Ubuntu 24.04 LTS x64 | Ubuntu 24.04 LTS x64 |
+| **vCPU** | 4 vCPU | **8 vCPU** | 16 vCPU |
+| **RAM** | 8 GB | **16 GB** | 32 GB |
+| **Storage (NVMe SSD)** | 150 GB NVMe | **500 GB – 1 TB NVMe** | 2 TB NVMe + Object Storage (S3/MinIO) |
+| **Bandwidth / Network** | 100 Mbps simetris | **250–500 Mbps simetris** | 1 Gbps simetris |
+| **Runtime** | Node.js 22/24/26 LTS + FFmpeg + PM2 | Node.js LTS + FFmpeg + Nginx + PM2 | Node.js + PostgreSQL + Redis + MinIO + Nginx |
+
+### 11.2 Estimasi Kebutuhan Disk (Penting untuk Planning Storage)
+1. **Custom GeoTIFF (`data/custom-maps/`):** ~200 MB/layer. Misal 10 user × 3 layer = **~6 GB**.
+2. **Tile Cache (`cache/map-tiles/v2/`):** Hanya tile yang pernah dilihat user yang di-cache (~50–150 KB/tile). Rata-rata **500 MB – 2 GB per layer** tergantung seberapa sering di-zoom sampai level 20–22.
+3. **Media Cache Foto & Video Alarm (`cache/media/`):** ±150 KB/foto dan ±2–5 MB/video 15 detik. Dengan 200 alarm/hari ≈ **0.5–1 GB/hari (~15–30 GB/bulan)** jika disimpan penuh tanpa penghapusan.
+4. **Database SQLite (`data/workflow.db`):** Sangat ringkas (< 100 MB untuk ratusan ribu record workflow).
+
+> **Tip Performa GeoTIFF:** Selalu pastikan file peta dari tim GIS/Drone diekspor sebagai **Cloud Optimized GeoTIFF (COG)** dengan kompresi JPEG (`YCbCr`) + internal tiling `256×256` + overview pyramids (`gdal_translate -of COG -co COMPRESS=JPEG -co OVERVIEWS=IGNORE_EXISTING`). Engine kita sudah dioptimalkan penuh untuk format tersebut (~35–45 ms per tile).
+
+---
+
+## 12. Catatan Pengembangan Lanjutan (Roadmap)
+
+Beberapa peningkatan strategis yang direkomendasikan untuk fase pengembangan berikutnya:
+1. **Migrasi Database & Session untuk Multi-Instance / High Availability:**
+   - Saat ini `SessionManager` disimpan in-memory dan database menggunakan SQLite lokal (ideal untuk *single-server deployment*). Jika nanti butuh *load balancer* multi-node, pindahkan session ke **Redis** dan tabel `alarm_workflow` + `custom_maps` ke **PostgreSQL**, serta simpan file GeoTIFF/media di **S3 / MinIO**.
+2. **Notifikasi Eksternal Fatigue Escalation:**
+   - Hubungkan trigger `computeFatigueEscalations()` di `server/index.js` ke webhook **WhatsApp / Telegram / Email** agar pengawas lapangan langsung menerima peringatan saat unit mengalami fatigue berulang (`#657`/`#673` ≥ 2× dalam 30 menit).
+3. **Live Video Streaming MDVR:**
+   - Data `tracker.dvrInfo` dari `POST /Location/GetAllLastLocations` sudah menyertakan URL `rtmp://` dan `wsPort` / `wssPort` (`34010`/`34011`) untuk tiap channel kamera — dapat dikembangkan menjadi fitur *Live Camera Preview* di dashboard.
+4. **Audit Trail & Role-Based Access Control (RBAC):**
+   - Menambahkan tabel `audit_logs` untuk mencatat histori aksi dispatcher (siapa mengubah status, memvalidasi, atau menghapus custom map) serta pemisahan hak akses *Admin Site* (boleh upload/hapus GeoTIFF) vs *Dispatcher* (hanya melihat & toggle layer).
+5. **Automated Test Suite & CI/CD:**
+   - Memindahkan skrip pengujian integrasi (MS06 client, escalation logic, GeoTIFF tile engine) ke folder `tests/` menggunakan `node:test` agar mudah dijalankan otomatis di CI/CD.
