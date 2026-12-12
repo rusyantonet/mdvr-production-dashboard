@@ -686,7 +686,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
           <div className="mt-2 text-3xl font-bold text-emerald-600 dark:text-emerald-400">
             {summary?.kpis.trueAlarms ?? 0}
           </div>
-          <div className="mt-1 text-xs text-slate-500">Pelanggaran terkonfirmasi nyata</div>
+          <div className="mt-1 text-xs text-slate-500">Alarm terkonfirmasi nyata</div>
         </button>
 
         <button
@@ -707,7 +707,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
           <div className="mt-2 text-3xl font-bold text-slate-700 dark:text-slate-200">
             {summary?.kpis.falseAlarms ?? 0}
           </div>
-          <div className="mt-1 text-xs text-slate-500">False positive / perlu kalibrasi</div>
+          <div className="mt-1 text-xs text-slate-500">False positive</div>
         </button>
 
         <button
@@ -728,7 +728,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
           <div className="mt-2 text-3xl font-bold text-amber-600 dark:text-amber-400">
             {summary?.kpis.unvalidatedAlarms ?? 0}
           </div>
-          <div className="mt-1 text-xs text-slate-500">Menunggu verifikasi operator</div>
+          <div className="mt-1 text-xs text-slate-500">Menunggu verifikasi</div>
         </button>
 
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
@@ -831,7 +831,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
             <div className="rounded-xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200/80 dark:border-rose-500/30 p-4 space-y-2">
               <div className="flex items-center justify-between text-xs font-semibold text-rose-700 dark:text-rose-300">
                 <span className="inline-flex items-center gap-1.5">
-                  <Flame className="w-4 h-4" /> Jam Paling Rawan DMS
+                  <Flame className="w-4 h-4" /> Jam Paling Rawan
                 </span>
                 {summary.shiftAnalytics.peakFatigueHour && (
                   <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15">
@@ -929,7 +929,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
             Tren Alarm Production (Severity)
           </h3>
           <p className="text-xs text-slate-500 mb-4">
-            Distribusi per {summary?.range.granularity === 'day' ? 'hari' : 'jam'} dari MS06 OpenAPI
+            Distribusi per {summary?.range.granularity === 'day' ? 'hari' : 'jam'} 
           </p>
           <div className="h-64">
             {timelineData.length === 0 ? (
@@ -956,7 +956,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
 
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
-            Distribusi Jenis Pelanggaran &amp; Alarm
+            Distribusi Jenis Alarm
           </h3>
           <p className="text-xs text-slate-500 mb-4">Urutan kejadian terbanyak seluruh armada</p>
           <div className="h-64">
@@ -991,7 +991,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
               Perbandingan Validasi True vs False per Jenis Alarm
             </h3>
             <p className="text-xs text-slate-500">
-              Membantu identifikasi fitur ADAS / DMS / BSD yang akurat vs sering false positive
+              Identifikasi fitur AI yang akurat vs false positive
             </p>
           </div>
         </div>
@@ -1053,7 +1053,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
                 <th className="px-4 py-3">False Alarm</th>
                 <th className="px-4 py-3">Critical</th>
                 <th className="px-4 py-3">Open</th>
-                <th className="px-4 py-3">Pelanggaran Terbanyak</th>
+                <th className="px-4 py-3">Alarm Terbanyak</th>
                 <th className="px-4 py-3">Max Speed</th>
               </tr>
             </thead>

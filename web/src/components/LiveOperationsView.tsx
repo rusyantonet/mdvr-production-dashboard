@@ -276,7 +276,7 @@ export function LiveOperationsView({
         ok: res.failedCount === 0,
         msg:
           res.failedCount === 0
-            ? `Berhasil memvalidasi ${res.validatedCount} alarm sebagai ${bulkValIsTrue ? 'True Alarm' : 'False Alarm'} & tersinkron ke MS06.`
+            ? `Berhasil memvalidasi ${res.validatedCount} alarm sebagai ${bulkValIsTrue ? 'True Alarm' : 'False Alarm'}`
             : `Selesai: ${res.validatedCount} berhasil, ${res.failedCount} gagal.${res.errors[0] ? ` (${res.errors[0]})` : ''}`,
       });
       if (res.failedCount === 0) {
@@ -285,7 +285,7 @@ export function LiveOperationsView({
     } catch (err) {
       setBulkValResult({
         ok: false,
-        msg: err instanceof Error ? err.message : 'Gagal menjalankan validasi massal ke MS06.',
+        msg: err instanceof Error ? err.message : 'Gagal menjalankan validasi massal.',
       });
     } finally {
       setBulkValBusy(false);
@@ -1113,7 +1113,7 @@ export function LiveOperationsView({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-sky-500" />
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Validasi Massal Alarm (Sync MS06)
+                  Validasi Massal Alarm
                 </h3>
               </div>
               <button
@@ -1168,7 +1168,7 @@ export function LiveOperationsView({
               {/* Pilihan True / False Alarm */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Status Validasi yang Dikirim ke MS06
+                  Status Validasi yang Dikirim
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
@@ -1203,7 +1203,7 @@ export function LiveOperationsView({
               {/* Remark */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Handler Remark / Catatan (terkirim ke MS06)
+                  Handler Remark / Catatan
                 </label>
                 <textarea
                   rows={2}
@@ -1254,7 +1254,7 @@ export function LiveOperationsView({
                   {bulkValBusy ? (
                     <>
                       <InlineButtonLoader color="#ffffff" size="sm" />
-                      Menyinkronkan ke MS06...
+                      Menyinkronkan ...
                     </>
                   ) : (
                     <>
@@ -1285,12 +1285,12 @@ export function LiveOperationsView({
         open={bulkBusy || bulkValBusy}
         label={
           bulkValBusy
-            ? 'Menyinkronkan validasi massal ke MS06...'
+            ? 'Menyinkronkan validasi massal ...'
             : 'Memproses ACK massal...'
         }
         sublabel={
           bulkValBusy
-            ? 'Mengirim status True/False alarm ke server produksi MS06'
+            ? 'Mengirim status True/False alarm'
             : 'Memperbarui status alarm open di dashboard'
         }
       />

@@ -134,8 +134,8 @@ export function AlarmDetailDrawer({
         setValidateFeedback({
           ok: true,
           msg: willAdvance
-            ? `Tersimpan (${label}) & sinkron MS06. Lanjut ke alarm berikutnya...`
-            : `Tersimpan sebagai ${label} & tersinkron ke server MS06.`,
+            ? `Tersimpan (${label}). Lanjut ke alarm berikutnya...`
+            : `Tersimpan sebagai ${label}.`,
         });
         if (willAdvance) {
           autoNextTimerRef.current = window.setTimeout(() => {
@@ -144,7 +144,7 @@ export function AlarmDetailDrawer({
           }, 420);
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Gagal mengirim validasi ke server MS06.';
+        const msg = err instanceof Error ? err.message : 'Gagal mengirim validasi ke server.';
         toast.error(msg);
         setValidateFeedback({ ok: false, msg });
       } finally {
@@ -320,12 +320,12 @@ export function AlarmDetailDrawer({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Bukti Media Production MS06 {alarm.media.channel ? `(CH ${alarm.media.channel})` : ''}
+                  Bukti Media {alarm.media.channel ? `(CH ${alarm.media.channel})` : ''}
                 </h4>
                 {alarm.ms06SyncedAt && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Sync MS06 · {formatDateTime(alarm.ms06SyncedAt)}
+                    Sync · {formatDateTime(alarm.ms06SyncedAt)}
                   </span>
                 )}
               </div>
@@ -360,7 +360,7 @@ export function AlarmDetailDrawer({
                   ) : (
                     <div className="p-4 text-center space-y-2">
                       <div className="text-xs text-slate-500">
-                        File video <code>.avmsg</code> (format proprietary MS06) tidak dapat diputar langsung di browser.
+                        File video <code>.avmsg</code> (format proprietary) tidak dapat diputar langsung di browser.
                       </div>
                       {alarm.media.videoDownloadUrl && (
                         <a
@@ -405,7 +405,7 @@ export function AlarmDetailDrawer({
             </div>
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
               <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                <Satellite className="w-3.5 h-3.5 text-sky-500" /> Diterima MS06
+                <Satellite className="w-3.5 h-3.5 text-sky-500" /> Diterima
               </div>
               <div className="text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
                 {formatDateTime(alarm.receivedAt)}
@@ -509,7 +509,7 @@ export function AlarmDetailDrawer({
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Validasi 2 Arah (Sync MS06)
+              Validasi Alarm
             </span>
             <span className="hidden sm:inline text-[10px] text-slate-400 font-mono">
               Shortcut: <kbd className="px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-800">T</kbd> True ·{' '}
@@ -521,7 +521,7 @@ export function AlarmDetailDrawer({
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Catatan / Handler Remark (opsional, terkirim ke MS06)..."
+            placeholder="Catatan / Handler Remark ..."
             className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
           />
 
@@ -622,7 +622,7 @@ export function AlarmDetailDrawer({
         }
         sublabel={
           validatingType !== null
-            ? 'Menyinkronkan hasil validasi ke server produksi MS06'
+            ? 'Menyinkronkan hasil validasi'
             : 'Menyimpan perubahan status penanganan alarm'
         }
       />

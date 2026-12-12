@@ -468,9 +468,9 @@ export function App() {
       await api.forceSync();
       await refreshData();
       setReportRefreshToken((n) => n + 1);
-      toast.success('Data armada & alarm berhasil disinkronkan dari MS06.');
+      toast.success('Data armada & alarm berhasil disinkronkan.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal sinkronisasi dengan MS06.');
+      toast.error(err instanceof Error ? err.message : 'Gagal sinkronisasi.');
     } finally {
       setSyncing(false);
     }
@@ -610,7 +610,7 @@ export function App() {
       <div className="min-h-screen bg-slate-100 dark:bg-slate-950">
         <FullScreenLoader
           open
-          label="Memeriksa sesi autentikasi MS06..."
+          label="Memeriksa sesi autentikasi ..."
           sublabel="Menghubungkan ke server produksi"
         />
       </div>
@@ -646,10 +646,10 @@ export function App() {
         }
         label={
           loggingOut
-            ? 'Menutup sesi MS06...'
+            ? 'Menutup sesi ...'
             : syncing
-            ? 'Menyinkronkan data dari MS06...'
-            : 'Memuat armada & alarm produksi MS06...'
+            ? 'Menyinkronkan data dari ...'
+            : 'Memuat armada & alarm produksi ...'
         }
         sublabel={
           loggingOut
@@ -733,7 +733,7 @@ export function App() {
                     : 'bg-amber-500'
                 }`}
               />
-              <span className="font-semibold">MS06 LIVE</span>
+              <span className="font-semibold">PLATFORM</span>
               <span className="text-slate-400">|</span>
               <span className="text-slate-500">
                 Sync {formatRelativeTime(health?.lastSyncAt)}
@@ -753,7 +753,7 @@ export function App() {
             <button
               onClick={handleForceSync}
               disabled={syncing}
-              title="Sinkronisasi sekarang dari MS06"
+              title="Sinkronisasi sekarang"
               className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-500 cursor-pointer flex items-center justify-center"
             >
               {syncing ? (
@@ -797,7 +797,7 @@ export function App() {
             <button
               onClick={handleLogout}
               disabled={loggingOut}
-              title="Keluar & ganti akun MS06"
+              title="Keluar & ganti akun"
               className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-semibold text-rose-600 dark:text-rose-300 transition cursor-pointer disabled:opacity-50"
             >
               {loggingOut ? (

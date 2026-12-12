@@ -124,7 +124,7 @@ mdvr-production-dashboard/
         └── components/
             ├── AppLoader.tsx             # Reusable loader (AppLoader, InlineButtonLoader, FullScreenLoader via Portal tanpa kotak pembatas)
             ├── BrandPendulumLoader.tsx   # Animasi HTML5 Canvas 3-DOF Triple Pendulum berlogo MineSafeDrive (740x740 1:1 HiDPI)
-            ├── LoginPage.tsx             # Split-screen terpisah & proporsional (lg:items-stretch) dengan logo MineSafeDrive + tombol Install PWA
+            ├── LoginPage.tsx             # Split-screen terpisah & proporsional (lg:items-stretch) dengan logo MineSafeDrive (tanpa mengekspos URL server upstream) + tombol Install PWA
             ├── LiveOperationsView.tsx    # 6 KPI cards sejajar, feed alarm (+100 Load More), escalation banner, bulk ACK/validate, map card
             ├── AlarmDetailDrawer.tsx     # Drawer detail alarm, foto/video, sticky validation footer (T/F), Review Mode + Auto-Next
             ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, legend, multi-layer GeoTIFF
