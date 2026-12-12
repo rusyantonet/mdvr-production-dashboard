@@ -178,9 +178,11 @@ export const api = {
     from?: string;
     to?: string;
     imei?: string;
+    eventCode?: string | number;
     category?: string;
     severity?: AlarmSeverity | '';
     validation?: AlarmValidationFilter;
+    status?: AlarmStatus | '';
   } = {}) => fetchJson<{ data: ReportSummary }>(`/api/reports/summary${toQuery(params)}`),
 
   getCsvExportUrl: (params: {

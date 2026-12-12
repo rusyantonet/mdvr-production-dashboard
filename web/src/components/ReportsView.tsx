@@ -30,6 +30,7 @@ import {
   Moon,
   Printer,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sun,
   Target,
@@ -38,6 +39,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
+import { DateTimeRangePicker } from './DateTimeRangePicker';
 import type {
   AlarmListResponse,
   AlarmRecord,
@@ -67,22 +69,33 @@ interface ReportsViewProps {
 
 type RangePreset = 'today' | '24h' | '3d' | '7d' | '14d' | '30d' | 'custom';
 
+function toLocalDateTimeInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function computeRange(preset: RangePreset, customFrom: string, customTo: string) {
   const now = new Date();
   if (preset === 'custom') {
+    const fDate = customFrom ? new Date(customFrom) : null;
+    const tDate = customTo ? new Date(customTo) : null;
+    const fromValid = fDate && !Number.isNaN(fDate.getTime()) ? fDate : null;
+    const toValid = tDate && !Number.isNaN(tDate.getTime()) ? tDate : null;
+    const invalidOrder = Boolean(fromValid && toValid && fromValid.getTime() > toValid.getTime());
     return {
-      from: customFrom ? new Date(customFrom).toISOString() : undefined,
-      to: customTo ? new Date(customTo).toISOString() : undefined,
+      from: fromValid ? fromValid.toISOString() : undefined,
+      to: toValid ? toValid.toISOString() : undefined,
+      invalidOrder,
     };
   }
   if (preset === 'today') {
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
-    return { from: start.toISOString(), to: now.toISOString() };
+    return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false };
   }
   const hoursMap = { '24h': 24, '3d': 72, '7d': 168, '14d': 336, '30d': 720 };
   const start = new Date(now.getTime() - hoursMap[preset] * 3600 * 1000);
-  return { from: start.toISOString(), to: now.toISOString() };
+  return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false };
 }
 
 function formatDayShort(ymd: string): string {
@@ -137,25 +150,37 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
   const [page, setPage] = useState(1);
 
   const [summary, setSummary] = useState<ReportSummary | null>(null);
+  const [eventOptions, setEventOptions] = useState<ReportSummary['byEvent']>([]);
   const [tableData, setTableData] = useState<AlarmListResponse | null>(null);
+  const [rangeError, setRangeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [dailyLineMode, setDailyLineMode] = useState<'overview' | 'category'>('overview');
   const [speedChartMode, setSpeedChartMode] = useState<'unit' | 'daily'>('unit');
 
   const loadReport = useCallback(async () => {
+    const r = computeRange(preset, customFrom, customTo);
+    if (r.invalidOrder) {
+      setRangeError('Tanggal "Dari" tidak boleh lebih besar dari tanggal "Sampai".');
+      setLoading(false);
+      return;
+    }
+    setRangeError(null);
     setLoading(true);
     try {
-      const range = computeRange(preset, customFrom, customTo);
       const [sumRes, listRes] = await Promise.all([
         api.getReportSummary({
-          ...range,
+          from: r.from,
+          to: r.to,
           imei: imei || undefined,
+          eventCode: eventCode || undefined,
           category: category || undefined,
           severity: severity || undefined,
           validation: validation || undefined,
+          status: status || undefined,
         }),
         api.getAlarms({
-          ...range,
+          from: r.from,
+          to: r.to,
           imei: imei || undefined,
           category: category || undefined,
           severity: severity || undefined,
@@ -167,6 +192,9 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
         }),
       ]);
       setSummary(sumRes.data);
+      if (!eventCode) {
+        setEventOptions(sumRes.data.byEvent || []);
+      }
       setTableData(listRes);
     } catch (err) {
       console.error('Report load failed:', err);
@@ -181,7 +209,8 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
 
   const range = computeRange(preset, customFrom, customTo);
   const exportUrl = api.getCsvExportUrl({
-    ...range,
+    from: range.from,
+    to: range.to,
     imei: imei || undefined,
     category: category || undefined,
     severity: severity || undefined,
@@ -193,10 +222,23 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
   const axisColor = darkMode ? '#94a3b8' : '#475569';
   const gridColor = darkMode ? '#1e293b' : '#e2e8f0';
   const tooltipStyle = {
-    backgroundColor: darkMode ? '#0f172a' : '#ffffff',
+    backgroundColor: darkMode ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.98)',
     borderColor: darkMode ? '#334155' : '#cbd5e1',
-    borderRadius: '10px',
+    color: darkMode ? '#f1f5f9' : '#0f172a',
+    borderRadius: '12px',
     fontSize: '12px',
+    boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.35)',
+  };
+
+  const hasDimensionFilters = Boolean(imei || category || severity || eventCode || validation || status);
+  const resetDimensionFilters = () => {
+    setImei('');
+    setCategory('');
+    setSeverity('');
+    setEventCode('');
+    setValidation('');
+    setStatus('');
+    setPage(1);
   };
 
   const timelineData = (summary?.timeline || []).map((t) => ({
@@ -274,183 +316,225 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
 
   return (
     <div className="space-y-5">
-      {/* Filter Toolbar */}
-      <div className="no-print rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+      {/* Filter Toolbar (2 Baris Rapi + Quick Jump) */}
+      <div className="no-print rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
+        {/* Baris 1: Preset Periode & Aksi */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 ml-1.5 mr-0.5" />
-              {(
-                [
-                  ['today', 'Hari Ini'],
-                  ['24h', '24 Jam'],
-                  ['3d', '3 Hari'],
-                  ['7d', '7 Hari'],
-                  ['14d', '14 Hari'],
-                  ['30d', '30 Hari'],
-                  ['custom', 'Custom'],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  onClick={() => {
-                    setPreset(k);
-                    setPage(1);
-                  }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
-                    preset === k
-                      ? 'bg-sky-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <Filter className="w-3.5 h-3.5 text-slate-400" />
-              <select
-                value={imei}
-                onChange={(e) => {
-                  setImei(e.target.value);
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
+            <Calendar className="w-3.5 h-3.5 text-slate-400 ml-1.5 mr-0.5" />
+            {(
+              [
+                ['today', 'Hari Ini'],
+                ['24h', '24 Jam'],
+                ['3d', '3 Hari'],
+                ['7d', '7 Hari'],
+                ['14d', '14 Hari'],
+                ['30d', '30 Hari'],
+                ['custom', 'Custom'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => {
+                  if (k === 'custom' && !customFrom && !customTo) {
+                    const now = new Date();
+                    const start = new Date(now);
+                    start.setHours(0, 0, 0, 0);
+                    setCustomFrom(toLocalDateTimeInput(start));
+                    setCustomTo(toLocalDateTimeInput(now));
+                  }
+                  setPreset(k);
                   setPage(1);
                 }}
-                className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                  preset === k
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                }`}
               >
-                <option value="">Semua Unit ({devices.length})</option>
-                {devices.map((d) => (
-                  <option key={d.imei} value={d.imei}>
-                    {d.trackerName} ({d.imei.slice(-6)})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={category}
-                onChange={(e) => {
-                  setCategory(e.target.value);
-                  setEventCode('');
-                  setPage(1);
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              >
-                <option value="">Semua Kategori</option>
-                {ALARM_CATEGORIES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={severity}
-                onChange={(e) => {
-                  setSeverity(e.target.value as '' | AlarmSeverity);
-                  setEventCode('');
-                  setPage(1);
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              >
-                <option value="">Semua Severity</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-
-              <select
-                value={eventCode}
-                onChange={(e) => {
-                  setEventCode(e.target.value);
-                  setPage(1);
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              >
-                <option value="">Semua Jenis Alarm</option>
-                {(summary?.byEvent || []).map((e) => (
-                  <option key={e.eventCode} value={e.eventCode}>
-                    {formatEventLabel(e.eventName)} ({e.count})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={validation}
-                onChange={(e) => {
-                  setValidation(e.target.value as AlarmValidationFilter);
-                  setPage(1);
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              >
-                <option value="">Semua Validasi</option>
-                <option value="true_alarm">True Alarm (Valid)</option>
-                <option value="false_alarm">False Alarm</option>
-                <option value="unvalidated">Belum Divalidasi</option>
-              </select>
-
-              <select
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value as '' | AlarmStatus);
-                  setPage(1);
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              >
-                <option value="">Semua Status</option>
-                <option value="open">OPEN</option>
-                <option value="acknowledged">ACK</option>
-                <option value="resolved">RESOLVED</option>
-              </select>
-            </div>
+                {label}
+              </button>
+            ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={loadReport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
             </button>
             <a
               href={exportUrl}
               download
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5" /> Export CSV (Excel)
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Export CSV
             </a>
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-xs cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" /> Print / PDF
             </button>
           </div>
         </div>
 
+        {/* Baris 2: Filter Dimensi + Reset */}
+        <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <select
+            value={imei}
+            onChange={(e) => {
+              setImei(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <option value="">Semua Unit ({devices.length})</option>
+            {devices.map((d) => (
+              <option key={d.imei} value={d.imei}>
+                {d.trackerName} ({d.imei.slice(-6)})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setEventCode('');
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <option value="">Semua Kategori</option>
+            {ALARM_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={severity}
+            onChange={(e) => {
+              setSeverity(e.target.value as '' | AlarmSeverity);
+              setEventCode('');
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <option value="">Semua Severity</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+
+          <select
+            value={eventCode}
+            onChange={(e) => {
+              setEventCode(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <option value="">Semua Jenis Alarm</option>
+            {(eventOptions.length > 0 ? eventOptions : summary?.byEvent || []).map((e) => (
+              <option key={e.eventCode} value={e.eventCode}>
+                {formatEventLabel(e.eventName)} ({e.count})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={validation}
+            onChange={(e) => {
+              setValidation(e.target.value as AlarmValidationFilter);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <option value="">Semua Validasi</option>
+            <option value="true_alarm">True Alarm (Valid)</option>
+            <option value="false_alarm">False Alarm</option>
+            <option value="unvalidated">Belum Divalidasi</option>
+          </select>
+
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as '' | AlarmStatus);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <option value="">Semua Status</option>
+            <option value="open">OPEN</option>
+            <option value="acknowledged">ACK</option>
+            <option value="resolved">RESOLVED</option>
+          </select>
+
+          {hasDimensionFilters && (
+            <button
+              type="button"
+              onClick={resetDimensionFilters}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/25 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" /> Reset Filter
+            </button>
+          )}
+        </div>
+
         {preset === 'custom' && (
           <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
-            <label className="flex items-center gap-1.5">
-              <span className="text-slate-500">Dari:</span>
-              <input
-                type="datetime-local"
-                value={customFrom}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700"
-              />
-            </label>
-            <label className="flex items-center gap-1.5">
-              <span className="text-slate-500">Sampai:</span>
-              <input
-                type="datetime-local"
-                value={customTo}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700"
-              />
-            </label>
+            <span className="text-slate-500 font-medium">Rentang Custom:</span>
+            <DateTimeRangePicker
+              fromValue={customFrom}
+              toValue={customTo}
+              defaultOpen
+              onApply={(nextFrom, nextTo) => {
+                setCustomFrom(nextFrom);
+                setCustomTo(nextTo);
+                setPage(1);
+              }}
+            />
+            {rangeError && (
+              <span className="text-xs font-medium text-rose-500">{rangeError}</span>
+            )}
           </div>
         )}
+
+        {/* Section Quick-Jump Bar */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+          <span className="text-slate-400 font-semibold shrink-0 mr-1">Lompat ke:</span>
+          {[
+            ['#sec-dms-shift', 'Jam Rawan DMS'],
+            ['#sec-charts', 'Severity & Distribusi'],
+            ['#sec-validation-chart', 'True vs False'],
+            ['#sec-scorecard', 'Safety Scorecard'],
+            ['#sec-daily-trend', 'Tren Harian'],
+            ['#sec-speed', 'Speed & Overspeed'],
+            ['#sec-table', 'Tabel Detail'],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:text-sky-300 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap transition"
+            >
+              {label}
+            </a>
+          ))}
+        </div>
       </div>
+
+      {/* Subtle Loading Bar saat memuat periode */}
+      {loading && (
+        <div className="no-print h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div className="h-full w-1/3 bg-sky-500 animate-pulse rounded-full" />
+        </div>
+      )}
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -473,7 +557,9 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="mt-2 text-3xl font-bold text-emerald-600 dark:text-emerald-400">
-            {summary?.kpis.handledRatePct ?? 0}%
+            {summary?.kpis.handledRatePct !== null && summary?.kpis.handledRatePct !== undefined
+              ? `${summary.kpis.handledRatePct}%`
+              : '-'}
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {summary?.kpis.acknowledgedAlarms ?? 0} ACK · {summary?.kpis.resolvedAlarms ?? 0} Resolved
@@ -593,7 +679,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
 
       {/* Analitik Jam Rawan DMS & Shift Siang vs Malam */}
       {summary?.shiftAnalytics && summary.hourlyProfile && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-5">
+        <div id="sec-dms-shift" className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -767,7 +853,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
       )}
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div id="sec-charts" className="scroll-mt-20 grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
             Tren Alarm Production (Severity)
@@ -828,7 +914,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
       </div>
 
       {/* True vs False Validation Breakdown Chart */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
+      <div id="sec-validation-chart" className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
         <div className="flex items-center justify-between flex-wrap gap-2 mb-4">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -861,19 +947,37 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
         </div>
       </div>
 
-      {/* Fleet Safety Scorecard */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            Safety Scorecard Armada ({summary?.byDevice.length ?? 0} Unit)
-          </h3>
+      {/* Fleet Safety Scorecard (Interaktif + Risk Grade) */}
+      <div id="sec-scorecard" className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Safety Scorecard Armada ({summary?.byDevice.length ?? 0} Unit)
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Klik baris unit untuk memfilter seluruh laporan ke unit tersebut
+            </p>
+          </div>
+          {imei && (
+            <button
+              type="button"
+              onClick={() => {
+                setImei('');
+                setPage(1);
+              }}
+              className="text-xs font-semibold text-sky-500 hover:underline cursor-pointer"
+            >
+              Tampilkan Semua Unit
+            </button>
+          )}
         </div>
         <div className="overflow-x-auto max-h-80">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase sticky top-0">
+            <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase sticky top-0 z-10">
               <tr>
                 <th className="px-4 py-3">Unit / IMEI</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Risiko</th>
                 <th className="px-4 py-3">Total Alarm</th>
                 <th className="px-4 py-3">True Alarm</th>
                 <th className="px-4 py-3">False Alarm</th>
@@ -884,45 +988,70 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {(summary?.byDevice || []).map((row) => (
-                <tr key={row.imei} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-2.5">
-                    <div className="font-semibold text-slate-900 dark:text-white">{row.trackerName}</div>
-                    <div className="font-mono text-[10px] text-slate-500">{row.imei}</div>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                        row.online
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-slate-500/15 text-slate-500'
-                      }`}
-                    >
-                      {row.online ? 'ONLINE' : 'OFFLINE'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 font-bold">{row.totalAlarms}</td>
-                  <td className="px-4 py-2.5 font-bold text-emerald-600 dark:text-emerald-400">
-                    {row.trueAlarms ?? 0}
-                  </td>
-                  <td className="px-4 py-2.5 font-semibold text-slate-500 dark:text-slate-400">
-                    {row.falseAlarms ?? 0}
-                  </td>
-                  <td className="px-4 py-2.5 font-semibold text-red-500">{row.criticalAlarms}</td>
-                  <td className="px-4 py-2.5 font-semibold text-rose-500">{row.openAlarms}</td>
-                  <td className="px-4 py-2.5">
-                    {row.topEvent !== '-' ? formatEventLabel(row.topEvent) : '-'}
-                  </td>
-                  <td className="px-4 py-2.5">{row.maxSpeedKmh} km/h</td>
-                </tr>
-              ))}
+              {(summary?.byDevice || []).map((row) => {
+                const isSelected = imei === row.imei;
+                const risk =
+                  row.criticalAlarms >= 5 || row.totalAlarms >= 50
+                    ? { label: 'TINGGI', cls: 'bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/30' }
+                    : row.criticalAlarms > 0 || row.totalAlarms >= 10
+                    ? { label: 'WASPADA', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' }
+                    : { label: 'AMAN', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' };
+                return (
+                  <tr
+                    key={row.imei}
+                    onClick={() => {
+                      setImei(isSelected ? '' : row.imei);
+                      setPage(1);
+                    }}
+                    className={`cursor-pointer transition ${
+                      isSelected
+                        ? 'bg-sky-50/80 dark:bg-sky-950/35'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    <td className="px-4 py-2.5">
+                      <div className="font-semibold text-slate-900 dark:text-white">{row.trackerName}</div>
+                      <div className="font-mono text-[10px] text-slate-500">{row.imei}</div>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          row.online
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-slate-500/15 text-slate-500'
+                        }`}
+                      >
+                        {row.online ? 'ONLINE' : 'OFFLINE'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <span className={`px-2 py-0.5 rounded border text-[10px] font-bold ${risk.cls}`}>
+                        {risk.label}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-bold tabular-nums">{row.totalAlarms}</td>
+                    <td className="px-4 py-2.5 font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                      {row.trueAlarms ?? 0}
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                      {row.falseAlarms ?? 0}
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold tabular-nums text-red-500">{row.criticalAlarms}</td>
+                    <td className="px-4 py-2.5 font-semibold tabular-nums text-rose-500">{row.openAlarms}</td>
+                    <td className="px-4 py-2.5">
+                      {row.topEvent !== '-' ? formatEventLabel(row.topEvent) : '-'}
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums">{row.maxSpeedKmh} km/h</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </div>
 
       {/* Line Chart Agregat Tren Alarm Harian (Semua Unit) */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+      <div id="sec-daily-trend" className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs">
         <div className="flex items-start justify-between flex-wrap gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1074,7 +1203,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
 
       {/* Analitik Average Speed Semua Unit & Visualisasi Overspeed */}
       {summary?.speedAnalytics && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div id="sec-speed" className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs">
           <div className="flex items-start justify-between flex-wrap gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -1284,7 +1413,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
       )}
 
       {/* Paginated Alarm Detail Table */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div id="sec-table" className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1387,9 +1516,13 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
                       )}
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap">
-                      {a.media?.snapshotFile ? (
+                      {a.media?.snapshotFile || a.media?.videoFile ? (
                         <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">
-                          Foto{a.media.videoFile ? ' + Video' : ''}
+                          {a.media.snapshotFile && a.media.videoFile
+                            ? 'Foto + Video'
+                            : a.media.snapshotFile
+                            ? 'Foto'
+                            : 'Video'}
                         </span>
                       ) : (
                         '-'

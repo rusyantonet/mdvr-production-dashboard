@@ -13,7 +13,7 @@ export const EVENT_LABELS: Record<string, string> = {
   PEDESTRIAN_COLLISION: 'ADAS Pejalan Kaki (PCW)',
   LANE_DEPARTURE_LEFT: 'ADAS Keluar Jalur Kiri (LDW)',
   LANE_DEPARTURE_RIGHT: 'ADAS Keluar Jalur Kanan (LDW)',
-  TO_CLOSE_VEHICLE_AHEAD: 'ADAS Jarak Terlalu Dekat (HMW)',
+  TOO_CLOSE_VEHICLE_AHEAD: 'ADAS Jarak Terlalu Dekat (HMW)',
 
   // DMS Events (Meitrack MDVR)
   FACE_ID_ALARM: 'DMS Face ID Tidak Dikenali',
@@ -37,17 +37,17 @@ export const EVENT_LABELS: Record<string, string> = {
   // SOS & Driving Behavior
   SOS_PRESSED: 'Tombol SOS Darurat',
   SPEEDING: 'Batas Kecepatan Terlampaui',
-  SPEED_REC0VERY: 'Kecepatan Kembali Normal',
+  SPEED_RECOVERY: 'Kecepatan Kembali Normal',
   IMPACT: 'Benturan / Tabrakan (Impact)',
   ROLLOVER: 'Kendaraan Terguling (Rollover)',
-  HARSH_BREAKING: 'Pengereman Mendadak',
+  HARSH_BRAKING: 'Pengereman Mendadak',
   HARSH_ACCELERATION: 'Akselerasi Mendadak',
   CORNERING: 'Tikungan Tajam (Cornering)',
   SHARP_TURN_LEFT: 'Belok Kiri Tajam',
   SHARP_TURN_RIGHT: 'Belok Kanan Tajam',
   IDLE_OVERTIME: 'Idle Terlalu Lama',
   IDLE_RECOVERY: 'Idle Selesai',
-  FATIGIE_DRIVING: 'Mengemudi Lelah (Fatigue)',
+  FATIGUE_DRIVING: 'Mengemudi Lelah (Fatigue)',
   NOT_ENOUGH_REST: 'Waktu Istirahat Kurang',
 
   // Video & Storage
@@ -210,4 +210,26 @@ export function validationBadgeClass(validation: AlarmValidation): string {
 
 export function validationLabel(validation: AlarmValidation): string {
   return validation === 'true_alarm' ? 'TRUE ALARM' : 'FALSE ALARM';
+}
+
+// Definisi resmi MS06 Production: 0 = No network, 1 = Mobile network, 2 = WIFI, 3 = Ethernet
+const NETWORK_CODE_LABELS: Record<string, string> = {
+  '0': 'No network',
+  '1': 'Mobile network',
+  '2': 'WIFI',
+  '3': 'Ethernet',
+};
+
+export function formatNetworkType(raw?: string | null): string {
+  if (!raw) return '-';
+  const text = String(raw).trim();
+  if (!text) return '-';
+  const match = text.match(/^([0123])(?:\s*,\s*(.*))?$/);
+  if (match) {
+    const base = NETWORK_CODE_LABELS[match[1]];
+    const detail = (match[2] || '').replace(/,+$/g, '').trim();
+    return detail ? `${base}(${detail})` : base;
+  }
+  const cleaned = text.replace(/,+$/g, '').trim();
+  return cleaned || '-';
 }

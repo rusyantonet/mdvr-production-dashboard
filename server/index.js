@@ -16,7 +16,12 @@ const {
   isSevereFatigueCode,
 } = require('./ms06Client');
 const { WorkflowDb } = require('./workflowDb');
-const { SessionManager, buildSessionCookie, buildClearCookie } = require('./sessionManager');
+const {
+  SessionManager,
+  isSecureRequest,
+  buildSessionCookie,
+  buildClearCookie,
+} = require('./sessionManager');
 const { CustomMapEngine, TRANSPARENT_TILE_PNG, sanitizePathSegment } = require('./customMapEngine');
 // [DEV ONLY] Hapus import & pemanggilan ini saat tahap deployment
 const { startDevMediaCacheCleanup } = require('./devMediaCacheCleanup');
@@ -208,7 +213,7 @@ function buildAlarmsCsv(alarms) {
     'Longitude',
     'Google Maps',
     'Speed (km/h)',
-    'GSM Signal',
+    'Signal',
     'Network',
     'Snapshot File',
     'Video File',
@@ -332,8 +337,30 @@ async function transcodeForBrowser(inputPath, outputPath) {
   return false;
 }
 
+function pipeFileSafe(filePath, res, streamOpts = undefined) {
+  const rs = fs.createReadStream(filePath, streamOpts);
+  rs.on('error', (err) => {
+    console.error('[STREAM ERROR]', filePath, err.message);
+    if (!res.headersSent) {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'File tidak ditemukan atau sedang diperbarui' }));
+    } else {
+      res.destroy();
+    }
+  });
+  res.on('close', () => {
+    if (!rs.destroyed) rs.destroy();
+  });
+  rs.pipe(res);
+}
+
 function streamFileWithRange(req, res, filePath, contentType, downloadFilename = null) {
-  const stat = fs.statSync(filePath);
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return sendJson(res, 404, { error: 'File tidak ditemukan' }, { 'Cache-Control': 'no-store' }, req);
+  }
   const totalSize = stat.size;
   const headers = corsHeaders(req, {
     'Content-Type': contentType,
@@ -341,7 +368,8 @@ function streamFileWithRange(req, res, filePath, contentType, downloadFilename =
     'Cache-Control': 'private, max-age=86400',
   });
   if (downloadFilename) {
-    headers['Content-Disposition'] = `attachment; filename="${downloadFilename}"`;
+    const safeName = String(downloadFilename).replace(/["\r\n]/g, '_');
+    headers['Content-Disposition'] = `attachment; filename="${safeName}"`;
   }
 
   const range = req.headers.range;
@@ -351,7 +379,7 @@ function streamFileWithRange(req, res, filePath, contentType, downloadFilename =
       const start = m[1] ? Number(m[1]) : 0;
       const end = m[2] ? Math.min(Number(m[2]), totalSize - 1) : totalSize - 1;
       if (start >= totalSize || end < start) {
-        res.writeHead(416, corsHeaders({ 'Content-Range': `bytes */${totalSize}` }));
+        res.writeHead(416, corsHeaders(req, { 'Content-Range': `bytes */${totalSize}` }));
         res.end();
         return;
       }
@@ -360,13 +388,13 @@ function streamFileWithRange(req, res, filePath, contentType, downloadFilename =
         'Content-Range': `bytes ${start}-${end}/${totalSize}`,
         'Content-Length': end - start + 1,
       });
-      fs.createReadStream(filePath, { start, end }).pipe(res);
+      pipeFileSafe(filePath, res, { start, end });
       return;
     }
   }
 
   res.writeHead(200, { ...headers, 'Content-Length': totalSize });
-  fs.createReadStream(filePath).pipe(res);
+  pipeFileSafe(filePath, res);
 }
 
 function getLocalHour(isoStr, offsetHours = TIMEZONE_OFFSET_HOURS) {
@@ -571,7 +599,7 @@ function buildReportSummary(alarms, devices, { from, to, imei }) {
       trueAlarms: 0,
       falseAlarms: 0,
       unvalidatedAlarms: 0,
-      maxSpeedKmh: d.speedKmh || 0,
+      maxSpeedKmh: 0,
       speedSum: 0,
       speedCount: 0,
       movingSpeedSum: 0,
@@ -883,7 +911,7 @@ function buildReportSummary(alarms, devices, { from, to, imei }) {
       unvalidatedAlarms,
       aiAccuracyPct,
       criticalAlarms,
-      handledRatePct: totalAlarms > 0 ? Number(((handled / totalAlarms) * 100).toFixed(1)) : 100,
+      handledRatePct: totalAlarms > 0 ? Number(((handled / totalAlarms) * 100).toFixed(1)) : null,
       activeDevices,
       totalDevices: imei ? 1 : devices.length,
       maxSpeedKmh,
@@ -954,6 +982,7 @@ class ProductionBridge extends EventEmitter {
     this.alarmMediaSig = new Map(); // alarmKey -> "snap|vid|readyAt"
     this.mediaReadyAt = new Map(); // "imei:file" -> ms timestamp
     this.mediaPrefetchAttempts = new Map(); // "imei:file" -> attempts count
+    this.lastTrackersSyncAt = 0;
     this.lastValidationSyncAt = 0;
     this.initialPollDone = false;
     this.lastSyncAt = null;
@@ -963,14 +992,40 @@ class ProductionBridge extends EventEmitter {
     this.polling = false;
   }
 
+  _buildAlarmSig(a) {
+    return `${a.media?.snapshotFile || ''}|${a.media?.videoFile || ''}|${a.media?.readyAt || ''}|${a.validation || ''}|${a.notes || ''}`;
+  }
+
+  _pruneMemoryMaps(activeAlarms) {
+    // Pertahankan key yang masih aktif di 24 jam terakhir agar memori tetap stabil 24/7
+    const activeAlarmKeys = new Set(activeAlarms.map((a) => a.alarmKey));
+    if (this.seenAlarmKeys.size > activeAlarmKeys.size + 500) {
+      for (const k of this.seenAlarmKeys) {
+        if (!activeAlarmKeys.has(k)) this.seenAlarmKeys.delete(k);
+      }
+    }
+    if (this.alarmMediaSig.size > activeAlarmKeys.size + 500) {
+      for (const k of this.alarmMediaSig.keys()) {
+        if (!activeAlarmKeys.has(k)) this.alarmMediaSig.delete(k);
+      }
+    }
+    const mediaCutoff = Date.now() - 48 * 3600 * 1000;
+    if (this.mediaReadyAt.size > 1000) {
+      for (const [k, ts] of this.mediaReadyAt.entries()) {
+        if (ts < mediaCutoff) this.mediaReadyAt.delete(k);
+      }
+    }
+  }
+
   async syncNow() {
     if (this.polling) return;
     this.polling = true;
     try {
       // 1. Fetch daftar tracker (refresh tiap 5 menit atau saat pertama kali)
-      if (this.trackerMap.size === 0 || !this.lastSyncAt || Date.now() - this.lastSyncAt > 5 * 60 * 1000) {
+      if (this.trackerMap.size === 0 || !this.lastTrackersSyncAt || Date.now() - this.lastTrackersSyncAt > 5 * 60 * 1000) {
         const trackers = await this.client.getTrackers();
         this.trackerMap = new Map(trackers.map((t) => [String(t.sn_imei_id), t]));
+        this.lastTrackersSyncAt = Date.now();
       }
 
       const imeis = Array.from(this.trackerMap.keys());
@@ -1020,7 +1075,7 @@ class ProductionBridge extends EventEmitter {
       const newAlarms = [];
       const mediaUpdatedAlarms = [];
       for (const a of mergedAlarms) {
-        const sig = `${a.media?.snapshotFile || ''}|${a.media?.videoFile || ''}|${a.media?.readyAt || ''}|${a.validation || ''}|${a.notes || ''}`;
+        const sig = this._buildAlarmSig(a);
         if (!this.seenAlarmKeys.has(a.alarmKey)) {
           this.seenAlarmKeys.add(a.alarmKey);
           this.alarmMediaSig.set(a.alarmKey, sig);
@@ -1067,6 +1122,7 @@ class ProductionBridge extends EventEmitter {
         });
 
       this.recentAlarms = mergedAlarms;
+      this._pruneMemoryMaps(mergedAlarms);
       this.lastSyncAt = Date.now();
       this.lastError = null;
       this.initialPollDone = true;
@@ -1105,6 +1161,16 @@ class ProductionBridge extends EventEmitter {
 
     const fromDate = from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000);
     const toDate = to ? new Date(to) : new Date();
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      const err = new Error('Format parameter tanggal from/to tidak valid.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (fromDate.getTime() > toDate.getTime()) {
+      const err = new Error('Tanggal awal (from) tidak boleh lebih besar dari tanggal akhir (to).');
+      err.statusCode = 400;
+      throw err;
+    }
     const targetImeis = imei ? [imei] : Array.from(this.trackerMap.keys());
     if (targetImeis.length === 0) return [];
 
@@ -1151,21 +1217,29 @@ class ProductionBridge extends EventEmitter {
       });
       if (!validatedList || validatedList.length === 0) return 0;
 
-      // Index alarm berdasarkan trackerName + eventCode untuk pencocokan cepat
+      // Index alarm berdasarkan trackerName (case-insensitive) & IMEI + eventCode untuk pencocokan cepat
       const byUnitEvent = new Map();
-      for (const a of alarms) {
-        const key = `${a.trackerName}|${a.eventCode}`;
-        let arr = byUnitEvent.get(key);
+      const addIndex = (unitKey, entry) => {
+        if (!unitKey) return;
+        let arr = byUnitEvent.get(unitKey);
         if (!arr) {
           arr = [];
-          byUnitEvent.set(key, arr);
+          byUnitEvent.set(unitKey, arr);
         }
-        arr.push({ alarm: a, occurredMs: new Date(a.occurredAt).getTime() });
+        arr.push(entry);
+      };
+      for (const a of alarms) {
+        const entry = { alarm: a, occurredMs: new Date(a.occurredAt).getTime() };
+        const normName = String(a.trackerName || '').trim().toLowerCase();
+        const normImei = String(a.imei || '').trim().toLowerCase();
+        if (normName) addIndex(`${normName}|${a.eventCode}`, entry);
+        if (normImei && normImei !== normName) addIndex(`${normImei}|${a.eventCode}`, entry);
       }
 
       const toSync = [];
       for (const v of validatedList) {
-        const candidates = byUnitEvent.get(`${v.monitorObject}|${v.eventCode}`);
+        const normObj = String(v.monitorObject || '').trim().toLowerCase();
+        const candidates = byUnitEvent.get(`${normObj}|${v.eventCode}`);
         if (!candidates) continue;
         let best = null;
         let bestDiff = 5001; // toleransi ±5 detik antara GPS time & report start_time
@@ -1242,8 +1316,7 @@ class ProductionBridge extends EventEmitter {
             media: { ...a.media, readyAt },
           };
           this.recentAlarms[i] = updated;
-          const sig = `${updated.media.snapshotFile || ''}|${updated.media.videoFile || ''}|${readyAt}`;
-          this.alarmMediaSig.set(updated.alarmKey, sig);
+          this.alarmMediaSig.set(updated.alarmKey, this._buildAlarmSig(updated));
           this.emit('alarm_updated', updated);
         }
       }
@@ -1340,7 +1413,7 @@ function tryServeSpa(reqPath, res) {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
-  fs.createReadStream(filePath).pipe(res);
+  pipeFileSafe(filePath, res);
   return true;
 }
 
@@ -1400,6 +1473,18 @@ function createRequestHandler(sessionManager, deps = {}) {
   const customMapsDir = deps.customMapsDir || CUSTOM_MAPS_DIR;
   const uploadTmpDir = path.join(customMapsDir, '_tmp');
   fs.mkdirSync(uploadTmpDir, { recursive: true });
+
+  // Bersihkan file .part yatim (> 2 jam) akibat server restart saat upload berjalan
+  try {
+    const staleCutoff = Date.now() - 2 * 60 * 60 * 1000;
+    for (const entry of fs.readdirSync(uploadTmpDir)) {
+      if (!entry.endsWith('.part')) continue;
+      const p = path.join(uploadTmpDir, entry);
+      try {
+        if (fs.statSync(p).mtimeMs < staleCutoff) fs.rmSync(p, { force: true });
+      } catch {}
+    }
+  } catch {}
 
   // Active chunked uploads (di-cleanup otomatis jika > 2 jam)
   const pendingUploads = new Map();
@@ -1465,7 +1550,9 @@ function createRequestHandler(sessionManager, deps = {}) {
             userId: body.userId,
             password: body.password,
           });
-          const cookie = buildSessionCookie(session.sid, sessionManager.sessionTtlMs / 1000);
+          const cookie = buildSessionCookie(session.sid, sessionManager.sessionTtlMs / 1000, {
+            secure: isSecureRequest(req),
+          });
           return sendJson(
             res,
             200,
@@ -1492,7 +1579,7 @@ function createRequestHandler(sessionManager, deps = {}) {
           res,
           200,
           { authenticated: false },
-          { 'Set-Cookie': buildClearCookie(), 'Cache-Control': 'no-store' },
+          { 'Set-Cookie': buildClearCookie({ secure: isSecureRequest(req) }), 'Cache-Control': 'no-store' },
           req
         );
       }
@@ -1575,7 +1662,7 @@ function createRequestHandler(sessionManager, deps = {}) {
         const category = urlObj.searchParams.get('category') || null;
         const search = (urlObj.searchParams.get('search') || '').trim().toLowerCase();
         const page = Math.max(1, Number(urlObj.searchParams.get('page') || 1));
-        const limit = Math.max(1, Math.min(200, Number(urlObj.searchParams.get('limit') || 50)));
+        const limit = Math.max(1, Math.min(5000, Number(urlObj.searchParams.get('limit') || 50)));
 
         let list = await bridge.fetchAlarmsForRange({ from, to, imei });
 
@@ -1597,6 +1684,7 @@ function createRequestHandler(sessionManager, deps = {}) {
         const summary = {
           total,
           open: list.filter((a) => a.status === 'open').length,
+          criticalOpen: list.filter((a) => a.severity === 'critical' && a.status === 'open').length,
           acknowledged: list.filter((a) => a.status === 'acknowledged').length,
           resolved: list.filter((a) => a.status === 'resolved').length,
           trueAlarms: list.filter((a) => a.validation === 'true_alarm').length,
@@ -1859,14 +1947,40 @@ function createRequestHandler(sessionManager, deps = {}) {
         if (imei && !bridge.trackerMap.has(imei)) {
           return sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
         }
+        const eventCode = urlObj.searchParams.get('eventCode');
         const category = urlObj.searchParams.get('category') || null;
         const severity = urlObj.searchParams.get('severity') || null;
         const validation = urlObj.searchParams.get('validation') || null;
+        const status = urlObj.searchParams.get('status') || null;
         let alarms = await bridge.fetchAlarmsForRange({ from, to, imei });
+        if (eventCode !== null && eventCode !== '' && !Number.isNaN(Number(eventCode))) {
+          alarms = alarms.filter((a) => a.eventCode === Number(eventCode));
+        }
         if (category) alarms = alarms.filter((a) => a.category === category);
         if (severity) alarms = alarms.filter((a) => a.severity === severity);
+        if (status) alarms = alarms.filter((a) => a.status === status);
+
+        // Hitung distribusi validasi & Akurasi AI sebelum filter `validation` diterapkan,
+        // agar saat user klik card True/False/Belum Divalidasi di Reports angka KPI validasi tidak berubah menipu jadi 100%/0%
+        const baseTrue = alarms.filter((a) => a.validation === 'true_alarm').length;
+        const baseFalse = alarms.filter((a) => a.validation === 'false_alarm').length;
+        const baseUnval = alarms.filter((a) => !a.validation).length;
+        const baseValidatedTotal = baseTrue + baseFalse;
+        const baseAiAccuracyPct =
+          baseValidatedTotal > 0 ? Number(((baseTrue / baseValidatedTotal) * 100).toFixed(1)) : null;
+
         if (validation) alarms = alarms.filter((a) => matchesValidationFilter(a, validation));
         const summary = buildReportSummary(alarms, bridge.devices, { from, to, imei });
+        summary.kpis.trueAlarms = baseTrue;
+        summary.kpis.falseAlarms = baseFalse;
+        summary.kpis.unvalidatedAlarms = baseUnval;
+        summary.kpis.aiAccuracyPct = baseAiAccuracyPct;
+        summary.byValidation = {
+          trueAlarms: baseTrue,
+          falseAlarms: baseFalse,
+          unvalidatedAlarms: baseUnval,
+          aiAccuracyPct: baseAiAccuracyPct,
+        };
         return sendJson(res, 200, { data: summary }, {}, req);
       }
 
@@ -2310,8 +2424,9 @@ function createRequestHandler(sessionManager, deps = {}) {
 
       sendJson(res, 404, { error: 'Not Found' }, {}, req);
     } catch (err) {
-      console.error('[BFF ERROR]', err.message);
-      sendJson(res, 500, { error: err.message || 'Internal Server Error' }, {}, req);
+      const code = Number(err.statusCode) >= 400 && Number(err.statusCode) < 600 ? Number(err.statusCode) : 500;
+      if (code >= 500) console.error('[BFF ERROR]', err.message);
+      sendJson(res, code, { error: err.message || 'Internal Server Error' }, {}, req);
     }
   };
 }

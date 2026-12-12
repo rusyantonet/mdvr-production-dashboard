@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -13,6 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '../api';
 import type { CustomMapLayer } from '../types';
 
@@ -43,6 +44,17 @@ export function CustomMapManagerModal({
 }: CustomMapManagerModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const opacityTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const timers = opacityTimersRef.current;
+    return () => {
+      for (const id of timers.values()) {
+        window.clearTimeout(id);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [layerName, setLayerName] = useState('');
@@ -56,6 +68,8 @@ export function CustomMapManagerModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [busyLayerId, setBusyLayerId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [confirmDeleteLayer, setConfirmDeleteLayer] = useState<CustomMapLayer | null>(null);
 
   if (!open) return null;
 
@@ -104,6 +118,7 @@ export function CustomMapManagerModal({
       setSuccessMsg(
         `Layer "${created.name}" berhasil ditambahkan (${created.crs || 'GeoTIFF'}, ${created.width}×${created.height} px) dan otomatis aktif.`
       );
+      toast.success(`Custom map "${created.name}" berhasil diupload & aktif.`);
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') {
         setErrorMsg('Upload dibatalkan.');
@@ -136,15 +151,17 @@ export function CustomMapManagerModal({
 
   const handleOpacityChangeLocal = (layerId: string, opacity: number) => {
     onChangeLayers(layers.map((l) => (l.id === layerId ? { ...l, opacity } : l)));
-  };
-
-  const handleOpacityCommit = async (layer: CustomMapLayer, opacity: number) => {
-    try {
-      const res = await api.updateCustomMap(layer.id, { opacity });
-      onChangeLayers(layers.map((l) => (l.id === layer.id ? res.data : l)));
-    } catch (err) {
-      setErrorMsg((err as Error)?.message || 'Gagal menyimpan opacity layer.');
-    }
+    const prev = opacityTimersRef.current.get(layerId);
+    if (prev) window.clearTimeout(prev);
+    const tid = window.setTimeout(async () => {
+      opacityTimersRef.current.delete(layerId);
+      try {
+        await api.updateCustomMap(layerId, { opacity });
+      } catch (err) {
+        setErrorMsg((err as Error)?.message || 'Gagal menyimpan opacity layer.');
+      }
+    }, 250);
+    opacityTimersRef.current.set(layerId, tid);
   };
 
   const handleMoveOrder = async (index: number, direction: -1 | 1) => {
@@ -172,17 +189,20 @@ export function CustomMapManagerModal({
     }
   };
 
-  const handleDeleteLayer = async (layer: CustomMapLayer) => {
-    if (!window.confirm(`Hapus custom map "${layer.name}" (${formatBytes(layer.fileSize)})? File GeoTIFF & cache tile-nya akan dihapus permanen.`)) {
-      return;
-    }
+  const handleDeleteLayerConfirmed = async () => {
+    const layer = confirmDeleteLayer;
+    if (!layer) return;
+    setConfirmDeleteLayer(null);
     setBusyLayerId(layer.id);
     setErrorMsg(null);
     try {
       await api.deleteCustomMap(layer.id);
       onChangeLayers(layers.filter((l) => l.id !== layer.id));
+      toast.success(`Custom map "${layer.name}" telah dihapus.`);
     } catch (err) {
-      setErrorMsg((err as Error)?.message || 'Gagal menghapus custom map.');
+      const msg = (err as Error)?.message || 'Gagal menghapus custom map.';
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setBusyLayerId(null);
     }
@@ -197,7 +217,7 @@ export function CustomMapManagerModal({
         onClick={() => !uploading && onClose()}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+      <div className="animate-modal-in relative z-10 w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -225,13 +245,31 @@ export function CustomMapManagerModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Upload GeoTIFF Card */}
-          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
+          {/* Drag & Drop GeoTIFF Upload Card */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!uploading) setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              if (uploading) return;
+              const f = e.dataTransfer.files?.[0] || null;
+              if (f) handlePickFile(f);
+            }}
+            className={`rounded-xl border-2 border-dashed p-4 space-y-3 transition ${
+              dragging
+                ? 'border-sky-500 bg-sky-500/10'
+                : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <Upload className="w-4 h-4 text-sky-500" />
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  Tambah Custom Map (.tif / .tiff / .geotiff)
+                  {dragging ? 'Lepaskan file GeoTIFF di sini...' : 'Seret & Lepas atau Pilih File (.tif / .tiff / .geotiff)'}
                 </span>
               </div>
               <span className="text-[10px] text-slate-500">
@@ -434,7 +472,7 @@ export function CustomMapManagerModal({
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => handleDeleteLayer(layer)}
+                            onClick={() => setConfirmDeleteLayer(layer)}
                             title="Hapus layer"
                             className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 disabled:opacity-40 cursor-pointer"
                           >
@@ -455,12 +493,6 @@ export function CustomMapManagerModal({
                           step={0.05}
                           value={layer.opacity}
                           onChange={(e) => handleOpacityChangeLocal(layer.id, Number(e.target.value))}
-                          onMouseUp={(e) =>
-                            handleOpacityCommit(layer, Number((e.target as HTMLInputElement).value))
-                          }
-                          onTouchEnd={(e) =>
-                            handleOpacityCommit(layer, Number((e.target as HTMLInputElement).value))
-                          }
                           className="flex-1 accent-sky-500 cursor-pointer"
                         />
                         <span className="text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200 w-10 text-right">
@@ -490,6 +522,43 @@ export function CustomMapManagerModal({
           </button>
         </div>
       </div>
+
+      {/* Custom Confirmation Modal (Pengganti window.confirm) */}
+      {confirmDeleteLayer && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="p-2 rounded-xl bg-rose-500/15 text-rose-500 shrink-0">
+                <Trash2 className="w-4 h-4" />
+              </span>
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Hapus Custom Map?
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Layer <b className="text-slate-800 dark:text-slate-200">{confirmDeleteLayer.name}</b> ({formatBytes(confirmDeleteLayer.fileSize)}) beserta cache tile-nya akan dihapus permanen.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteLayer(null)}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteLayerConfirmed}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                Ya, Hapus Permanen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

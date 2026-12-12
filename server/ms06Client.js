@@ -81,13 +81,13 @@ const EVENT_NAMES = {
   117: 'PEOPLE_COUNTER',
   122: 'SD_STATE',
   128: 'ROLLOVER',
-  129: 'HARSH_BREAKING',
+  129: 'HARSH_BRAKING',
   130: 'HARSH_ACCELERATION',
   133: 'IDLE_OVERTIME',
   134: 'IDLE_RECOVERY',
-  135: 'FATIGIE_DRIVING',
+  135: 'FATIGUE_DRIVING',
   136: 'NOT_ENOUGH_REST',
-  138: 'SPEED_REC0VERY',
+  138: 'SPEED_RECOVERY',
   139: 'MAINTENANCE_NOTICE',
   144: 'IGNITION_ON',
   145: 'IGNITION_OFF',
@@ -113,7 +113,7 @@ const EVENT_NAMES = {
   650: 'PEDESTRIAN_COLLISION',
   651: 'LANE_DEPARTURE_LEFT',
   652: 'LANE_DEPARTURE_RIGHT',
-  653: 'TO_CLOSE_VEHICLE_AHEAD',
+  653: 'TOO_CLOSE_VEHICLE_AHEAD',
   // DMS Events (Meitrack MDVR)
   655: 'PHONE_CALL',
   656: 'SMOKING',
@@ -223,11 +223,35 @@ function parseMs06UtcToIso(str) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+// Definisi resmi MS06 Production (terverifikasi dari /Location/GetAllLastLocations currentNetwork vs 0XA04B):
+// 0 = No network, 1 = Mobile network, 2 = WIFI, 3 = Ethernet
+const NETWORK_CODE_LABELS = {
+  '0': 'No network',
+  '1': 'Mobile network',
+  '2': 'WIFI',
+  '3': 'Ethernet',
+};
+
+function normalizeNetworkType(raw) {
+  if (raw === null || raw === undefined) return '';
+  const text = String(raw).trim();
+  if (!text) return '';
+  // Format 0XA04B: "<code 0|1|2|3>,<optional detail>"
+  // Contoh dari MS06: "1,FDD LTE" -> "Mobile network(FDD LTE)", "2," -> "WIFI"
+  const match = text.match(/^([0123])(?:\s*,\s*(.*))?$/);
+  if (match) {
+    const base = NETWORK_CODE_LABELS[match[1]];
+    const detail = (match[2] || '').replace(/,+$/g, '').trim();
+    return detail ? `${base}(${detail})` : base;
+  }
+  return text.replace(/,+$/g, '').trim();
+}
+
 function parseObdStream(base64Str) {
   if (!base64Str) return { connectedChannels: [], networkDesc: '' };
   try {
     const decoded = Buffer.from(base64Str, 'base64').toString('utf8');
-    // Contoh: "0XA049:111000|0XA04B:1,TDD LTE"
+    // Contoh: "0XA049:111000|0XA04B:2,TDD LTE" atau "0XA04B:2,"
     let connectedChannels = [];
     let networkDesc = '';
     for (const part of decoded.split('|')) {
@@ -239,8 +263,7 @@ function parseObdStream(base64Str) {
           if (val[i] === '1') connectedChannels.push(i + 1);
         }
       } else if (key.toUpperCase() === '0XA04B') {
-        const segs = val.split(',');
-        networkDesc = segs.slice(1).join(',').trim() || val.trim();
+        networkDesc = normalizeNetworkType(val);
       }
     }
     return { connectedChannels, networkDesc };
@@ -336,7 +359,7 @@ function normalizeAlarm(rawAlarm, trackerMap = new Map()) {
     gsmSignal: typeof loc.gsm_signal === 'number' ? loc.gsm_signal : null,
     mileageM: typeof loc.journey === 'number' ? loc.journey : null,
     runTimeSec: typeof loc.run_time === 'number' ? loc.run_time : null,
-    networkType: obd.networkDesc || 'CELLULAR',
+    networkType: obd.networkDesc || '-',
     connectedChannels: obd.connectedChannels,
     media: extractMediaFromAlarm(rawAlarm),
   };
@@ -432,7 +455,7 @@ function normalizeDevice(tracker, lastLoc, onlineThresholdMs = 300000, webLocIte
       : null;
   const eventCode = wl?.eventId ?? lastLoc?.alarm_id ?? null;
   const networkType =
-    (wl?.currentNetwork && String(wl.currentNetwork).trim()) || obd.networkDesc || '-';
+    normalizeNetworkType(wl?.currentNetwork) || obd.networkDesc || '-';
 
   return {
     imei,

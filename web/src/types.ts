@@ -115,6 +115,7 @@ export interface AlarmListResponse {
   summary: {
     total: number;
     open: number;
+    criticalOpen?: number;
     acknowledged: number;
     resolved: number;
     trueAlarms?: number;
@@ -242,7 +243,7 @@ export interface ReportSummary {
     unvalidatedAlarms: number;
     aiAccuracyPct: number | null;
     criticalAlarms: number;
-    handledRatePct: number;
+    handledRatePct: number | null;
     activeDevices: number;
     totalDevices: number;
     maxSpeedKmh: number;

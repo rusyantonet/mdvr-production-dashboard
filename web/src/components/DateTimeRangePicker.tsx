@@ -1,0 +1,531 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, Check, ChevronLeft, ChevronRight, Clock, Moon, Sun, X } from 'lucide-react';
+
+interface DateTimeRangePickerProps {
+  fromValue: string; // YYYY-MM-DDTHH:mm (local)
+  toValue: string;   // YYYY-MM-DDTHH:mm (local)
+  defaultOpen?: boolean;
+  onApply: (from: string, to: string) => void;
+}
+
+const MONTH_NAMES = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const DAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const MINUTES = Array.from({ length: 60 }, (_, i) => i);
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function parseLocalStr(str: string, fallback: Date): Date {
+  if (!str) return new Date(fallback);
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? new Date(fallback) : d;
+}
+
+function toLocalStr(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function toYmd(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function formatReadable(d: Date): string {
+  return `${pad2(d.getDate())} ${SHORT_MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+}
+
+export function DateTimeRangePicker({
+  fromValue,
+  toValue,
+  defaultOpen = false,
+  onApply,
+}: DateTimeRangePickerProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(defaultOpen);
+
+  const initialDates = useMemo(() => {
+    const now = new Date();
+    const todayStart = startOfDay(now);
+    return {
+      from: parseLocalStr(fromValue, todayStart),
+      to: parseLocalStr(toValue, now),
+    };
+  }, [fromValue, toValue]);
+
+  const [draftFrom, setDraftFrom] = useState<Date>(() => initialDates.from);
+  const [draftTo, setDraftTo] = useState<Date>(() => initialDates.to);
+  const [viewYear, setViewYear] = useState<number>(() => initialDates.to.getFullYear());
+  const [viewMonth, setViewMonth] = useState<number>(() => initialDates.to.getMonth());
+  const [picking, setPicking] = useState<'start' | 'end'>('start');
+
+  // Sinkronkan draft saat popover dibuka
+  useEffect(() => {
+    if (open) {
+      setDraftFrom(initialDates.from);
+      setDraftTo(initialDates.to);
+      setViewYear(initialDates.to.getFullYear());
+      setViewMonth(initialDates.to.getMonth());
+      setPicking('start');
+    }
+  }, [open, initialDates]);
+
+  // Tutup saat klik di luar atau tekan Esc
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  // Bangun grid 42 hari (Senin .. Minggu) untuk bulan aktif
+  const calendarDays = useMemo(() => {
+    const firstOfMonth = new Date(viewYear, viewMonth, 1);
+    const startWeekday = (firstOfMonth.getDay() + 6) % 7; // Senin = 0, Minggu = 6
+    const gridStart = new Date(viewYear, viewMonth, 1 - startWeekday);
+    const days: Array<{ date: Date; inMonth: boolean; ymd: string }> = [];
+    for (let i = 0; i < 42; i += 1) {
+      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      days.push({
+        date: d,
+        inMonth: d.getMonth() === viewMonth,
+        ymd: toYmd(d),
+      });
+    }
+    return days;
+  }, [viewYear, viewMonth]);
+
+  const todayYmd = toYmd(new Date());
+  const fromYmd = toYmd(draftFrom);
+  const toYmdStr = toYmd(draftTo);
+  const isInvalidOrder = draftFrom.getTime() > draftTo.getTime();
+
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear((y) => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear((y) => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handleDayClick = (clickedDate: Date) => {
+    if (picking === 'start') {
+      const nextFrom = new Date(
+        clickedDate.getFullYear(),
+        clickedDate.getMonth(),
+        clickedDate.getDate(),
+        draftFrom.getHours(),
+        draftFrom.getMinutes()
+      );
+      setDraftFrom(nextFrom);
+      if (nextFrom.getTime() > draftTo.getTime()) {
+        const nextTo = new Date(
+          clickedDate.getFullYear(),
+          clickedDate.getMonth(),
+          clickedDate.getDate(),
+          23,
+          59
+        );
+        setDraftTo(nextTo);
+      }
+      setPicking('end');
+    } else {
+      const candidateEnd = new Date(
+        clickedDate.getFullYear(),
+        clickedDate.getMonth(),
+        clickedDate.getDate(),
+        draftTo.getHours(),
+        draftTo.getMinutes()
+      );
+      // Jika klik tanggal lebih awal dari tanggal mulai, otomatis tukar rapi
+      if (startOfDay(candidateEnd).getTime() < startOfDay(draftFrom).getTime()) {
+        const swappedFrom = new Date(
+          clickedDate.getFullYear(),
+          clickedDate.getMonth(),
+          clickedDate.getDate(),
+          draftFrom.getHours(),
+          draftFrom.getMinutes()
+        );
+        const swappedTo = new Date(
+          draftFrom.getFullYear(),
+          draftFrom.getMonth(),
+          draftFrom.getDate(),
+          draftTo.getHours(),
+          draftTo.getMinutes()
+        );
+        setDraftFrom(swappedFrom);
+        setDraftTo(swappedTo);
+      } else {
+        setDraftTo(candidateEnd);
+      }
+      setPicking('start');
+    }
+  };
+
+  const setFromTime = (hour: number, minute: number) => {
+    setDraftFrom(
+      new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate(), hour, minute)
+    );
+  };
+
+  const setToTime = (hour: number, minute: number) => {
+    setDraftTo(
+      new Date(draftTo.getFullYear(), draftTo.getMonth(), draftTo.getDate(), hour, minute)
+    );
+  };
+
+  const applyTimePreset = (mode: 'full_day' | 'day_shift' | 'night_shift' | 'until_now') => {
+    if (mode === 'full_day') {
+      setFromTime(0, 0);
+      setToTime(23, 59);
+      return;
+    }
+    if (mode === 'day_shift') {
+      setDraftFrom(
+        new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate(), 6, 0)
+      );
+      setDraftTo(
+        new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate(), 18, 0)
+      );
+      return;
+    }
+    if (mode === 'night_shift') {
+      const start = new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate(), 18, 0);
+      const end = new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate() + 1, 6, 0);
+      setDraftFrom(start);
+      setDraftTo(end);
+      return;
+    }
+    if (mode === 'until_now') {
+      setDraftTo(new Date());
+    }
+  };
+
+  const handleConfirm = () => {
+    if (isInvalidOrder) return;
+    onApply(toLocalStr(draftFrom), toLocalStr(draftTo));
+    setOpen(false);
+  };
+
+  return (
+    <div ref={rootRef} className="relative inline-block">
+      {/* Trigger Pill */}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
+          open
+            ? 'bg-sky-500/15 border-sky-500 text-sky-700 dark:text-sky-300 shadow-xs'
+            : 'bg-slate-100 dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-sky-500/60'
+        }`}
+      >
+        <Calendar className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+        <span className="font-mono">{formatReadable(initialDates.from)}</span>
+        <span className="text-slate-400">→</span>
+        <span className="font-mono">{formatReadable(initialDates.to)}</span>
+      </button>
+
+      {/* Interactive Calendar & Time Popover */}
+      {open && (
+        <div className="absolute left-0 mt-2 z-50 w-[min(94vw,640px)] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+          {/* Top Summary Bar */}
+          <div className="px-4 py-3 bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setPicking('start');
+                  setViewYear(draftFrom.getFullYear());
+                  setViewMonth(draftFrom.getMonth());
+                }}
+                className={`px-2.5 py-1 rounded-lg border text-left transition cursor-pointer ${
+                  picking === 'start'
+                    ? 'bg-sky-500/15 border-sky-500 text-sky-700 dark:text-sky-300'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <div className="text-[10px] uppercase font-bold opacity-75">Dari (Mulai)</div>
+                <div className="font-mono font-semibold text-[11px]">{formatReadable(draftFrom)}</div>
+              </button>
+              <span className="text-slate-400 font-bold">→</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPicking('end');
+                  setViewYear(draftTo.getFullYear());
+                  setViewMonth(draftTo.getMonth());
+                }}
+                className={`px-2.5 py-1 rounded-lg border text-left transition cursor-pointer ${
+                  picking === 'end'
+                    ? 'bg-sky-500/15 border-sky-500 text-sky-700 dark:text-sky-300'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <div className="text-[10px] uppercase font-bold opacity-75">Sampai (Selesai)</div>
+                <div className="font-mono font-semibold text-[11px]">{formatReadable(draftTo)}</div>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
+            {/* Left: Visual Month Calendar */}
+            <div className="md:col-span-7 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                  title="Bulan sebelumnya"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <div className="text-sm font-bold text-slate-900 dark:text-white">
+                  {MONTH_NAMES[viewMonth]} {viewYear}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                  title="Bulan berikutnya"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {DAY_HEADERS.map((d) => (
+                  <div
+                    key={d}
+                    className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500 py-1"
+                  >
+                    {d}
+                  </div>
+                ))}
+                {calendarDays.map(({ date, inMonth, ymd }) => {
+                  const isStart = ymd === fromYmd;
+                  const isEnd = ymd === toYmdStr;
+                  const isInRange = ymd > fromYmd && ymd < toYmdStr;
+                  const isToday = ymd === todayYmd;
+
+                  let cellClass = inMonth
+                    ? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    : 'text-slate-400/60 dark:text-slate-600 hover:bg-slate-100/60 dark:hover:bg-slate-800/50';
+
+                  if (isInRange) {
+                    cellClass =
+                      'bg-sky-500/15 text-sky-700 dark:text-sky-300 hover:bg-sky-500/25 rounded-md';
+                  }
+                  if (isStart || isEnd) {
+                    cellClass =
+                      'bg-sky-600 text-white font-bold shadow-sm hover:bg-sky-500 rounded-lg';
+                  }
+
+                  return (
+                    <button
+                      key={ymd}
+                      type="button"
+                      onClick={() => handleDayClick(date)}
+                      className={`relative h-8 w-full text-xs transition flex items-center justify-center rounded-lg cursor-pointer ${cellClass}`}
+                    >
+                      <span>{date.getDate()}</span>
+                      {isToday && !isStart && !isEnd && (
+                        <span className="absolute bottom-1 w-1 h-1 rounded-full bg-sky-500" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {picking === 'start'
+                  ? 'Klik tanggal pada kalender untuk memilih tanggal mulai.'
+                  : 'Sekarang klik tanggal selesai pada kalender.'}
+              </div>
+            </div>
+
+            {/* Right: Time Selectors & Shift Shortcuts */}
+            <div className="md:col-span-5 p-4 flex flex-col justify-between gap-4 bg-slate-50/50 dark:bg-slate-950/30">
+              <div className="space-y-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                  <Clock className="w-3.5 h-3.5 text-sky-500" />
+                  Atur Waktu (Jam : Menit)
+                </div>
+
+                {/* Waktu Mulai */}
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Waktu Mulai ({pad2(draftFrom.getDate())} {SHORT_MONTHS[draftFrom.getMonth()]})
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={draftFrom.getHours()}
+                      onChange={(e) => setFromTime(Number(e.target.value), draftFrom.getMinutes())}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                    >
+                      {HOURS.map((h) => (
+                        <option key={h} value={h}>
+                          {pad2(h)} jam
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={draftFrom.getMinutes()}
+                      onChange={(e) => setFromTime(draftFrom.getHours(), Number(e.target.value))}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                    >
+                      {MINUTES.map((m) => (
+                        <option key={m} value={m}>
+                          {pad2(m)} mnt
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Waktu Selesai */}
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Waktu Selesai ({pad2(draftTo.getDate())} {SHORT_MONTHS[draftTo.getMonth()]})
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={draftTo.getHours()}
+                      onChange={(e) => setToTime(Number(e.target.value), draftTo.getMinutes())}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                    >
+                      {HOURS.map((h) => (
+                        <option key={h} value={h}>
+                          {pad2(h)} jam
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={draftTo.getMinutes()}
+                      onChange={(e) => setToTime(draftTo.getHours(), Number(e.target.value))}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                    >
+                      {MINUTES.map((m) => (
+                        <option key={m} value={m}>
+                          {pad2(m)} mnt
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Shortcut Shift & Waktu Cepat */}
+                <div className="space-y-1.5 pt-1 border-t border-slate-200 dark:border-slate-800">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Shortcut Waktu Cepat
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => applyTimePreset('full_day')}
+                      className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-sky-500/60 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                    >
+                      00:00 – 23:59
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyTimePreset('until_now')}
+                      className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-sky-500/60 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                    >
+                      Sampai Sekarang
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyTimePreset('day_shift')}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-medium cursor-pointer"
+                    >
+                      <Sun className="w-3 h-3" /> Shift Siang
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyTimePreset('night_shift')}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-medium cursor-pointer"
+                    >
+                      <Moon className="w-3 h-3" /> Shift Malam
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {isInvalidOrder && (
+                <div className="text-[11px] font-medium text-rose-500 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
+                  Waktu mulai harus lebih kecil atau sama dengan waktu selesai.
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isInvalidOrder}
+                  onClick={handleConfirm}
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-xs disabled:opacity-40 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Terapkan
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

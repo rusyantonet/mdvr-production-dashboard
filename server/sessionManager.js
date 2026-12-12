@@ -24,7 +24,17 @@ function parseCookies(cookieHeader) {
   return out;
 }
 
-function buildSessionCookie(sid, maxAgeSec) {
+function isSecureRequest(req) {
+  if (!req) return false;
+  if (req.socket && req.socket.encrypted) return true;
+  const xfProto = String(req.headers?.['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return xfProto === 'https';
+}
+
+function buildSessionCookie(sid, maxAgeSec, { secure = false } = {}) {
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(sid)}`,
     'Path=/',
@@ -32,11 +42,20 @@ function buildSessionCookie(sid, maxAgeSec) {
     'SameSite=Lax',
     `Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`,
   ];
+  if (secure) parts.push('Secure');
   return parts.join('; ');
 }
 
-function buildClearCookie() {
-  return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+function buildClearCookie({ secure = false } = {}) {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
 }
 
 class SessionManager {
@@ -183,6 +202,7 @@ module.exports = {
   SessionManager,
   SESSION_COOKIE_NAME,
   parseCookies,
+  isSecureRequest,
   buildSessionCookie,
   buildClearCookie,
 };

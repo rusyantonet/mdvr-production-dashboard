@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Layers, LocateFixed, AlertCircle, Maximize2, Minimize2 } from 'lucide-react';
 import type { AlarmRecord, CustomMapBounds, CustomMapLayer, FleetDevice } from '../types';
-import { formatEventLabel, formatTimeOnly } from '../utils/format';
+import { formatEventLabel, formatNetworkType, formatTimeOnly } from '../utils/format';
 
 interface FleetMapProps {
   devices: FleetDevice[];
@@ -412,7 +412,7 @@ export function FleetMap({
           <div style="color:#64748b;font-size:11px;margin-bottom:4px;">IMEI: ${escapeHtml(d.imei)} (${escapeHtml(d.trackerType)})</div>
           <div>Status: <b style="color:${d.online ? '#059669' : '#64748b'};">${d.online ? 'ONLINE' : 'OFFLINE'}</b></div>
           <div>Speed: <b>${d.speedKmh} km/h</b> · Sat: ${d.satellites ?? '-'}</div>
-          <div>Network: ${escapeHtml(d.networkType)} · GSM ${d.gsmSignal ?? '-'}</div>
+          <div>Jaringan / Signal: <b>${escapeHtml(formatNetworkType(d.networkType))}</b> · Sig ${d.gsmSignal ?? '-'}</div>
           <div>Update: ${escapeHtml(formatTimeOnly(d.lastSeenAt))}</div>
         </div>
       `);
@@ -505,11 +505,22 @@ export function FleetMap({
         </button>
       </div>
 
-      {/* GPS Unit Count Badge */}
-      <div className="absolute bottom-2.5 left-2.5 z-20 pointer-events-none">
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-900/80 text-slate-200 border border-slate-700/70 backdrop-blur-xs">
+      {/* GPS Unit Count Badge + Compact Legend */}
+      <div className="absolute bottom-2.5 left-2.5 z-20 pointer-events-none flex items-center gap-1.5 flex-wrap">
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-900/85 text-slate-200 border border-slate-700/70 backdrop-blur-xs tabular-nums">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-          {validDeviceBounds.length}/{devices.length} unit berkoordinat GPS
+          {validDeviceBounds.length}/{devices.length} GPS
+        </span>
+        <span className="hidden sm:inline-flex items-center gap-2 px-2 py-0.5 rounded-md text-[10px] bg-slate-900/80 text-slate-300 border border-slate-700/60 backdrop-blur-xs">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" /> Online
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-slate-400" /> Offline
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-red-500" /> Alarm
+          </span>
         </span>
       </div>
 

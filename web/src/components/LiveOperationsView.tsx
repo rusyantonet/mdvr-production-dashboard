@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -17,12 +17,14 @@ import {
   Loader2,
   MapPin,
   Radio,
+  RotateCcw,
   Search,
   ShieldCheck,
   Truck,
   X,
   XCircle,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '../api';
 import type {
   AlarmRecord,
@@ -36,6 +38,7 @@ import type {
 import {
   ALARM_CATEGORIES,
   formatEventLabel,
+  formatNetworkType,
   formatRelativeTime,
   formatTimeOnly,
   severityBadgeClass,
@@ -46,6 +49,7 @@ import {
 } from '../utils/format';
 import { CustomMapManagerModal } from './CustomMapManagerModal';
 import { FleetMap } from './FleetMap';
+import { SignalBars } from './SignalBars';
 import { SnapshotThumbnail } from './SnapshotThumbnail';
 
 interface LiveOperationsViewProps {
@@ -57,6 +61,7 @@ interface LiveOperationsViewProps {
   alarmSummary: {
     total: number;
     open: number;
+    criticalOpen?: number;
     acknowledged: number;
     resolved: number;
     trueAlarms?: number;
@@ -112,6 +117,23 @@ export function LiveOperationsView({
   const [search, setSearch] = useState('');
   const [focusedAlarm, setFocusedAlarm] = useState<AlarmRecord | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(100);
+  const [unitSearch, setUnitSearch] = useState('');
+  const [unitStatusTab, setUnitStatusTab] = useState<'all' | 'online' | 'offline'>('all');
+
+  const resetAllFeedFilters = () => {
+    setStatusFilter('all');
+    setValidationFilter('all');
+    setSeverityFilter('all');
+    setCategoryFilter('all');
+    setSearch('');
+    onSelectDevice(null);
+  };
+
+  // Reset visibleLimit setiap kali filter feed berubah
+  useEffect(() => {
+    setVisibleLimit(100);
+  }, [selectedImei, statusFilter, validationFilter, severityFilter, categoryFilter, search]);
 
   // State Custom GeoTIFF Maps (per user, multi-layer)
   const [mapManagerOpen, setMapManagerOpen] = useState(false);
@@ -131,8 +153,9 @@ export function LiveOperationsView({
     try {
       const res = await api.updateCustomMap(layer.id, { enabled: !layer.enabled });
       onCustomMapsChange(customMaps.map((m) => (m.id === layer.id ? res.data : m)));
+      toast.success(`Layer "${layer.name}" ${res.data.enabled ? 'diaktifkan' : 'dinonaktifkan'}.`);
     } catch {
-      // ignore quick toggle error
+      toast.error(`Gagal mengubah status layer "${layer.name}".`);
     } finally {
       setTogglingMapId(null);
     }
@@ -156,12 +179,30 @@ export function LiveOperationsView({
   } | null>(null);
 
   const onlineDevices = devices.filter((d) => d.online).length;
-  const criticalOpen = alarms.filter((a) => a.severity === 'critical' && a.status === 'open').length;
+  const criticalOpen =
+    alarmSummary.criticalOpen ??
+    alarms.filter((a) => a.severity === 'critical' && a.status === 'open').length;
   const trueCount = alarmSummary.trueAlarms ?? alarms.filter((a) => a.validation === 'true_alarm').length;
   const falseCount = alarmSummary.falseAlarms ?? alarms.filter((a) => a.validation === 'false_alarm').length;
   const unvalidatedCount = alarmSummary.unvalidatedAlarms ?? alarms.filter((a) => !a.validation).length;
   const validatedTotal = trueCount + falseCount;
   const accuracyPct = validatedTotal > 0 ? Math.round((trueCount / validatedTotal) * 100) : null;
+
+  // Hitungan akurat mengikuti scope unit terpilih (selectedImei) agar tombol & modal bulk action 100% konsisten
+  const scopedAlarms = useMemo(
+    () => (selectedImei ? alarms.filter((a) => a.imei === selectedImei) : alarms),
+    [alarms, selectedImei]
+  );
+  const scopedOpenCount = selectedImei
+    ? scopedAlarms.filter((a) => a.status === 'open').length
+    : alarmSummary.open;
+  const scopedUnvalidatedCount = selectedImei
+    ? scopedAlarms.filter((a) => !a.validation).length
+    : unvalidatedCount;
+  const selectedDeviceName = useMemo(
+    () => (selectedImei ? devices.find((d) => d.imei === selectedImei)?.trackerName || selectedImei : null),
+    [devices, selectedImei]
+  );
 
   const filteredAlarms = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -188,6 +229,7 @@ export function LiveOperationsView({
 
   const hasActiveFeedFilter =
     statusFilter !== 'all' ||
+    validationFilter !== 'all' ||
     severityFilter !== 'all' ||
     categoryFilter !== 'all' ||
     search.trim().length > 0;
@@ -236,6 +278,18 @@ export function LiveOperationsView({
       setBulkValBusy(false);
     }
   };
+
+  const filteredDevices = useMemo(() => {
+    const q = unitSearch.trim().toLowerCase();
+    return devices.filter((d) => {
+      if (unitStatusTab === 'online' && !d.online) return false;
+      if (unitStatusTab === 'offline' && d.online) return false;
+      if (q && !`${d.trackerName} ${d.imei} ${formatNetworkType(d.networkType)}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [devices, unitSearch, unitStatusTab]);
 
   const escalatedImeiSet = useMemo(
     () => new Set(escalations.map((e) => e.imei)),
@@ -314,6 +368,10 @@ export function LiveOperationsView({
                 <div className="flex items-center justify-end pt-1">
                   <button
                     onClick={() => {
+                      setStatusFilter('all');
+                      setSeverityFilter('all');
+                      setValidationFilter('all');
+                      setSearch('');
                       onSelectDevice(esc.imei);
                       setCategoryFilter('DMS');
                     }}
@@ -330,22 +388,37 @@ export function LiveOperationsView({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Armada Online</span>
-            <Radio className={`w-4 h-4 ${onlineDevices > 0 ? 'text-emerald-500' : 'text-slate-400'}`} />
+            <span className="p-1.5 rounded-lg bg-emerald-500/10">
+              <Radio className={`w-3.5 h-3.5 ${onlineDevices > 0 ? 'text-emerald-500' : 'text-slate-400'}`} />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white">{onlineDevices}</span>
-            <span className="text-xs text-slate-400">/ {devices.length} unit</span>
+            <span className="text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">{onlineDevices}</span>
+            <span className="text-xs tabular-nums text-slate-400">/ {devices.length} unit</span>
           </div>
-          <div className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-            Sync MS06 OpenAPI
+          <div className="mt-1.5 flex items-center gap-2 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+            <span>{devices.filter((d) => d.online && d.speedKmh > 0).length} bergerak</span>
+            <span className="text-slate-400">·</span>
+            <span className="text-slate-500">{devices.filter((d) => d.online && d.speedKmh === 0).length} parkir</span>
           </div>
         </div>
 
         <button
-          onClick={() => setStatusFilter(statusFilter === 'open' ? 'all' : 'open')}
+          onClick={() => {
+            if (statusFilter === 'open' && severityFilter === 'all') {
+              setStatusFilter('all');
+            } else {
+              setStatusFilter('open');
+              setSeverityFilter('all');
+              setCategoryFilter('all');
+              setValidationFilter('all');
+              setSearch('');
+              onSelectDevice(null);
+            }
+          }}
           className={`text-left rounded-xl p-4 border transition cursor-pointer ${
             alarmSummary.open > 0
               ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-500/40'
@@ -363,8 +436,24 @@ export function LiveOperationsView({
         </button>
 
         <button
-          onClick={() => setSeverityFilter(severityFilter === 'critical' ? 'all' : 'critical')}
-          className="text-left rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-red-500/40 p-4 transition cursor-pointer"
+          onClick={() => {
+            if (severityFilter === 'critical' && statusFilter === 'open') {
+              setSeverityFilter('all');
+              setStatusFilter('all');
+            } else {
+              setSeverityFilter('critical');
+              setStatusFilter('open');
+              setCategoryFilter('all');
+              setValidationFilter('all');
+              setSearch('');
+              onSelectDevice(null);
+            }
+          }}
+          className={`text-left rounded-xl p-4 border transition cursor-pointer ${
+            severityFilter === 'critical' && statusFilter === 'open'
+              ? 'bg-red-50 dark:bg-red-950/30 border-red-400 dark:border-red-500/50'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-red-500/40'
+          }`}
         >
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Kritis Open</span>
@@ -377,15 +466,22 @@ export function LiveOperationsView({
         </button>
 
         <button
-          onClick={() =>
-            setValidationFilter(
+          onClick={() => {
+            const nextVal =
               validationFilter === 'true_alarm'
                 ? 'false_alarm'
                 : validationFilter === 'false_alarm'
                 ? 'all'
-                : 'true_alarm'
-            )
-          }
+                : 'true_alarm';
+            setValidationFilter(nextVal);
+            if (nextVal !== 'all') {
+              setStatusFilter('all');
+              setSeverityFilter('all');
+              setCategoryFilter('all');
+              setSearch('');
+              onSelectDevice(null);
+            }
+          }}
           className={`text-left rounded-xl p-4 border transition cursor-pointer ${
             validationFilter === 'true_alarm' || validationFilter === 'false_alarm'
               ? 'bg-emerald-50 dark:bg-emerald-950/25 border-emerald-400 dark:border-emerald-500/50'
@@ -407,7 +503,18 @@ export function LiveOperationsView({
         </button>
 
         <button
-          onClick={() => setValidationFilter(validationFilter === 'unvalidated' ? 'all' : 'unvalidated')}
+          onClick={() => {
+            if (validationFilter === 'unvalidated') {
+              setValidationFilter('all');
+            } else {
+              setValidationFilter('unvalidated');
+              setStatusFilter('all');
+              setSeverityFilter('all');
+              setCategoryFilter('all');
+              setSearch('');
+              onSelectDevice(null);
+            }
+          }}
           className={`text-left rounded-xl p-4 border transition cursor-pointer ${
             validationFilter === 'unvalidated'
               ? 'bg-amber-50 dark:bg-amber-950/25 border-amber-400 dark:border-amber-500/50'
@@ -451,16 +558,18 @@ export function LiveOperationsView({
                 )}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                {unvalidatedCount > 0 && (
+                {scopedUnvalidatedCount > 0 && (
                   <button
                     onClick={openBulkValidateModal}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-600 dark:text-sky-300 border border-sky-500/30 cursor-pointer"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    Validasi Semua ({unvalidatedCount})
+                    {selectedDeviceName
+                      ? `Validasi Unit (${scopedUnvalidatedCount})`
+                      : `Validasi Semua (${scopedUnvalidatedCount})`}
                   </button>
                 )}
-                {alarmSummary.open > 0 && (
+                {scopedOpenCount > 0 && (
                   <button
                     disabled={bulkBusy}
                     onClick={async () => {
@@ -474,7 +583,11 @@ export function LiveOperationsView({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 border border-amber-500/30 disabled:opacity-50 cursor-pointer"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
-                    {bulkBusy ? 'Memproses...' : `Ack Semua Open (${alarmSummary.open})`}
+                    {bulkBusy
+                      ? 'Memproses...'
+                      : selectedDeviceName
+                      ? `Ack Open Unit (${scopedOpenCount})`
+                      : `Ack Semua Open (${scopedOpenCount})`}
                   </button>
                 )}
               </div>
@@ -547,6 +660,16 @@ export function LiveOperationsView({
                   className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
                 />
               </div>
+
+              {(hasActiveFeedFilter || Boolean(selectedImei)) && (
+                <button
+                  type="button"
+                  onClick={resetAllFeedFilters}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/25 transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Reset Filter
+                </button>
+              )}
             </div>
           </div>
 
@@ -556,7 +679,8 @@ export function LiveOperationsView({
                 Tidak ada alarm sesuai filter saat ini.
               </div>
             ) : (
-              filteredAlarms.slice(0, 100).map((alarm) => {
+              <>
+              {filteredAlarms.slice(0, visibleLimit).map((alarm) => {
                 const isNew = recentAlarmKeys.has(alarm.alarmKey);
                 const borderLeft =
                   alarm.severity === 'critical'
@@ -570,7 +694,7 @@ export function LiveOperationsView({
                 return (
                   <div
                     key={alarm.alarmKey}
-                    onClick={() => onInspectAlarm(alarm, filteredAlarms.slice(0, 100))}
+                    onClick={() => onInspectAlarm(alarm, filteredAlarms.slice(0, Math.max(visibleLimit, 200)))}
                     className={`p-3.5 border-l-4 ${borderLeft} hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer ${
                       isNew ? 'animate-alarm-in' : ''
                     }`}
@@ -666,7 +790,32 @@ export function LiveOperationsView({
                     </div>
                   </div>
                 );
-              })
+              })}
+              {filteredAlarms.length > visibleLimit && (
+                <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-2 flex-wrap text-xs">
+                  <span className="text-slate-500">
+                    Menampilkan <b className="text-slate-700 dark:text-slate-200">{visibleLimit}</b> dari{' '}
+                    <b className="text-slate-700 dark:text-slate-200">{filteredAlarms.length}</b> alarm
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit((n) => n + 100)}
+                      className="px-3 py-1.5 rounded-lg font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-600 dark:text-sky-300 border border-sky-500/30 cursor-pointer"
+                    >
+                      Muat +100 Lagi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit(filteredAlarms.length)}
+                      className="px-3 py-1.5 rounded-lg font-semibold bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      Tampilkan Semua ({filteredAlarms.length})
+                    </button>
+                  </div>
+                </div>
+              )}
+              </>
             )}
           </div>
         </section>
@@ -762,77 +911,135 @@ export function LiveOperationsView({
             )}
           </div>
 
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-            <div className="flex items-center justify-between">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Truck className="w-4 h-4 text-emerald-500" />
-                Status Unit Production ({onlineDevices}/{devices.length} Online)
+                Status Unit Production
+                <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                  {onlineDevices}/{devices.length} Online
+                </span>
               </h2>
               {selectedImei && (
                 <button
                   onClick={() => onSelectDevice(null)}
-                  className="text-xs text-sky-500 hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-sky-500 hover:underline cursor-pointer"
                 >
                   Semua Unit
                 </button>
               )}
             </div>
 
-            <div className="space-y-2 max-h-88 overflow-y-auto pr-1">
-              {devices.map((dev) => {
-                const isSelected = dev.imei === selectedImei;
-                return (
-                  <div
-                    key={dev.imei}
-                    onClick={() => onSelectDevice(isSelected ? null : dev.imei)}
-                    className={`p-3 rounded-xl border transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-sky-50/70 dark:bg-sky-950/25 border-sky-400 dark:border-sky-500/50'
-                        : 'bg-slate-50 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+            {/* Quick Unit Search + Online/Offline Filter Tabs */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800 text-[11px]">
+                {(
+                  [
+                    ['all', `Semua (${devices.length})`],
+                    ['online', `Online (${onlineDevices})`],
+                    ['offline', `Offline (${devices.length - onlineDevices})`],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setUnitStatusTab(k)}
+                    className={`px-2 py-1 rounded-md font-semibold transition cursor-pointer ${
+                      unitStatusTab === k
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                            dev.online
-                              ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]'
-                              : 'bg-slate-400'
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-sm text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                            <span className="truncate">{dev.trackerName}</span>
-                            {escalatedImeiSet.has(dev.imei) && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-red-600 text-white animate-pulse shrink-0">
-                                FATIGUE RISK
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-500">
-                            {dev.imei} · {dev.networkType}
-                          </div>
-                        </div>
-                      </div>
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <div className="relative flex-1 min-w-[120px]">
+                <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={unitSearch}
+                  onChange={(e) => setUnitSearch(e.target.value)}
+                  placeholder="Cari unit..."
+                  className="w-full pl-7 pr-2.5 py-1 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+                />
+              </div>
+            </div>
 
-                      <div className="text-right shrink-0">
-                        <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                          {dev.speedKmh} km/h
+            <div className="space-y-2 max-h-88 overflow-y-auto pr-1">
+              {filteredDevices.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-500">
+                  Tidak ada unit sesuai filter.
+                </div>
+              ) : (
+                filteredDevices.map((dev) => {
+                  const isSelected = dev.imei === selectedImei;
+                  const isDriving = dev.online && dev.speedKmh > 0;
+                  return (
+                    <div
+                      key={dev.imei}
+                      onClick={() => onSelectDevice(isSelected ? null : dev.imei)}
+                      className={`p-3 rounded-xl border transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-sky-50/70 dark:bg-sky-950/25 border-sky-400 dark:border-sky-500/50 shadow-xs'
+                          : 'bg-slate-50/80 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                              dev.online
+                                ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]'
+                                : 'bg-slate-400'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-sm text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                              <span className="truncate">{dev.trackerName}</span>
+                              {dev.online && (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase shrink-0 ${
+                                    isDriving
+                                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                      : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {isDriving ? 'DRIVING' : 'PARKIR'}
+                                </span>
+                              )}
+                              {escalatedImeiSet.has(dev.imei) && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-red-600 text-white animate-pulse shrink-0">
+                                  FATIGUE RISK
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-500 flex items-center gap-2 mt-0.5">
+                              <span className="truncate">{formatNetworkType(dev.networkType)}</span>
+                              <SignalBars signal={dev.gsmSignal} showValue={false} />
+                            </div>
+                          </div>
                         </div>
-                        {dev.openAlarms24h > 0 ? (
-                          <span className="text-[10px] font-bold text-rose-500">
-                            {dev.openAlarms24h} open alarm
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-slate-400">
-                            {formatRelativeTime(dev.lastSeenAt)}
-                          </span>
-                        )}
+
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                            {dev.speedKmh} km/h
+                          </div>
+                          {dev.openAlarms24h > 0 ? (
+                            <span className="text-[10px] font-bold tabular-nums text-rose-500">
+                              {dev.openAlarms24h} open alarm
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">
+                              {formatRelativeTime(dev.lastSeenAt)}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </section>
@@ -894,10 +1101,10 @@ export function LiveOperationsView({
                     }`}
                   >
                     <div className="text-xs font-bold">
-                      {selectedImei ? 'Semua Unit Ini' : 'Semua (24 Jam)'}
+                      {selectedDeviceName ? `Semua Unit ${selectedDeviceName}` : 'Semua (24 Jam)'}
                     </div>
                     <div className="text-[11px] opacity-80">
-                      {selectedImei ? `${filteredUnvalidated.length}+ alarm` : `${unvalidatedCount} alarm`}
+                      {scopedUnvalidatedCount} alarm
                     </div>
                   </button>
                 </div>
@@ -978,7 +1185,9 @@ export function LiveOperationsView({
                   type="button"
                   disabled={
                     bulkValBusy ||
-                    (bulkValScope === 'filtered' ? filteredUnvalidated.length === 0 : unvalidatedCount === 0)
+                    (bulkValScope === 'filtered'
+                      ? filteredUnvalidated.length === 0
+                      : scopedUnvalidatedCount === 0)
                   }
                   onClick={handleConfirmBulkValidate}
                   className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm cursor-pointer disabled:opacity-50 ${
@@ -996,7 +1205,7 @@ export function LiveOperationsView({
                     <>
                       <ShieldCheck className="w-3.5 h-3.5" />
                       Validasi{' '}
-                      {bulkValScope === 'filtered' ? filteredUnvalidated.length : unvalidatedCount}{' '}
+                      {bulkValScope === 'filtered' ? filteredUnvalidated.length : scopedUnvalidatedCount}{' '}
                       Alarm
                     </>
                   )}

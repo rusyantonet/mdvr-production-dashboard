@@ -16,6 +16,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { Toaster, toast } from 'sonner';
 import { api, setUnauthorizedHandler } from './api';
 import { AlarmDetailDrawer } from './components/AlarmDetailDrawer';
 import { FleetView } from './components/FleetView';
@@ -47,7 +48,7 @@ const TOAST_TTL_MS = 60_000; // 1 menit auto-close
 interface ToastAlarm {
   key: string;
   alarm: AlarmRecord;
-  expiresAt: number;
+  remainingMs: number;
 }
 
 export function App() {
@@ -72,18 +73,30 @@ export function App() {
   const [alarmSummary, setAlarmSummary] = useState<{
     total: number;
     open: number;
+    criticalOpen?: number;
     acknowledged: number;
     resolved: number;
     trueAlarms?: number;
     falseAlarms?: number;
     unvalidatedAlarms?: number;
-  }>({ total: 0, open: 0, acknowledged: 0, resolved: 0, trueAlarms: 0, falseAlarms: 0, unvalidatedAlarms: 0 });
+  }>({
+    total: 0,
+    open: 0,
+    criticalOpen: 0,
+    acknowledged: 0,
+    resolved: 0,
+    trueAlarms: 0,
+    falseAlarms: 0,
+    unvalidatedAlarms: 0,
+  });
   const [recentAlarmKeys, setRecentAlarmKeys] = useState<Set<string>>(new Set());
   const [inspectedAlarm, setInspectedAlarm] = useState<AlarmRecord | null>(null);
   const [inspectedQueue, setInspectedQueue] = useState<AlarmRecord[]>([]);
   const [toasts, setToasts] = useState<ToastAlarm[]>([]);
+  const [pausedToastKey, setPausedToastKey] = useState<string | null>(null);
+  const pausedToastKeyRef = useRef<string | null>(null);
+  pausedToastKeyRef.current = pausedToastKey;
   const [reportRefreshToken, setReportRefreshToken] = useState(0);
-  const [clock, setClock] = useState(() => new Date());
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
@@ -96,7 +109,16 @@ export function App() {
     setCustomMaps([]);
     setSelectedImei(null);
     setAlarms([]);
-    setAlarmSummary({ total: 0, open: 0, acknowledged: 0, resolved: 0 });
+    setAlarmSummary({
+      total: 0,
+      open: 0,
+      criticalOpen: 0,
+      acknowledged: 0,
+      resolved: 0,
+      trueAlarms: 0,
+      falseAlarms: 0,
+      unvalidatedAlarms: 0,
+    });
     setRecentAlarmKeys(new Set());
     setInspectedAlarm(null);
     setInspectedQueue([]);
@@ -174,12 +196,19 @@ export function App() {
 
   useEffect(() => {
     const t = setInterval(() => {
-      const now = Date.now();
-      setClock(new Date(now));
       setToasts((prev) => {
         if (prev.length === 0) return prev;
-        const alive = prev.filter((item) => item.expiresAt > now);
-        return alive.length === prev.length ? prev : alive;
+        const pausedKey = pausedToastKeyRef.current;
+        const next: ToastAlarm[] = [];
+        for (const item of prev) {
+          if (item.key === pausedKey) {
+            next.push(item);
+          } else {
+            const rem = item.remainingMs - 1000;
+            if (rem > 0) next.push({ ...item, remainingMs: rem });
+          }
+        }
+        return next;
       });
     }, 1000);
     return () => clearInterval(t);
@@ -191,7 +220,7 @@ export function App() {
       const [hRes, fRes, aRes] = await Promise.all([
         api.getHealth(),
         api.getFleet(),
-        api.getAlarms({ page: 1, limit: 150 }),
+        api.getAlarms({ page: 1, limit: 5000 }),
       ]);
       setHealth(hRes);
       setDevices(fRes.data);
@@ -239,8 +268,22 @@ export function App() {
         const alarm = JSON.parse(ev.data) as AlarmRecord;
         if (soundRef.current) playAlarmSound(alarm.severity);
 
-        setAlarms((prev) => [alarm, ...prev.filter((a) => a.alarmKey !== alarm.alarmKey)].slice(0, 200));
-        setAlarmSummary((prev) => ({ ...prev, total: prev.total + 1, open: prev.open + 1 }));
+        setAlarms((prev) => {
+          const alreadyExists = prev.some((a) => a.alarmKey === alarm.alarmKey);
+          const next = [alarm, ...prev.filter((a) => a.alarmKey !== alarm.alarmKey)].slice(0, 5000);
+          if (!alreadyExists) {
+            setAlarmSummary((sum) => ({
+              ...sum,
+              total: sum.total + 1,
+              open: sum.open + (alarm.status === 'open' ? 1 : 0),
+              criticalOpen:
+                (sum.criticalOpen ?? 0) +
+                (alarm.severity === 'critical' && alarm.status === 'open' ? 1 : 0),
+              unvalidatedAlarms: (sum.unvalidatedAlarms ?? 0) + (!alarm.validation ? 1 : 0),
+            }));
+          }
+          return next;
+        });
         setRecentAlarmKeys((prev) => {
           const next = new Set(prev);
           next.add(alarm.alarmKey);
@@ -254,10 +297,9 @@ export function App() {
           });
         }, 2500);
 
-        const now = Date.now();
         setToasts((prev) =>
           [
-            { key: alarm.alarmKey, alarm, expiresAt: now + TOAST_TTL_MS },
+            { key: alarm.alarmKey, alarm, remainingMs: TOAST_TTL_MS },
             ...prev.filter((t) => t.key !== alarm.alarmKey),
           ].slice(0, 3)
         );
@@ -312,6 +354,9 @@ export function App() {
       await api.forceSync();
       await refreshData();
       setReportRefreshToken((n) => n + 1);
+      toast.success('Data armada & alarm berhasil disinkronkan dari MS06.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal sinkronisasi dengan MS06.');
     } finally {
       setSyncing(false);
     }
@@ -396,19 +441,35 @@ export function App() {
 
   const handleQuickStatus = async (alarm: AlarmRecord, status: AlarmStatus) => {
     const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
-    await handleUpdateAlarm(alarm.alarmKey, {
-      imei: alarm.imei,
-      status,
-      acknowledgedBy: op,
-      notes: alarm.notes || '',
-    });
+    try {
+      await handleUpdateAlarm(alarm.alarmKey, {
+        imei: alarm.imei,
+        status,
+        acknowledgedBy: op,
+        notes: alarm.notes || '',
+      });
+      toast.success(
+        status === 'acknowledged'
+          ? `Alarm ${alarm.trackerName} di-ACK.`
+          : status === 'resolved'
+          ? `Alarm ${alarm.trackerName} ditandai Resolved.`
+          : `Status alarm ${alarm.trackerName} dibuka kembali.`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui status alarm.');
+    }
   };
 
   const handleBulkAck = async () => {
     const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
-    await api.bulkAcknowledge({ imei: selectedImei || undefined, acknowledgedBy: op });
-    await refreshData();
-    setReportRefreshToken((n) => n + 1);
+    try {
+      const res = await api.bulkAcknowledge({ imei: selectedImei || undefined, acknowledgedBy: op });
+      await refreshData();
+      setReportRefreshToken((n) => n + 1);
+      toast.success(`Berhasil ACK ${res.data.updatedCount} alarm open.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menjalankan ACK massal.');
+    }
   };
 
   const handleBulkValidate = async (payload: {
@@ -453,7 +514,14 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
-      <header className="no-print sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+      <Toaster
+        theme={darkMode ? 'dark' : 'light'}
+        position="top-right"
+        richColors
+        closeButton
+        toastOptions={{ className: 'font-sans text-xs' }}
+      />
+      <header className="no-print sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/90 shadow-xs">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-2.5">
@@ -668,18 +736,20 @@ export function App() {
         onValidateAlarm={handleValidateAlarm}
       />
 
-      {/* Popup Alarm Toast — 1 menit countdown */}
+      {/* Popup Alarm Toast — 1 menit countdown (pause saat cursor di atas toast) */}
       {toasts.length > 0 && (
-        <div className="no-print fixed bottom-20 md:bottom-5 right-4 md:right-5 z-40 flex flex-col gap-2.5 w-88 max-w-[calc(100vw-2rem)]">
-          {toasts.map(({ key, alarm, expiresAt }) => {
-            const remainMs = Math.max(0, expiresAt - clock.getTime());
-            const remainSec = Math.ceil(remainMs / 1000);
-            const pct = Math.max(0, Math.min(100, (remainMs / TOAST_TTL_MS) * 100));
+        <div className="no-print fixed bottom-20 md:bottom-5 right-4 md:right-5 z-40 flex flex-col gap-2.5 w-92 max-w-[calc(100vw-2rem)]">
+          {toasts.map(({ key, alarm, remainingMs }) => {
+            const remainSec = Math.ceil(Math.max(0, remainingMs) / 1000);
+            const pct = Math.max(0, Math.min(100, (remainingMs / TOAST_TTL_MS) * 100));
+            const isPaused = pausedToastKey === key;
             const accent = severityAccentClass(alarm.severity);
             return (
               <div
                 key={key}
-                className={`animate-alarm-in rounded-xl bg-white dark:bg-slate-900 border ${accent.border} shadow-2xl overflow-hidden`}
+                onMouseEnter={() => setPausedToastKey(key)}
+                onMouseLeave={() => setPausedToastKey((curr) => (curr === key ? null : curr))}
+                className={`animate-alarm-in rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border ${accent.border} shadow-2xl shadow-black/25 overflow-hidden`}
               >
                 <div className="p-3.5">
                   <div className="flex items-start justify-between gap-2">
@@ -690,17 +760,24 @@ export function App() {
                       >
                         {alarm.severity}
                       </span>
-                      <span className="text-xs font-mono text-slate-400">
+                      <span className="text-xs font-mono tabular-nums text-slate-400">
                         {formatTimeOnly(alarm.occurredAt)}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500">
-                        {remainSec}s
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold ${
+                          isPaused
+                            ? 'bg-sky-500/15 text-sky-500'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                        }`}
+                        title={isPaused ? 'Timer dijeda saat cursor di atas notifikasi' : 'Auto-close countdown'}
+                      >
+                        {isPaused ? 'PAUSE' : `${remainSec}s`}
                       </span>
                       <button
                         onClick={() => setToasts((prev) => prev.filter((t) => t.key !== key))}
-                        className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                        className="p-0.5 rounded text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
