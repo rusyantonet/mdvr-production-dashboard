@@ -1,4 +1,5 @@
 import type {
+  AccountGroup,
   AlarmListResponse,
   AlarmRecord,
   AlarmSeverity,
@@ -113,11 +114,13 @@ export const api = {
       onlineCount: number;
       syncedAt: string | null;
       escalations?: FatigueEscalation[];
+      accountGroups?: AccountGroup[];
       data: FleetDevice[];
     }>('/api/fleet'),
 
   getAlarms: (params: {
     imei?: string;
+    owner?: string;
     eventCode?: string | number;
     category?: string;
     severity?: AlarmSeverity | '';
@@ -159,7 +162,7 @@ export const api = {
       }
     ),
 
-  bulkAcknowledge: (payload: { imei?: string; acknowledgedBy?: string; notes?: string }) =>
+  bulkAcknowledge: (payload: { imei?: string; owner?: string; acknowledgedBy?: string; notes?: string }) =>
     fetchJson<{ data: { updatedCount: number } }>('/api/alarms/bulk-acknowledge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -168,6 +171,7 @@ export const api = {
 
   bulkValidate: (payload: {
     imei?: string;
+    owner?: string;
     category?: string;
     severity?: string;
     status?: string;
@@ -194,6 +198,7 @@ export const api = {
     from?: string;
     to?: string;
     imei?: string;
+    owner?: string;
     eventCode?: string | number;
     category?: string;
     severity?: AlarmSeverity | '';
@@ -203,6 +208,7 @@ export const api = {
 
   getCsvExportUrl: (params: {
     imei?: string;
+    owner?: string;
     eventCode?: string | number;
     category?: string;
     severity?: AlarmSeverity | '';

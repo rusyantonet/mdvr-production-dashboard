@@ -513,6 +513,107 @@ function splitDateRange(beginDate, endDate, chunkDays = 6) {
   return chunks;
 }
 
+function parseAccountHierarchy(treeRoot) {
+  const ownerByImei = new Map();
+  const groups = [];
+  if (!treeRoot || typeof treeRoot !== 'object') {
+    return { rootAccount: '', groups, ownerByImei };
+  }
+
+  const rootAccount = String(treeRoot.account || '').trim();
+  const rootNick = String(treeRoot.nickName || rootAccount).trim();
+  const collectUniqueImeis = (list) => {
+    const set = new Set();
+    if (!Array.isArray(list)) return [];
+    for (const t of list) {
+      const imei = String(t?.imei || t?.sn_imei_id || '').trim();
+      if (imei) set.add(imei);
+    }
+    return Array.from(set);
+  };
+
+  const rootImeis = collectUniqueImeis(treeRoot.trackers);
+  const subAccountImeiSet = new Set();
+  const subOwnersByImei = new Map(); // imei -> Array<{ account, displayLabel }>
+  const visited = new Set([treeRoot]);
+
+  const walk = (nodes, parentAccount, depth) => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (!node || typeof node !== 'object' || visited.has(node)) continue;
+      visited.add(node);
+
+      const account = String(node.account || '').trim();
+      const nickName = String(node.nickName || account).trim();
+      const imeis = collectUniqueImeis(node.trackers);
+      const displayLabel =
+        nickName && nickName.toLowerCase() !== account.toLowerCase()
+          ? `${nickName} (${account})`
+          : account;
+
+      if (account && imeis.length > 0) {
+        groups.push({
+          account,
+          nickName,
+          displayLabel,
+          parentAccount,
+          depth,
+          imeis,
+          isRootOnly: false,
+        });
+        for (const imei of imeis) {
+          subAccountImeiSet.add(imei);
+          let arr = subOwnersByImei.get(imei);
+          if (!arr) {
+            arr = [];
+            subOwnersByImei.set(imei, arr);
+          }
+          if (!arr.some((x) => x.account.toLowerCase() === account.toLowerCase())) {
+            arr.push({ account, displayLabel });
+          }
+        }
+      }
+
+      if (Array.isArray(node.users) && node.users.length > 0) {
+        walk(node.users, account || parentAccount, depth + 1);
+      }
+    }
+  };
+
+  walk(treeRoot.users, rootAccount || null, 1);
+
+  const rootOnlyImeis = rootImeis.filter((im) => !subAccountImeiSet.has(im));
+  if (groups.length > 0 && rootAccount && rootOnlyImeis.length > 0) {
+    groups.push({
+      account: rootAccount,
+      nickName: rootNick,
+      displayLabel: `${rootAccount} (Langsung)`,
+      parentAccount: null,
+      depth: 0,
+      imeis: rootOnlyImeis,
+      isRootOnly: true,
+    });
+  }
+
+  const allImeis = new Set([...rootImeis, ...subAccountImeiSet]);
+  for (const imei of allImeis) {
+    const subList = subOwnersByImei.get(imei);
+    if (subList && subList.length > 0) {
+      ownerByImei.set(imei, {
+        ownerAccounts: subList.map((x) => x.account),
+        primaryOwner: subList[0].displayLabel,
+      });
+    } else if (rootAccount) {
+      ownerByImei.set(imei, {
+        ownerAccounts: [rootAccount],
+        primaryOwner: rootAccount,
+      });
+    }
+  }
+
+  return { rootAccount, groups, ownerByImei };
+}
+
 async function runWithConcurrency(items, concurrency, fn) {
   if (!items || items.length === 0) return [];
   const limit = Math.max(1, Math.min(Number(concurrency) || 2, items.length));
@@ -1082,6 +1183,40 @@ class Ms06Client {
     }
     return result.json.value;
   }
+
+  async getSimpleUserTree() {
+    const exec = async (forceRefresh) => {
+      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+      // Catatan: parameter resmi server production MS06 menggunakan ejaan "sAccouont"
+      const url = `${this.baseUrl}/User/GetSimpleUser?sAccouont=${encodeURIComponent(sssid)}`;
+      const res = await this._request(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-account': sssid,
+          Accept: 'application/json, text/plain, */*',
+          language: 'en-us',
+        },
+      });
+      const text = res.body.toString('utf8');
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error(`MS06_USERTREE_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+      }
+      return { status: res.status, json };
+    };
+
+    let result = await exec(false);
+    if (result.status === 401) {
+      result = await exec(true);
+    }
+    if (result.status !== 200 || !result.json?.state || !result.json?.value) {
+      return null;
+    }
+    return result.json.value;
+  }
 }
 
 module.exports = {
@@ -1098,6 +1233,7 @@ module.exports = {
   isFatigueAlarmCode,
   isSevereFatigueCode,
   parseMs06HandleState,
+  parseAccountHierarchy,
   getAlarmSeverity,
   formatMs06Utc,
   splitDateRange,

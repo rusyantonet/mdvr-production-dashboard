@@ -1,5 +1,5 @@
-import { Search, Truck } from 'lucide-react';
-import type { FleetDevice } from '../../types';
+import { Building2, Search, Truck } from 'lucide-react';
+import type { AccountGroup, FleetDevice } from '../../types';
 import { formatNetworkType, formatRelativeTime } from '../../utils/format';
 import { SignalBars } from '../SignalBars';
 
@@ -7,6 +7,9 @@ interface FleetStatusPanelProps {
   devicesCount: number;
   onlineDevices: number;
   filteredDevices: FleetDevice[];
+  accountGroups: AccountGroup[];
+  ownerFilter: string;
+  onOwnerFilterChange: (nextOwner: string) => void;
   selectedImei: string | null;
   escalatedImeiSet: Set<string>;
   unitStatusTab: 'all' | 'online' | 'offline';
@@ -20,6 +23,9 @@ export function FleetStatusPanel({
   devicesCount,
   onlineDevices,
   filteredDevices,
+  accountGroups,
+  ownerFilter,
+  onOwnerFilterChange,
   selectedImei,
   escalatedImeiSet,
   unitStatusTab,
@@ -47,6 +53,27 @@ export function FleetStatusPanel({
           </button>
         )}
       </div>
+
+      {/* Filter Akun Pemilik (tampil otomatis bila akun memiliki sub-akun ber-device) */}
+      {accountGroups.length > 0 && (
+        <div className="flex items-center gap-2">
+          <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+          <select
+            value={ownerFilter}
+            onChange={(e) => onOwnerFilterChange(e.target.value)}
+            aria-label="Filter Akun Pemilik"
+            className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
+          >
+            <option value="">Semua Akun Pemilik</option>
+            {accountGroups.map((g) => (
+              <option key={g.account} value={g.account}>
+                {g.depth >= 2 ? '└ ' : ''}
+                {g.displayLabel} ({g.onlineCount}/{g.deviceCount} online)
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Quick Unit Search + Online/Offline Filter Tabs */}
       <div className="flex items-center gap-2 flex-wrap">
@@ -115,6 +142,11 @@ export function FleetStatusPanel({
                     <div className="min-w-0">
                       <div className="font-semibold text-sm text-slate-900 dark:text-white truncate flex items-center gap-1.5">
                         <span className="truncate">{dev.trackerName}</span>
+                        {accountGroups.length > 0 && !ownerFilter && dev.primaryOwner && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20 truncate max-w-[95px] shrink-0">
+                            {dev.primaryOwner}
+                          </span>
+                        )}
                         {dev.online && (
                           <span
                             className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase shrink-0 ${

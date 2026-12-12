@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
 import type {
+  AccountGroup,
   AlarmRecord,
   AlarmSeverity,
   AlarmStatus,
@@ -23,6 +24,7 @@ import { LiveMapCard } from './live/LiveMapCard';
 interface LiveOperationsViewProps {
   userId: string;
   devices: FleetDevice[];
+  accountGroups: AccountGroup[];
   escalations: FatigueEscalation[];
   alarms: AlarmRecord[];
   recentAlarmKeys: Set<string>;
@@ -46,9 +48,10 @@ interface LiveOperationsViewProps {
   onSelectDevice: (imei: string | null) => void;
   onInspectAlarm: (alarm: AlarmRecord, queue?: AlarmRecord[]) => void;
   onQuickStatus: (alarm: AlarmRecord, status: AlarmStatus) => Promise<void>;
-  onBulkAck: () => Promise<void>;
+  onBulkAck: (owner?: string) => Promise<void>;
   onBulkValidate: (payload: {
     imei?: string;
+    owner?: string;
     category?: string;
     severity?: string;
     status?: string;
@@ -67,6 +70,7 @@ interface LiveOperationsViewProps {
 export function LiveOperationsView({
   userId,
   devices,
+  accountGroups,
   escalations,
   alarms,
   recentAlarmKeys,
@@ -91,14 +95,47 @@ export function LiveOperationsView({
   const [focusedAlarm, setFocusedAlarm] = useState<AlarmRecord | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(100);
+  const [ownerFilter, setOwnerFilter] = useState('');
   const [unitSearch, setUnitSearch] = useState('');
   const [unitStatusTab, setUnitStatusTab] = useState<'all' | 'online' | 'offline'>('all');
+
+  const ownerGroup = useMemo(
+    () => (ownerFilter ? accountGroups.find((g) => g.account === ownerFilter) || null : null),
+    [accountGroups, ownerFilter]
+  );
+  const ownerImeiSet = useMemo(() => {
+    if (!ownerFilter) return null;
+    if (ownerGroup) return new Set(ownerGroup.imeis);
+    const low = ownerFilter.toLowerCase();
+    return new Set(
+      devices
+        .filter((d) => d.ownerAccounts?.some((a) => a.toLowerCase() === low))
+        .map((d) => d.imei)
+    );
+  }, [ownerFilter, ownerGroup, devices]);
+  const selectedOwnerLabel = ownerGroup ? ownerGroup.displayLabel : ownerFilter || null;
+
+  const ownerDevices = useMemo(
+    () => (ownerImeiSet ? devices.filter((d) => ownerImeiSet.has(d.imei)) : devices),
+    [devices, ownerImeiSet]
+  );
+
+  const handleOwnerFilterChange = (nextOwner: string) => {
+    setOwnerFilter(nextOwner);
+    if (nextOwner && selectedImei) {
+      const grp = accountGroups.find((g) => g.account === nextOwner);
+      if (grp && !grp.imeis.includes(selectedImei)) {
+        onSelectDevice(null);
+      }
+    }
+  };
 
   const resetAllFeedFilters = () => {
     setStatusFilter('all');
     setValidationFilter('all');
     setSeverityFilter('all');
     setCategoryFilter('all');
+    setOwnerFilter('');
     setSearch('');
     onSelectDevice(null);
   };
@@ -106,7 +143,7 @@ export function LiveOperationsView({
   // Reset visibleLimit setiap kali filter feed berubah
   useEffect(() => {
     setVisibleLimit(100);
-  }, [selectedImei, statusFilter, validationFilter, severityFilter, categoryFilter, search]);
+  }, [selectedImei, ownerFilter, statusFilter, validationFilter, severityFilter, categoryFilter, search]);
 
   // State Custom GeoTIFF Maps (per user, multi-layer)
   const [mapManagerOpen, setMapManagerOpen] = useState(false);
@@ -179,17 +216,21 @@ export function LiveOperationsView({
   const validatedTotal = trueCount + falseCount;
   const accuracyPct = validatedTotal > 0 ? Math.round((trueCount / validatedTotal) * 100) : null;
 
-  // Hitungan akurat mengikuti scope unit terpilih (selectedImei) agar tombol & modal bulk action 100% konsisten
-  const scopedAlarms = useMemo(
-    () => (selectedImei ? alarms.filter((a) => a.imei === selectedImei) : alarms),
-    [alarms, selectedImei]
-  );
-  const scopedOpenCount = selectedImei
-    ? scopedAlarms.filter((a) => a.status === 'open').length
-    : alarmSummary.open;
-  const scopedUnvalidatedCount = selectedImei
-    ? scopedAlarms.filter((a) => !a.validation).length
-    : unvalidatedCount;
+  // Hitungan akurat mengikuti scope unit/akun terpilih agar tombol & modal bulk action 100% konsisten
+  const scopedAlarms = useMemo(() => {
+    let list = alarms;
+    if (ownerImeiSet) list = list.filter((a) => ownerImeiSet.has(a.imei));
+    if (selectedImei) list = list.filter((a) => a.imei === selectedImei);
+    return list;
+  }, [alarms, ownerImeiSet, selectedImei]);
+  const scopedOpenCount =
+    selectedImei || ownerImeiSet
+      ? scopedAlarms.filter((a) => a.status === 'open').length
+      : alarmSummary.open;
+  const scopedUnvalidatedCount =
+    selectedImei || ownerImeiSet
+      ? scopedAlarms.filter((a) => !a.validation).length
+      : unvalidatedCount;
   const selectedDeviceName = useMemo(
     () =>
       selectedImei
@@ -201,6 +242,7 @@ export function LiveOperationsView({
   const filteredAlarms = useMemo(() => {
     const q = search.trim().toLowerCase();
     return alarms.filter((a) => {
+      if (ownerImeiSet && !ownerImeiSet.has(a.imei)) return false;
       if (selectedImei && a.imei !== selectedImei) return false;
       if (statusFilter !== 'all' && a.status !== statusFilter) return false;
       if (validationFilter === 'unvalidated' && a.validation) return false;
@@ -210,12 +252,12 @@ export function LiveOperationsView({
       if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
       if (q) {
         const hay =
-          `${a.trackerName} ${a.imei} ${a.eventName} ${formatEventLabel(a.eventName)} ${a.category} ${a.severity} ${a.validation || 'pending'} ${a.notes || ''} ${a.media?.snapshotFile || ''}`.toLowerCase();
+          `${a.trackerName} ${a.imei} ${a.primaryOwner || ''} ${a.eventName} ${formatEventLabel(a.eventName)} ${a.category} ${a.severity} ${a.validation || 'pending'} ${a.notes || ''} ${a.media?.snapshotFile || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [alarms, selectedImei, statusFilter, validationFilter, severityFilter, categoryFilter, search]);
+  }, [alarms, ownerImeiSet, selectedImei, statusFilter, validationFilter, severityFilter, categoryFilter, search]);
 
   const filteredUnvalidated = useMemo(
     () => filteredAlarms.filter((a) => !a.validation),
@@ -223,6 +265,7 @@ export function LiveOperationsView({
   );
 
   const hasActiveFeedFilter =
+    Boolean(ownerFilter) ||
     statusFilter !== 'all' ||
     validationFilter !== 'all' ||
     severityFilter !== 'all' ||
@@ -243,12 +286,14 @@ export function LiveOperationsView({
         bulkValScope === 'filtered'
           ? {
               imei: selectedImei || undefined,
+              owner: ownerFilter || undefined,
               alarmKeys: filteredUnvalidated.map((a) => a.alarmKey),
               isTrueAlarm: bulkValIsTrue,
               remark: bulkValRemark.trim(),
             }
           : {
               imei: selectedImei || undefined,
+              owner: ownerFilter || undefined,
               isTrueAlarm: bulkValIsTrue,
               remark: bulkValRemark.trim(),
             };
@@ -277,26 +322,31 @@ export function LiveOperationsView({
   const handleBulkAckClick = async () => {
     setBulkBusy(true);
     try {
-      await onBulkAck();
+      await onBulkAck(ownerFilter || undefined);
     } finally {
       setBulkBusy(false);
     }
   };
 
+  const ownerOnlineDevices = useMemo(
+    () => ownerDevices.filter((d) => d.online).length,
+    [ownerDevices]
+  );
+
   const filteredDevices = useMemo(() => {
     const q = unitSearch.trim().toLowerCase();
-    return devices.filter((d) => {
+    return ownerDevices.filter((d) => {
       if (unitStatusTab === 'online' && !d.online) return false;
       if (unitStatusTab === 'offline' && d.online) return false;
       if (
         q &&
-        !`${d.trackerName} ${d.imei} ${formatNetworkType(d.networkType)}`.toLowerCase().includes(q)
+        !`${d.trackerName} ${d.imei} ${d.primaryOwner || ''} ${formatNetworkType(d.networkType)}`.toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [devices, unitSearch, unitStatusTab]);
+  }, [ownerDevices, unitSearch, unitStatusTab]);
 
   const escalatedImeiSet = useMemo(
     () => new Set(escalations.map((e) => e.imei)),
@@ -341,6 +391,7 @@ export function LiveOperationsView({
             setSeverityFilter('all');
             setCategoryFilter('all');
             setValidationFilter('all');
+            setOwnerFilter('');
             setSearch('');
             onSelectDevice(null);
           }
@@ -358,6 +409,7 @@ export function LiveOperationsView({
             setStatusFilter('all');
             setCategoryFilter('all');
             setValidationFilter('all');
+            setOwnerFilter('');
             setSearch('');
             onSelectDevice(null);
           }
@@ -375,6 +427,7 @@ export function LiveOperationsView({
             setStatusFilter('all');
             setSeverityFilter('all');
             setValidationFilter('all');
+            setOwnerFilter('');
             setSearch('');
             onSelectDevice(null);
           }
@@ -391,6 +444,7 @@ export function LiveOperationsView({
             setStatusFilter('all');
             setSeverityFilter('all');
             setCategoryFilter('all');
+            setOwnerFilter('');
             setSearch('');
             onSelectDevice(null);
           }
@@ -403,6 +457,7 @@ export function LiveOperationsView({
             setStatusFilter('all');
             setSeverityFilter('all');
             setCategoryFilter('all');
+            setOwnerFilter('');
             setSearch('');
             onSelectDevice(null);
           }
@@ -416,7 +471,8 @@ export function LiveOperationsView({
           recentAlarmKeys={recentAlarmKeys}
           visibleLimit={visibleLimit}
           selectedImei={selectedImei}
-          selectedDeviceName={selectedDeviceName}
+          selectedDeviceName={selectedDeviceName || selectedOwnerLabel}
+          selectedOwnerLabel={selectedOwnerLabel}
           scopedOpenCount={scopedOpenCount}
           scopedUnvalidatedCount={scopedUnvalidatedCount}
           unvalidatedCount={unvalidatedCount}
@@ -436,6 +492,7 @@ export function LiveOperationsView({
           onSearchChange={setSearch}
           onResetAllFilters={resetAllFeedFilters}
           onClearSelectedDevice={() => onSelectDevice(null)}
+          onClearSelectedOwner={() => setOwnerFilter('')}
           onOpenBulkValidate={openBulkValidateModal}
           onBulkAck={handleBulkAckClick}
           onInspectAlarm={onInspectAlarm}
@@ -448,7 +505,7 @@ export function LiveOperationsView({
         {/* Right: Live Map + Fleet Panel */}
         <section className="xl:col-span-5 flex flex-col gap-4 xl:h-[calc(100vh-225px)] xl:min-h-[760px]">
           <LiveMapCard
-            devices={devices}
+            devices={ownerDevices}
             focusedAlarm={focusedAlarm}
             selectedImei={selectedImei}
             darkMode={darkMode}
@@ -463,9 +520,12 @@ export function LiveOperationsView({
           />
 
           <FleetStatusPanel
-            devicesCount={devices.length}
-            onlineDevices={onlineDevices}
+            devicesCount={ownerDevices.length}
+            onlineDevices={ownerOnlineDevices}
             filteredDevices={filteredDevices}
+            accountGroups={accountGroups}
+            ownerFilter={ownerFilter}
+            onOwnerFilterChange={handleOwnerFilterChange}
             selectedImei={selectedImei}
             escalatedImeiSet={escalatedImeiSet}
             unitStatusTab={unitStatusTab}
@@ -486,7 +546,7 @@ export function LiveOperationsView({
         result={bulkValResult}
         filteredUnvalidatedCount={filteredUnvalidated.length}
         scopedUnvalidatedCount={scopedUnvalidatedCount}
-        selectedDeviceName={selectedDeviceName}
+        selectedDeviceName={selectedDeviceName || selectedOwnerLabel}
         onScopeChange={setBulkValScope}
         onIsTrueChange={setBulkValIsTrue}
         onRemarkChange={setBulkValRemark}

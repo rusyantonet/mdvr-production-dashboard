@@ -7,6 +7,7 @@ const {
   normalizeDevice,
   normalizeAlarm,
   isAllowedAlarmCategory,
+  parseAccountHierarchy,
 } = require('./ms06Client');
 const { config } = require('./config');
 const { isValidImageBuffer, isValidCachedImageFile } = require('./httpUtils');
@@ -34,6 +35,9 @@ class ProductionBridge extends EventEmitter {
     this.startedAt = new Date();
     this.trackerMap = new Map();
     this.devices = [];
+    this.rawAccountGroups = [];
+    this.accountGroups = [];
+    this.ownerByImei = new Map(); // imei -> { ownerAccounts: string[], primaryOwner: string }
     this.recentAlarms = [];
     this.seenAlarmKeys = new Set();
     this.alarmMediaSig = new Map(); // alarmKey -> "snap|vid|readyAt|val|notes"
@@ -90,14 +94,27 @@ class ProductionBridge extends EventEmitter {
     if (this.polling) return;
     this.polling = true;
     try {
-      // 1. Fetch daftar tracker (refresh tiap 5 menit atau saat pertama kali)
+      // 1. Fetch daftar tracker + pohon hierarki pemilik akun (refresh tiap 5 menit atau saat pertama kali)
       if (
         this.trackerMap.size === 0 ||
         !this.lastTrackersSyncAt ||
         Date.now() - this.lastTrackersSyncAt > 5 * 60 * 1000
       ) {
-        const trackers = await this.client.getTrackers();
+        const [trackers, userTree] = await Promise.all([
+          this.client.getTrackers(),
+          typeof this.client.getSimpleUserTree === 'function'
+            ? this.client.getSimpleUserTree().catch((err) => {
+                this._log('warn', 'MS06 user hierarchy fallback', { err });
+                return null;
+              })
+            : Promise.resolve(null),
+        ]);
         this.trackerMap = new Map(trackers.map((t) => [String(t.sn_imei_id), t]));
+        if (userTree) {
+          const parsed = parseAccountHierarchy(userTree);
+          this.rawAccountGroups = parsed.groups;
+          this.ownerByImei = parsed.ownerByImei;
+        }
         this.lastTrackersSyncAt = Date.now();
       }
 
@@ -140,9 +157,9 @@ class ProductionBridge extends EventEmitter {
         this.lastValidationSyncAt = Date.now();
       }
 
-      const mergedAlarms = this.workflowDb.mergeAlarms(normalizedAlarms).map((a) =>
-        this.attachMediaReadyMeta(a)
-      );
+      const mergedAlarms = this.workflowDb
+        .mergeAlarms(normalizedAlarms)
+        .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
 
       // Deteksi alarm baru & alarm lama yang baru mendapatkan media/foto/validasi MS06
       const newAlarms = [];
@@ -182,8 +199,11 @@ class ProductionBridge extends EventEmitter {
         .map((t) => {
           const imei = String(t.sn_imei_id);
           const d = normalizeDevice(t, locMap.get(imei), this.onlineThresholdMs, webLocMap.get(imei) || null);
+          const ownerMeta = this.ownerByImei.get(imei);
           return {
             ...d,
+            ownerAccounts: ownerMeta ? ownerMeta.ownerAccounts : [],
+            primaryOwner: ownerMeta ? ownerMeta.primaryOwner : '',
             alarms24h: totalCountByImei.get(imei) || 0,
             openAlarms24h: openCountByImei.get(imei) || 0,
             latestAlarm: latestAlarmByImei.get(imei) || null,
@@ -193,6 +213,20 @@ class ProductionBridge extends EventEmitter {
           if (a.online !== b.online) return a.online ? -1 : 1;
           return (b.lastSeenAt || '').localeCompare(a.lastSeenAt || '');
         });
+
+      const deviceByImei = new Map(this.devices.map((d) => [d.imei, d]));
+      this.accountGroups = this.rawAccountGroups
+        .map((g) => {
+          const validImeis = g.imeis.filter((im) => deviceByImei.has(im));
+          const onlineCount = validImeis.filter((im) => deviceByImei.get(im)?.online).length;
+          return {
+            ...g,
+            imeis: validImeis,
+            deviceCount: validImeis.length,
+            onlineCount,
+          };
+        })
+        .filter((g) => g.deviceCount > 0);
 
       this.recentAlarms = mergedAlarms;
       this._pruneMemoryMaps(mergedAlarms);
@@ -245,13 +279,43 @@ class ProductionBridge extends EventEmitter {
     }
   }
 
+  attachOwnerMeta(alarm) {
+    if (!alarm) return alarm;
+    const ownerMeta = this.ownerByImei.get(String(alarm.imei || ''));
+    if (!ownerMeta) return alarm;
+    return {
+      ...alarm,
+      ownerAccounts: ownerMeta.ownerAccounts,
+      primaryOwner: ownerMeta.primaryOwner,
+    };
+  }
+
+  getImeisForOwner(ownerAccount) {
+    const clean = String(ownerAccount || '').trim().toLowerCase();
+    if (!clean) return null;
+    const group = this.accountGroups.find((g) => g.account.toLowerCase() === clean);
+    if (group) return new Set(group.imeis);
+    const matched = new Set();
+    for (const d of this.devices) {
+      if (
+        Array.isArray(d.ownerAccounts) &&
+        d.ownerAccounts.some((acc) => String(acc).toLowerCase() === clean)
+      ) {
+        matched.add(d.imei);
+      }
+    }
+    return matched;
+  }
+
   async fetchAlarmsForRange({ from, to, imei }) {
     // Jika rentang kosong, pakai recentAlarms (24 jam terakhir) langsung dari cache
     if (!from && !to) {
       const list = imei
         ? this.recentAlarms.filter((a) => a.imei === imei)
         : this.recentAlarms;
-      return this.workflowDb.mergeAlarms(list).map((a) => this.attachMediaReadyMeta(a));
+      return this.workflowDb
+        .mergeAlarms(list)
+        .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
     }
 
     const fromDate = from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000);
@@ -283,7 +347,9 @@ class ProductionBridge extends EventEmitter {
     const cacheKey = `${fromDate.toISOString().slice(0, 16)}|${toDate.toISOString().slice(0, 16)}|${imei || 'ALL'}`;
     const cached = this.queryCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < this.queryCacheTtlMs) {
-      return this.workflowDb.mergeAlarms(cached.data).map((a) => this.attachMediaReadyMeta(a));
+      return this.workflowDb
+        .mergeAlarms(cached.data)
+        .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
     }
 
     // Guardrail #2: In-flight deduplication agar panggilan paralel (/reports/summary + /alarms) tidak menembak upstream 2x
@@ -330,7 +396,9 @@ class ProductionBridge extends EventEmitter {
     }
 
     const normalized = await inflight;
-    return this.workflowDb.mergeAlarms(normalized).map((a) => this.attachMediaReadyMeta(a));
+    return this.workflowDb
+      .mergeAlarms(normalized)
+      .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
   }
 
   async syncValidationsFromMs06(alarms, { imeis, beginDate, endDate }) {

@@ -1,0 +1,104 @@
+# Changelog — MineSafeDrive
+
+Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue Monitoring*) dicatat dalam berkas ini mengikuti format [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/).
+
+---
+
+## [2.7.0] — 2026-12-13
+### Added
+- **Pengelompokan & Filter Device Berdasarkan Akun Pemilik (`GET /User/GetSimpleUser?sAccouont=<sssid>`):**
+  - Parser hierarki akun & device `parseAccountHierarchy()` serta klien `getSimpleUserTree()` di `server/ms06Client.js` (dengan deduplikasi IMEI otomatis, dukungan *multi-owner / many-to-many* via `ownerAccounts[]` & `primaryOwner`, pemfilteran akun kosong, dan isolasi unit langsung di root).
+  - Data `accountGroups` realtime (dengan jumlah unit & status `onlineCount`) pada `GET /api/fleet`, serta dukungan filter `owner` pada `/api/alarms`, `/api/reports/summary`, `/api/reports/export.csv` (termasuk kolom **`Akun Pemilik`** di CSV), `/api/alarms/bulk-acknowledge`, dan `/api/alarms/bulk-validate`.
+  - **Live Operations:** Selector **Akun Pemilik** pada `FleetStatusPanel` yang menyaring serentak daftar unit, *Live Map*, *Alarm Feed*, dan cakupan *Bulk ACK / Validasi*, plus badge akun pemilik per unit.
+  - **Reports & Analytics:** Dropdown **Semua Akun Pemilik** di `ReportsFilterToolbar` (otomatis menyaring dropdown unit, seluruh KPI, Chart, *Safety Scorecard*, Export CSV, & Print/PDF) serta badge pemilik di `SafetyScorecardTable`.
+  - **Fleet Devices:** Filter **Akun Pemilik**, toggle **Grup Akun** (tampilan terkelompok per pemilik pada mode Grid maupun Tabel + tombol *Fokus Akun*), dan kolom/badge **Akun Pemilik**.
+  - Unit test baru `tests/accountHierarchy.test.js` (total **29/29** automated tests lulus).
+- Menambahkan berkas `CHANGELOG.md` di root proyek.
+
+### Changed
+- Memperbarui `DEVELOPER_DOCUMENTATION.md` ke **v2.7**.
+
+---
+
+## [2.6.1] — 2026-12-13 (`c2f8991`)
+### Changed
+- **Hybrid Fluid-with-Guardrail Responsive Layout:**
+  - Container header & `<main>` di `App.tsx` diubah dari `max-w-[1600px]` menjadi `w-full max-w-[2400px]` agar tampilan melebar penuh saat browser di-zoom out atau pada monitor 2K/4K tanpa melar ekstrem di ultrawide (halaman `LoginPage` tetap proporsional `max-w-6xl`).
+  - Tinggi kolom kiri & kanan di *Live Operations* menggunakan tinggi dinamis `xl:h-[calc(100vh-225px)] xl:min-h-[760px]` dengan tinggi peta responsif `h-80 xl:h-[38vh] xl:min-h-[320px] xl:max-h-[540px]`.
+- **Optimasi Export PDF / Print (`Reports & Analytics`):**
+  - Menyembunyikan **Tabel Laporan Alarm Detail** (`#sec-table`) saat Print / Export PDF (`no-print`), sambil tetap menampilkannya normal di layar browser.
+  - Membuka penuh seluruh baris unit pada **Safety Scorecard Armada** (`#sec-scorecard`) saat cetak (`print:max-h-none`, `print:overflow-visible`, `thead` berulang per halaman dengan `table-header-group`, dan `break-inside: avoid` per baris).
+- **Urutan & Default Reports:**
+  - Memindahkan **Safety Scorecard Armada** tepat setelah **Average Speed Armada & Deteksi Overspeed** (termasuk urutan Quick-Jump bar).
+  - Menjadikan mode **Tren Harian** (`'daily'`) sebagai tampilan default pada grafik *Average Speed Armada & Deteksi Overspeed*.
+
+---
+
+## [2.6.0] — 2026-12-13 (`faa5e3b`)
+### Added
+- **Dukungan Penuh Rentang Historis > 7 Hari (`14 Hari`, `30 Hari`, & `Custom` maks. `31 Hari`) + 4 Guardrail Stabilitas:**
+  - Auto-chunking per potongan **≤ 6 hari** (`splitDateRange`) dengan concurrency terbatas (`MS06_HISTORY_CONCURRENCY=2`), timeout historis `45 detik` (`MS06_HISTORY_TIMEOUT_MS=45000`), dan deduplikasi lintas jendela pada `getHistoryAlarms()` & `getValidatedAlarmsFromReport()`.
+  - *In-flight deduplication* (`inFlightRangeQueries`) di `ProductionBridge.fetchAlarmsForRange()` untuk menghilangkan panggilan upstream ganda dari `Promise.all([getReportSummary, getAlarms])`.
+  - Pembatasan RAM `queryCache` (TTL `2 menit`, maks. `10` entri, maks. total `100.000` alarm dengan eviksi FIFO otomatis).
+  - Hard cap maksimal **31 hari** di backend (`HTTP 400`) maupun kalender `DateTimeRangePicker.tsx` (peringatan inline & disable tombol *Terapkan*).
+  - Unit test baru `tests/historyRangeGuardrails.test.js` dan konfigurasi baru di `.env.example`.
+
+### Changed
+- **Penyelarasan Card Critical Alarm dengan Card Overspeed (Live Operations):**
+  - Angka utama card **Critical Alarm** kini menampilkan total 24 jam (`summary.critical`) dengan sub-label `{open} open · {ditangani} ditangani`, dan klik card langsung memfilter seluruh alarm `severity === 'critical'` agar angka KPI selalu 100% konsisten dengan Alarm Feed.
+
+---
+
+## [2.5.0] — 2026-12-13 (`6022b6e`)
+### Changed
+- **Penyelesaian Fase 3 (Maintainability) — Modularisasi Frontend Besar (Zero UI/Behavior Regression):**
+  - Memecah `LiveOperationsView.tsx` (`1.299` → `~395` baris) menjadi 6 sub-komponen di `web/src/components/live/` (`FatigueEscalationBanner`, `LiveKpiStrip`, `LiveAlarmFeedPanel`, `LiveMapCard`, `FleetStatusPanel`, `BulkValidateModal`).
+  - Memecah `ReportsView.tsx` (`1.638` → `~376` baris) menjadi 8 sub-komponen & 1 modul helper di `web/src/components/reports/` (`reportUtils`, `ReportsFilterToolbar`, `ReportsKpiSection`, `DmsShiftAnalyticsCard`, `SeverityAndEventCharts`, `SafetyScorecardTable`, `DailyAlarmTrendCard`, `SpeedAnalyticsCard`, `AlarmDetailTableCard`).
+
+---
+
+## [2.4.0] — 2026-12-13 (`80f25a9`)
+### Added
+- **Fase 1–3 Production Hardening (Stable, Maintainable & Debuggable):**
+  - **Stability:** Shared reference-counted `ProductionBridge` per akun (`userId`) dengan security invariant verifikasi password di setiap login; `MediaTranscoder` bounded-concurrency FFmpeg queue (`maxConcurrent=2`) + single-flight deduplication + timeout kill guard; LRU Tile Cache Quota Pruner pada `CustomMapEngine` (`1024 MB` / `25.000` file); global `uncaughtException` / `unhandledRejection` crash guards & graceful shutdown idempoten; serta React `ErrorBoundary` di root & per-tab.
+  - **Debuggability:** Structured Logger (`server/logger.js` mode `pretty`/`json` + rotasi file harian opsional via `LOG_DIR` + redaksi otomatis `password`/`token`/`cookie`/`sid`), end-to-end `X-Request-Id` correlation (`server/httpUtils.js` + `web/src/api.ts`), dan blok `diagnostics` pada `GET /api/health`.
+  - **Maintainability & Testing:** Memecah monolit `server/index.js` (`2.788` → `~280` baris) ke `config.js`, `logger.js`, `httpUtils.js`, `mediaTranscoder.js`, `reportsEngine.js`, `productionBridge.js`, `staticServer.js`, dan `server/routes/*` (6 file route), serta membangun Automated Test Suite (`npm test` berbasis built-in `node:test`, 8 suite / 23 skenario awal).
+
+---
+
+## [2.3.0] — 2026-12-13 (`da6d024`, `7465ac6`)
+### Changed
+- **100% White-Label Antarmuka User `MineSafeDrive`:**
+  - Membersihkan seluruh teks upstream `MS06` / `Meitrack` dari UI user, manifest PWA, pesan error API, serta nama file & kolom CSV (`minesafedrive-alarm-report-*.csv`, kolom `Synced At`).
+  - Menghilangkan tampilan URL server upstream dari `LoginPage.tsx` dan tooltip header.
+
+### Security
+- Menambahkan **Anti-DDoS & Anti-Brute-Force Login Shield** (`server/loginRateLimiter.js`) pada `POST /api/auth/login`: Real-IP extraction (`cf-connecting-ip`, `x-forwarded-for`), batas payload `4 KB` & Slowloris timeout `8 detik`, concurrency cap per-IP & global, sliding-window rate limit + circuit breaker global, progressive lockout per `(IP + akun)` & anti password-spraying, serta memory-safe auto-pruning.
+
+---
+
+## [2.2.0] — 2026-12-12 (`7755686`)
+### Added
+- **Rebranding Penuh `MineSafeDrive`:** Aset logo, favicon, dual-mode wordmark Light/Dark, dan tata letak split-screen proporsional `LoginPage.tsx`.
+- **Progressive Web App (PWA):** `manifest.webmanifest`, Service Worker `sw.js` (bypass `/api/*` & `/sounds/*`, dukungan `notificationclick`), dan `PwaInstallButton.tsx` (Desktop, Android, & panduan iOS).
+- **Sistem Loading 2-Tier:** `BrandPendulumLoader.tsx` (simulasi fisika 3-DOF Mechanical Triple Pendulum canvas `740×740` 1:1 berlogo MineSafeDrive via `FullScreenLoader` Portal tanpa kotak pembatas) + `react-loading-indicators` untuk loader inline.
+- **Custom Audio Notifikasi Popup:** Hot-swappable audio per severity (`critical`, `high`, `medium`, `low`) melalui `/sounds/manifest.json` & `/sounds/:filename` + fallback Web Audio synth.
+- **Mobile Realtime Notification Hardening:** Fallback polling `knownAlarmKeysRef`, auto-reconnect SSE saat `visibilitychange`/`online`, banner mobile atas `z-[60]`, haptic vibration, mobile audio unlock, notifikasi sistem OS, serta SSE `flushHeaders()` + padding 2 KB + heartbeat 10 detik.
+
+---
+
+## [2.1.0] — 2026-12-12 (`da32a03`)
+### Added
+- **UI/UX Redesign Menyeluruh:** Tipografi `Plus Jakarta Sans` & `JetBrains Mono` (`tabular-nums`), 6 KPI card sejajar di Live Operations (termasuk card **Overspeed**), `DateTimeRangePicker` kalender + jam/menit interaktif, `SignalBars`, toast aksi `sonner`, dan Review Mode (`T`/`F`/Auto-Next) pada `AlarmDetailDrawer`.
+- **Analitik Lanjutan:** *Tren Agregat Alarm Harian*, *Average Speed Armada & Deteksi Overspeed*, *Analitik Jam Rawan DMS & Shift Siang vs Malam (UTC+8)*, dan *High Risk Fatigue Escalation* (`#657`/`#673` ≥ 2 dalam 30 menit, mengecualikan `false_alarm`).
+- **Pemetaan Jaringan Resmi & Status Online Akurat:** Integrasi `POST /Location/GetAllLastLocations` untuk status online/offline dan pemetaan resmi `Jaringan / Signal` (`0: No network`, `1: Mobile network`, `2: WIFI`, `3: Ethernet`).
+
+### Fixed
+- Invarian konsistensi angka KPI ↔ Alarm Feed ↔ Reports, isolasi blocking load vs silent SSE refresh di `ReportsView.tsx`, serta penghindaran React Fragment di dalam Recharts `<LineChart>`.
+
+---
+
+## [2.0.0] — 2026-12-12 (`8a00b2a`)
+### Added
+- **Rilis Awal Platform:** Node.js BFF + SQLite (`node:sqlite` WAL) + React 19 / TypeScript / Vite 6 / Tailwind CSS v4 SPA.
+- Autentikasi multi-account, sinkronisasi alarm 4 kategori (`DMS`, `ADAS`, `BSD`, `OVERSPEED`), validasi alarm 2 arah (`True`/`False` + bulk validate), proxy media foto/video MDVR (dengan delayed upload prefetch & FFmpeg transcode), Live Fleet Map (Leaflet), Multi-Layer Custom GeoTIFF / COG (8 MB chunked upload + dynamic XYZ PNG tile engine `v2`), Export CSV, dan `[DEV ONLY]` Auto-Cleanup Cache Media (1 hari selama tahap development).

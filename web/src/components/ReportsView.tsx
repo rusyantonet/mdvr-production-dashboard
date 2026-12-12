@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type {
+  AccountGroup,
   AlarmListResponse,
   AlarmRecord,
   AlarmSeverity,
@@ -31,12 +32,19 @@ import { SpeedAnalyticsCard } from './reports/SpeedAnalyticsCard';
 
 interface ReportsViewProps {
   devices: FleetDevice[];
+  accountGroups: AccountGroup[];
   darkMode: boolean;
   refreshToken: number;
   onInspectAlarm: (alarm: AlarmRecord, queue?: AlarmRecord[]) => void;
 }
 
-export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }: ReportsViewProps) {
+export function ReportsView({
+  devices,
+  accountGroups,
+  darkMode,
+  refreshToken,
+  onInspectAlarm,
+}: ReportsViewProps) {
   const [preset, setPreset] = useState<RangePreset>('24h');
   const [appliedPreset, setAppliedPreset] = useState<RangePreset>('24h');
   const [customFrom, setCustomFrom] = useState('');
@@ -44,6 +52,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
   const [appliedCustomFrom, setAppliedCustomFrom] = useState('');
   const [appliedCustomTo, setAppliedCustomTo] = useState('');
   const [manualFetchSeq, setManualFetchSeq] = useState(0);
+  const [owner, setOwner] = useState('');
   const [imei, setImei] = useState('');
   const [category, setCategory] = useState('');
   const [severity, setSeverity] = useState<'' | AlarmSeverity>('');
@@ -96,6 +105,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
             from: r.from,
             to: r.to,
             imei: imei || undefined,
+            owner: owner || undefined,
             eventCode: eventCode || undefined,
             category: category || undefined,
             severity: severity || undefined,
@@ -106,6 +116,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
             from: r.from,
             to: r.to,
             imei: imei || undefined,
+            owner: owner || undefined,
             category: category || undefined,
             severity: severity || undefined,
             validation: validation || undefined,
@@ -141,6 +152,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
       appliedCustomFrom,
       appliedCustomTo,
       manualFetchSeq,
+      owner,
       imei,
       category,
       severity,
@@ -173,6 +185,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
     from: range.from,
     to: range.to,
     imei: imei || undefined,
+    owner: owner || undefined,
     category: category || undefined,
     severity: severity || undefined,
     validation: validation || undefined,
@@ -180,11 +193,23 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
     status: status || undefined,
   });
 
+  const ownerScopedDevices = useMemo(() => {
+    if (!owner) return devices;
+    const grp = accountGroups.find((g) => g.account === owner);
+    if (grp) {
+      const set = new Set(grp.imeis);
+      return devices.filter((d) => set.has(d.imei));
+    }
+    const low = owner.toLowerCase();
+    return devices.filter((d) => d.ownerAccounts?.some((a) => a.toLowerCase() === low));
+  }, [devices, accountGroups, owner]);
+
   const chartTheme = buildChartTheme(darkMode);
   const hasDimensionFilters = Boolean(
-    imei || category || severity || eventCode || validation || status
+    owner || imei || category || severity || eventCode || validation || status
   );
   const resetDimensionFilters = () => {
+    setOwner('');
     setImei('');
     setCategory('');
     setSeverity('');
@@ -268,7 +293,9 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
   return (
     <div className="space-y-5">
       <ReportsFilterToolbar
-        devices={devices}
+        devices={ownerScopedDevices}
+        accountGroups={accountGroups}
+        owner={owner}
         preset={preset}
         customFrom={customFrom}
         customTo={customTo}
@@ -311,6 +338,12 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
           setPage(1);
         }}
         onRefresh={() => setManualFetchSeq((n) => n + 1)}
+        onOwnerChange={(val) => {
+          setOwner(val);
+          setImei('');
+          setEventCode('');
+          setPage(1);
+        }}
         onImeiChange={(val) => {
           setImei(val);
           setPage(1);

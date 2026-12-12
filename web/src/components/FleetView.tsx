@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   Camera,
   Clock,
   Cpu,
+  FolderTree,
   Gauge,
   LayoutGrid,
   List,
@@ -17,12 +19,13 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { FleetDevice } from '../types';
+import type { AccountGroup, FleetDevice } from '../types';
 import { formatDuration, formatNetworkType, formatRelativeTime } from '../utils/format';
 import { SignalBars } from './SignalBars';
 
 interface FleetViewProps {
   devices: FleetDevice[];
+  accountGroups?: AccountGroup[];
 }
 
 type FleetFilterKey = 'all' | 'online' | 'offline' | 'driving' | 'parking' | 'expiring';
@@ -37,11 +40,15 @@ function getExpiryInfo(expiredAt: string | null): { status: 'ok' | 'soon' | 'exp
   return { status: 'ok', daysLeft };
 }
 
-export function FleetView({ devices }: FleetViewProps) {
+export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
   const [search, setSearch] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('');
   const [filterKey, setFilterKey] = useState<FleetFilterKey>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>(
     () => (localStorage.getItem('ms06_fleet_view') === 'table' ? 'table' : 'grid')
+  );
+  const [groupByOwner, setGroupByOwner] = useState<boolean>(
+    () => localStorage.getItem('msd_fleet_group_owner') !== 'flat'
   );
 
   const handleSetView = (mode: 'grid' | 'table') => {
@@ -51,13 +58,34 @@ export function FleetView({ devices }: FleetViewProps) {
     } catch {}
   };
 
+  const handleToggleGroupByOwner = () => {
+    setGroupByOwner((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('msd_fleet_group_owner', next ? 'grouped' : 'flat');
+      } catch {}
+      return next;
+    });
+  };
+
+  const ownerScopedDevices = useMemo(() => {
+    if (!ownerFilter) return devices;
+    const grp = accountGroups.find((g) => g.account === ownerFilter);
+    if (grp) {
+      const set = new Set(grp.imeis);
+      return devices.filter((d) => set.has(d.imei));
+    }
+    const low = ownerFilter.toLowerCase();
+    return devices.filter((d) => d.ownerAccounts?.some((a) => a.toLowerCase() === low));
+  }, [devices, accountGroups, ownerFilter]);
+
   const stats = useMemo(() => {
     let online = 0;
     let offline = 0;
     let driving = 0;
     let parking = 0;
     let expiring = 0;
-    for (const d of devices) {
+    for (const d of ownerScopedDevices) {
       if (d.online) {
         online++;
         if (d.speedKmh > 0) driving++;
@@ -68,12 +96,12 @@ export function FleetView({ devices }: FleetViewProps) {
       const exp = getExpiryInfo(d.expiredAt);
       if (exp.status !== 'ok') expiring++;
     }
-    return { total: devices.length, online, offline, driving, parking, expiring };
-  }, [devices]);
+    return { total: ownerScopedDevices.length, online, offline, driving, parking, expiring };
+  }, [ownerScopedDevices]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return devices.filter((d) => {
+    return ownerScopedDevices.filter((d) => {
       if (filterKey === 'online' && !d.online) return false;
       if (filterKey === 'offline' && d.online) return false;
       if (filterKey === 'driving' && !(d.online && d.speedKmh > 0)) return false;
@@ -81,7 +109,7 @@ export function FleetView({ devices }: FleetViewProps) {
       if (filterKey === 'expiring' && getExpiryInfo(d.expiredAt).status === 'ok') return false;
       if (
         q &&
-        !`${d.trackerName} ${d.imei} ${d.firmware} ${formatNetworkType(d.networkType)}`
+        !`${d.trackerName} ${d.imei} ${d.primaryOwner || ''} ${(d.ownerAccounts || []).join(' ')} ${d.firmware} ${formatNetworkType(d.networkType)}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -89,7 +117,50 @@ export function FleetView({ devices }: FleetViewProps) {
       }
       return true;
     });
-  }, [devices, search, filterKey]);
+  }, [ownerScopedDevices, search, filterKey]);
+
+  const groupedSections = useMemo(() => {
+    if (!groupByOwner || ownerFilter || accountGroups.length === 0) return null;
+    const byImei = new Map(filtered.map((d) => [d.imei, d]));
+    const sections: Array<{
+      key: string;
+      title: string;
+      parentAccount: string | null;
+      depth: number;
+      devices: FleetDevice[];
+      onlineCount: number;
+    }> = [];
+    const placedImeis = new Set<string>();
+
+    for (const g of accountGroups) {
+      const list = g.imeis
+        .map((im) => byImei.get(im))
+        .filter((d): d is FleetDevice => Boolean(d));
+      if (list.length === 0) continue;
+      for (const d of list) placedImeis.add(d.imei);
+      sections.push({
+        key: g.account,
+        title: g.displayLabel,
+        parentAccount: g.parentAccount,
+        depth: g.depth,
+        devices: list,
+        onlineCount: list.filter((d) => d.online).length,
+      });
+    }
+
+    const ungrouped = filtered.filter((d) => !placedImeis.has(d.imei));
+    if (ungrouped.length > 0) {
+      sections.push({
+        key: '__ungrouped__',
+        title: 'Unit Lainnya',
+        parentAccount: null,
+        depth: 0,
+        devices: ungrouped,
+        onlineCount: ungrouped.filter((d) => d.online).length,
+      });
+    }
+    return sections;
+  }, [groupByOwner, ownerFilter, accountGroups, filtered]);
 
   const kpiCards: Array<{
     key: FleetFilterKey;
@@ -185,23 +256,60 @@ export function FleetView({ devices }: FleetViewProps) {
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
             Direktori Armada Production{' '}
             <span className="font-mono tabular-nums text-sm text-sky-500">
-              ({filtered.length}/{devices.length})
+              ({filtered.length}/{ownerScopedDevices.length})
             </span>
           </h2>
           <p className="text-xs text-slate-500">
-            Status online/offline realtime.
+            Status online/offline realtime
+            {accountGroups.length > 0 ? ' · mendukung pengelompokan per akun pemilik' : ''}.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {accountGroups.length > 0 && (
+            <div className="inline-flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+              <select
+                value={ownerFilter}
+                onChange={(e) => setOwnerFilter(e.target.value)}
+                aria-label="Filter Akun Pemilik"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+              >
+                <option value="">Semua Akun ({devices.length})</option>
+                {accountGroups.map((g) => (
+                  <option key={g.account} value={g.account}>
+                    {g.depth >= 2 ? '└ ' : ''}
+                    {g.displayLabel} ({g.onlineCount}/{g.deviceCount})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {accountGroups.length > 0 && !ownerFilter && (
+            <button
+              type="button"
+              onClick={handleToggleGroupByOwner}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                groupByOwner
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/35'
+                  : 'bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+              }`}
+              title="Kelompokkan daftar unit berdasarkan akun pemilik"
+            >
+              <FolderTree className="w-3.5 h-3.5" />
+              Grup Akun
+            </button>
+          )}
+
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari unit / IMEI"
-              className="pl-8 pr-3 py-1.5 w-60 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+              placeholder="Cari unit, IMEI, pemilik..."
+              className="pl-8 pr-3 py-1.5 w-56 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
             />
           </div>
 
@@ -234,10 +342,238 @@ export function FleetView({ devices }: FleetViewProps) {
         </div>
       </div>
 
-      {/* Empty State */}
+      {/* Empty State / Grouped / Flat View */}
       {filtered.length === 0 ? (
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-12 text-center text-sm text-slate-500">
           Tidak ada unit armada yang cocok dengan filter saat ini.
+        </div>
+      ) : groupedSections ? (
+        <div className="space-y-5">
+          {groupedSections.map((section) => (
+            <div key={section.key} className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400 border border-sky-500/25">
+                    <Building2 className="w-3.5 h-3.5" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span>{section.title}</span>
+                      {section.depth >= 2 && section.parentAccount && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-500">
+                          sub-akun {section.parentAccount}
+                        </span>
+                      )}
+                    </h3>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-mono tabular-nums px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 font-semibold">
+                    {section.onlineCount}/{section.devices.length} Online
+                  </span>
+                  {section.key !== '__ungrouped__' && (
+                    <button
+                      type="button"
+                      onClick={() => setOwnerFilter(section.key)}
+                      className="text-xs font-semibold text-sky-500 hover:underline cursor-pointer"
+                    >
+                      Fokus Akun →
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {viewMode === 'grid' ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {section.devices.map((d) => {
+                    const exp = getExpiryInfo(d.expiredAt);
+                    const isDriving = d.online && d.speedKmh > 0;
+                    return (
+                      <div
+                        key={`${section.key}-${d.imei}`}
+                        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-500/40 p-4 space-y-3 shadow-xs transition"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                              <span
+                                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                  d.online
+                                    ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]'
+                                    : 'bg-slate-400'
+                                }`}
+                              />
+                              <span className="truncate">{d.trackerName}</span>
+                            </div>
+                            <div className="text-xs font-mono text-slate-500 mt-0.5">
+                              {d.imei} · {d.trackerType}
+                            </div>
+                          </div>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                d.online
+                                  ? isDriving
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                                  : 'bg-slate-500/15 text-slate-500'
+                              }`}
+                            >
+                              {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
+                            </span>
+                            {exp.status !== 'ok' && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                  exp.status === 'expired'
+                                    ? 'bg-rose-500/15 text-rose-500'
+                                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {exp.status === 'expired' ? 'EXPIRED' : `EXP ${exp.daysLeft} HARI`}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
+                          <div className="flex items-center gap-1.5 tabular-nums">
+                            <Gauge className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                            <b>{d.speedKmh}</b> km/h
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Satellite className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span className="tabular-nums">Sat {d.satellites ?? '-'}</span>
+                            <span className="text-slate-400">·</span>
+                            <SignalBars signal={d.gsmSignal} />
+                          </div>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Wifi className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                            <span className="truncate">{formatNetworkType(d.networkType)}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 tabular-nums">
+                            <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            {d.mileageM ? `${(d.mileageM / 1000).toFixed(1)} km` : '-'} ·{' '}
+                            {formatDuration(d.runTimeSec)}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <span className="inline-flex items-center gap-1 text-slate-500">
+                            <Camera className="w-3.5 h-3.5 text-violet-500" />
+                            {d.connectedChannels.length > 0
+                              ? `CH ${d.connectedChannels.join(', ')}`
+                              : `${d.channelCount} CH`}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
+                            <Cpu className="w-3 h-3" /> {d.firmware}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            <MapPin className="w-3 h-3" />
+                            {d.latitude !== null && d.longitude !== null
+                              ? `${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}`
+                              : 'No GPS'}
+                          </span>
+                          <span>Update {formatRelativeTime(d.lastSeenAt)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase">
+                        <tr>
+                          <th className="px-4 py-3">Unit / IMEI</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3">Speed</th>
+                          <th className="px-4 py-3">Jaringan / Signal</th>
+                          <th className="px-4 py-3">Sat</th>
+                          <th className="px-4 py-3">Open (24j)</th>
+                          <th className="px-4 py-3">Firmware</th>
+                          <th className="px-4 py-3">Update</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {section.devices.map((d) => {
+                          const exp = getExpiryInfo(d.expiredAt);
+                          const isDriving = d.online && d.speedKmh > 0;
+                          return (
+                            <tr
+                              key={`${section.key}-${d.imei}`}
+                              className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                            >
+                              <td className="px-4 py-2.5">
+                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  <span>{d.trackerName}</span>
+                                  {exp.status !== 'ok' && (
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                        exp.status === 'expired'
+                                          ? 'bg-rose-500/15 text-rose-500'
+                                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      {exp.status === 'expired' ? 'EXP' : `${exp.daysLeft}h`}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-mono text-[10px] text-slate-500">
+                                  {d.imei} · {d.trackerType}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 whitespace-nowrap">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    d.online
+                                      ? isDriving
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                                      : 'bg-slate-500/15 text-slate-500'
+                                  }`}
+                                >
+                                  {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 font-mono tabular-nums font-bold">
+                                {d.speedKmh} km/h
+                              </td>
+                              <td className="px-4 py-2.5 whitespace-nowrap">
+                                <div className="flex items-center gap-2">
+                                  <span>{formatNetworkType(d.networkType)}</span>
+                                  <SignalBars signal={d.gsmSignal} />
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 font-mono tabular-nums">
+                                {d.satellites ?? '-'}
+                              </td>
+                              <td className="px-4 py-2.5 font-mono tabular-nums">
+                                {d.openAlarms24h > 0 ? (
+                                  <span className="font-bold text-rose-500">{d.openAlarms24h}</span>
+                                ) : (
+                                  <span className="text-slate-400">0</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
+                                {d.firmware}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
+                                {formatRelativeTime(d.lastSeenAt)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -260,6 +596,11 @@ export function FleetView({ devices }: FleetViewProps) {
                         }`}
                       />
                       <span className="truncate">{d.trackerName}</span>
+                      {d.primaryOwner && (
+                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20 shrink-0">
+                          {d.primaryOwner}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs font-mono text-slate-500 mt-0.5">
                       {d.imei} · {d.trackerType}
@@ -345,6 +686,7 @@ export function FleetView({ devices }: FleetViewProps) {
               <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase">
                 <tr>
                   <th className="px-4 py-3">Unit / IMEI</th>
+                  {accountGroups.length > 0 && <th className="px-4 py-3">Akun Pemilik</th>}
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Speed</th>
                   <th className="px-4 py-3">Jaringan / Signal</th>
@@ -379,6 +721,24 @@ export function FleetView({ devices }: FleetViewProps) {
                           {d.imei} · {d.trackerType}
                         </div>
                       </td>
+                      {accountGroups.length > 0 && (
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          {d.ownerAccounts && d.ownerAccounts.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {d.ownerAccounts.map((acc) => (
+                                <span
+                                  key={acc}
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20"
+                                >
+                                  {acc}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${

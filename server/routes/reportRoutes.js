@@ -14,6 +14,7 @@ function createReportRoutes() {
       const from = urlObj.searchParams.get('from') || null;
       const to = urlObj.searchParams.get('to') || null;
       const imei = urlObj.searchParams.get('imei') || null;
+      const owner = urlObj.searchParams.get('owner') || null;
       if (imei && !bridge.trackerMap.has(imei)) {
         sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
         return true;
@@ -24,7 +25,15 @@ function createReportRoutes() {
       const validation = urlObj.searchParams.get('validation') || null;
       const status = urlObj.searchParams.get('status') || null;
 
+      const ownerImeis = owner ? bridge.getImeisForOwner(owner) : null;
+      const scopedDevices = ownerImeis
+        ? bridge.devices.filter((d) => ownerImeis.has(d.imei))
+        : bridge.devices;
+
       let alarms = await bridge.fetchAlarmsForRange({ from, to, imei });
+      if (ownerImeis) {
+        alarms = alarms.filter((a) => ownerImeis.has(a.imei));
+      }
       if (eventCode !== null && eventCode !== '' && !Number.isNaN(Number(eventCode))) {
         alarms = alarms.filter((a) => a.eventCode === Number(eventCode));
       }
@@ -42,7 +51,7 @@ function createReportRoutes() {
         baseValidatedTotal > 0 ? Number(((baseTrue / baseValidatedTotal) * 100).toFixed(1)) : null;
 
       if (validation) alarms = alarms.filter((a) => matchesValidationFilter(a, validation));
-      const summary = buildReportSummary(alarms, bridge.devices, { from, to, imei });
+      const summary = buildReportSummary(alarms, scopedDevices, { from, to, imei });
       summary.kpis.trueAlarms = baseTrue;
       summary.kpis.falseAlarms = baseFalse;
       summary.kpis.unvalidatedAlarms = baseUnval;
@@ -62,6 +71,7 @@ function createReportRoutes() {
       const from = urlObj.searchParams.get('from') || null;
       const to = urlObj.searchParams.get('to') || null;
       const imei = urlObj.searchParams.get('imei') || null;
+      const owner = urlObj.searchParams.get('owner') || null;
       if (imei && !bridge.trackerMap.has(imei)) {
         sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
         return true;
@@ -72,7 +82,11 @@ function createReportRoutes() {
       const validation = urlObj.searchParams.get('validation') || null;
       const status = urlObj.searchParams.get('status') || null;
 
+      const ownerImeis = owner ? bridge.getImeisForOwner(owner) : null;
       let list = await bridge.fetchAlarmsForRange({ from, to, imei });
+      if (ownerImeis) {
+        list = list.filter((a) => ownerImeis.has(a.imei));
+      }
       if (eventCode !== null && eventCode !== '' && !Number.isNaN(Number(eventCode))) {
         list = list.filter((a) => a.eventCode === Number(eventCode));
       }

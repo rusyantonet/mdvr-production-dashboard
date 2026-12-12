@@ -31,6 +31,7 @@ interface LiveAlarmFeedPanelProps {
   visibleLimit: number;
   selectedImei: string | null;
   selectedDeviceName: string | null;
+  selectedOwnerLabel: string | null;
   scopedOpenCount: number;
   scopedUnvalidatedCount: number;
   unvalidatedCount: number;
@@ -50,6 +51,7 @@ interface LiveAlarmFeedPanelProps {
   onSearchChange: (next: string) => void;
   onResetAllFilters: () => void;
   onClearSelectedDevice: () => void;
+  onClearSelectedOwner: () => void;
   onOpenBulkValidate: () => void;
   onBulkAck: () => Promise<void>;
   onInspectAlarm: (alarm: AlarmRecord, queue?: AlarmRecord[]) => void;
@@ -65,6 +67,7 @@ export function LiveAlarmFeedPanel({
   visibleLimit,
   selectedImei,
   selectedDeviceName,
+  selectedOwnerLabel,
   scopedOpenCount,
   scopedUnvalidatedCount,
   unvalidatedCount,
@@ -84,6 +87,7 @@ export function LiveAlarmFeedPanel({
   onSearchChange,
   onResetAllFilters,
   onClearSelectedDevice,
+  onClearSelectedOwner,
   onOpenBulkValidate,
   onBulkAck,
   onInspectAlarm,
@@ -104,14 +108,24 @@ export function LiveAlarmFeedPanel({
                 {filteredAlarms.length}
               </span>
             </h2>
-            {selectedImei && (
-              <button
-                onClick={onClearSelectedDevice}
-                className="text-xs text-sky-500 hover:underline mt-0.5 cursor-pointer"
-              >
-                Menampilkan unit terpilih ({selectedImei}) · Klik untuk lihat semua unit
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              {selectedOwnerLabel && (
+                <button
+                  onClick={onClearSelectedOwner}
+                  className="text-xs text-sky-500 hover:underline mt-0.5 cursor-pointer"
+                >
+                  Akun: {selectedOwnerLabel} · Klik untuk semua akun
+                </button>
+              )}
+              {selectedImei && (
+                <button
+                  onClick={onClearSelectedDevice}
+                  className="text-xs text-sky-500 hover:underline mt-0.5 cursor-pointer"
+                >
+                  Unit terpilih ({selectedImei}) · Klik untuk semua unit
+                </button>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {scopedUnvalidatedCount > 0 && (

@@ -81,8 +81,13 @@ export function SafetyScorecardTable({
                   }`}
                 >
                   <td className="px-4 py-2.5">
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {row.trackerName}
+                    <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                      <span>{row.trackerName}</span>
+                      {row.primaryOwner && (
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20">
+                          {row.primaryOwner}
+                        </span>
+                      )}
                     </div>
                     <div className="font-mono text-[10px] text-slate-500">{row.imei}</div>
                   </td>

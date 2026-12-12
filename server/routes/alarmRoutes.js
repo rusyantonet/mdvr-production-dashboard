@@ -89,6 +89,7 @@ function createAlarmRoutes({
           onlineCount: bridge.devices.filter((d) => d.online).length,
           syncedAt: bridge.lastSyncAt ? new Date(bridge.lastSyncAt).toISOString() : null,
           escalations,
+          accountGroups: bridge.accountGroups || [],
           data: bridge.devices,
         },
         {},
@@ -100,6 +101,7 @@ function createAlarmRoutes({
     // --- ALARMS LIST (FILTERABLE + PAGINATED) ---
     if (req.method === 'GET' && pathname === '/api/alarms') {
       const imei = urlObj.searchParams.get('imei') || null;
+      const owner = urlObj.searchParams.get('owner') || null;
       if (imei && !bridge.trackerMap.has(imei)) {
         sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
         return true;
@@ -116,6 +118,10 @@ function createAlarmRoutes({
       const limit = Math.max(1, Math.min(5000, Number(urlObj.searchParams.get('limit') || 50)));
 
       let list = await bridge.fetchAlarmsForRange({ from, to, imei });
+      if (owner) {
+        const ownerImeis = bridge.getImeisForOwner(owner);
+        list = ownerImeis ? list.filter((a) => ownerImeis.has(a.imei)) : [];
+      }
 
       if (eventCode !== null && eventCode !== '' && !Number.isNaN(Number(eventCode))) {
         list = list.filter((a) => a.eventCode === Number(eventCode));
@@ -178,9 +184,13 @@ function createAlarmRoutes({
         sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
         return true;
       }
-      const target = body.imei
+      let target = body.imei
         ? bridge.recentAlarms.filter((a) => a.imei === body.imei)
         : bridge.recentAlarms;
+      if (body.owner) {
+        const ownerImeis = bridge.getImeisForOwner(body.owner);
+        target = ownerImeis ? target.filter((a) => ownerImeis.has(a.imei)) : [];
+      }
       const resAck = bridge.workflowDb.bulkAcknowledge(target, {
         acknowledgedBy: body.acknowledgedBy || session.userId,
         notes: body.notes || '',
@@ -216,6 +226,10 @@ function createAlarmRoutes({
       let candidates = bridge.recentAlarms.filter((a) => !a.validation);
       if (keySet) candidates = candidates.filter((a) => keySet.has(a.alarmKey));
       if (body.imei) candidates = candidates.filter((a) => a.imei === body.imei);
+      if (body.owner) {
+        const ownerImeis = bridge.getImeisForOwner(body.owner);
+        candidates = ownerImeis ? candidates.filter((a) => ownerImeis.has(a.imei)) : [];
+      }
       if (body.category && body.category !== 'all') {
         candidates = candidates.filter((a) => a.category === body.category);
       }

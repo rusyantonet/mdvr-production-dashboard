@@ -7,6 +7,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type {
+  AccountGroup,
   AlarmSeverity,
   AlarmStatus,
   AlarmValidationFilter,
@@ -20,6 +21,8 @@ import { MAX_REPORT_RANGE_DAYS, type RangePreset } from './reportUtils';
 
 interface ReportsFilterToolbarProps {
   devices: FleetDevice[];
+  accountGroups: AccountGroup[];
+  owner: string;
   preset: RangePreset;
   customFrom: string;
   customTo: string;
@@ -38,6 +41,7 @@ interface ReportsFilterToolbarProps {
   onSelectPreset: (next: RangePreset) => void;
   onApplyCustomRange: (nextFrom: string, nextTo: string) => void;
   onRefresh: () => void;
+  onOwnerChange: (next: string) => void;
   onImeiChange: (next: string) => void;
   onCategoryChange: (next: string) => void;
   onSeverityChange: (next: '' | AlarmSeverity) => void;
@@ -49,6 +53,8 @@ interface ReportsFilterToolbarProps {
 
 export function ReportsFilterToolbar({
   devices,
+  accountGroups,
+  owner,
   preset,
   customFrom,
   customTo,
@@ -67,6 +73,7 @@ export function ReportsFilterToolbar({
   onSelectPreset,
   onApplyCustomRange,
   onRefresh,
+  onOwnerChange,
   onImeiChange,
   onCategoryChange,
   onSeverityChange,
@@ -138,6 +145,23 @@ export function ReportsFilterToolbar({
       {/* Baris 2: Filter Dimensi + Reset */}
       <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800/80">
         <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        {accountGroups.length > 0 && (
+          <select
+            value={owner}
+            onChange={(e) => onOwnerChange(e.target.value)}
+            aria-label="Filter Akun Pemilik"
+            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+          >
+            <option value="">Semua Akun Pemilik</option>
+            {accountGroups.map((g) => (
+              <option key={g.account} value={g.account}>
+                {g.depth >= 2 ? '└ ' : ''}
+                {g.displayLabel} ({g.deviceCount} unit)
+              </option>
+            ))}
+          </select>
+        )}
+
         <select
           value={imei}
           onChange={(e) => onImeiChange(e.target.value)}

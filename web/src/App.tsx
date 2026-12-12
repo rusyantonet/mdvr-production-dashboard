@@ -26,6 +26,7 @@ import { PwaInstallButton } from './components/PwaInstallButton';
 import { ReportsView } from './components/ReportsView';
 import { SnapshotThumbnail } from './components/SnapshotThumbnail';
 import type {
+  AccountGroup,
   AlarmRecord,
   AlarmStatus,
   AuthUser,
@@ -68,6 +69,7 @@ export function App() {
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [devices, setDevices] = useState<FleetDevice[]>([]);
+  const [accountGroups, setAccountGroups] = useState<AccountGroup[]>([]);
   const [escalations, setEscalations] = useState<FatigueEscalation[]>([]);
   const [customMaps, setCustomMaps] = useState<CustomMapLayer[]>([]);
   const [selectedImei, setSelectedImei] = useState<string | null>(null);
@@ -300,6 +302,7 @@ export function App() {
       ]);
       setHealth(hRes);
       setDevices(fRes.data);
+      setAccountGroups(fRes.accountGroups || []);
       setEscalations(fRes.escalations || []);
       setAlarms(aRes.data);
       setAlarmSummary(aRes.summary);
@@ -578,10 +581,14 @@ export function App() {
     }
   };
 
-  const handleBulkAck = async () => {
+  const handleBulkAck = async (owner?: string) => {
     const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
     try {
-      const res = await api.bulkAcknowledge({ imei: selectedImei || undefined, acknowledgedBy: op });
+      const res = await api.bulkAcknowledge({
+        imei: selectedImei || undefined,
+        owner: owner || undefined,
+        acknowledgedBy: op,
+      });
       await refreshData();
       setReportRefreshToken((n) => n + 1);
       toast.success(`Berhasil ACK ${res.data.updatedCount} alarm open.`);
@@ -592,6 +599,7 @@ export function App() {
 
   const handleBulkValidate = async (payload: {
     imei?: string;
+    owner?: string;
     category?: string;
     severity?: string;
     status?: string;
@@ -821,6 +829,7 @@ export function App() {
             <LiveOperationsView
               userId={user.userId}
               devices={devices}
+              accountGroups={accountGroups}
               escalations={escalations}
               alarms={alarms}
               recentAlarmKeys={recentAlarmKeys}
@@ -841,6 +850,7 @@ export function App() {
           <ErrorBoundary sectionName="Reports & Analytics" resetKey={tab}>
             <ReportsView
               devices={devices}
+              accountGroups={accountGroups}
               darkMode={darkMode}
               refreshToken={reportRefreshToken}
               onInspectAlarm={handleInspectAlarm}
@@ -849,7 +859,7 @@ export function App() {
         )}
         {tab === 'fleet' && (
           <ErrorBoundary sectionName="Fleet Devices" resetKey={tab}>
-            <FleetView devices={devices} />
+            <FleetView devices={devices} accountGroups={accountGroups} />
           </ErrorBoundary>
         )}
       </main>

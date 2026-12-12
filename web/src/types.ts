@@ -13,6 +13,18 @@ export interface AlarmMedia {
   videoDownloadUrl: string | null;
 }
 
+export interface AccountGroup {
+  account: string;
+  nickName: string;
+  displayLabel: string;
+  parentAccount: string | null;
+  depth: number;
+  imeis: string[];
+  deviceCount: number;
+  onlineCount: number;
+  isRootOnly?: boolean;
+}
+
 export interface AlarmRecord {
   alarmKey: string;
   ms06Id: number | null;
@@ -20,6 +32,8 @@ export interface AlarmRecord {
   imei: string;
   trackerName: string;
   trackerType: string;
+  ownerAccounts?: string[];
+  primaryOwner?: string;
   eventCode: number;
   eventName: string;
   category: string;
@@ -51,6 +65,8 @@ export interface FleetDevice {
   imei: string;
   trackerName: string;
   trackerType: string;
+  ownerAccounts?: string[];
+  primaryOwner?: string;
   firmware: string;
   channelCount: number;
   channels: string;
@@ -294,6 +310,8 @@ export interface ReportSummary {
     imei: string;
     trackerName: string;
     trackerType: string;
+    ownerAccounts?: string[];
+    primaryOwner?: string;
     online: boolean;
     totalAlarms: number;
     openAlarms: number;

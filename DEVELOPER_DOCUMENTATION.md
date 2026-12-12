@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.6 (Historical Range > 7 Hari Auto-Chunking + 4 Guardrail Maks. 31 Hari, Fase 1–3 Production Hardening Selesai 100%)  
+> **Versi Dokumen:** 2.7 (Pengelompokan & Filter Device per Akun Pemilik via `User/GetSimpleUser`, Auto-Chunking > 7 Hari Maks. 31 Hari, Fase 1–3 Production Hardening Selesai 100%)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -86,6 +86,7 @@ mdvr-production-dashboard/
 ├── .env.example                  # Template variabel lingkungan
 ├── package.json                  # Script utama & dependency backend (geotiff, proj4)
 ├── AGENTS.md                     # Workspace rules & guardrail permanen proyek MineSafeDrive
+├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
@@ -126,6 +127,7 @@ mdvr-production-dashboard/
 │   ├── customMapEngine.test.js   # Unit test LRU Tile Cache Pruner
 │   ├── logger.test.js            # Unit test redaksi field sensitif, X-Request-Id, & format JSON/level filter
 │   ├── historyRangeGuardrails.test.js # Unit test auto-chunking <= 6 hari, max 31 hari, in-flight dedup, & cap RAM queryCache
+│   ├── accountHierarchy.test.js  # Unit test parser hierarki User/GetSimpleUser, dedup IMEI, multi-owner, & CSV Akun Pemilik
 │   └── httpIntegration.test.js   # Integration test HTTP handler (X-Request-Id header/payload & /api/health diagnostics)
 └── web/
     ├── index.html                # HTML shell (default class="dark", PWA meta tags, Plus Jakarta Sans & JetBrains Mono)
@@ -209,6 +211,11 @@ mdvr-production-dashboard/
   - `3` → **`Ethernet`**
   - Ditampilkan di seluruh UI dan CSV export dengan label **`Jaringan / Signal`** lengkap dengan indikator 4-bar (`SignalBars.tsx`).
 - **Deduplikasi SSE & Proteksi Memori:** `ProductionBridge` memakai signature `_buildAlarmSig()` untuk mencegah broadcast SSE ganda, serta *pruning* otomatis map in-memory (`seenAlarmKeys`, `mediaReadyAt`, `snapshotPrefetchAttempted`) agar penggunaan RAM stabil dalam operasi 24/7.
+- **Pengelompokan & Filter Device Berdasarkan Akun Pemilik (`GET /User/GetSimpleUser?sAccouont=<sssid>`):**
+  - Saat refresh daftar tracker tiap 5 menit, `ProductionBridge` mengambil pohon hierarki akun & unit (`getSimpleUserTree()` → `parseAccountHierarchy()` di `server/ms06Client.js`), melakukan **deduplikasi IMEI**, mendukung **multi-owner (*many-to-many*)** melalui `ownerAccounts: string[]` & `primaryOwner`, mengabaikan akun kosong (`0` unit), serta mengisolasi unit yang hanya berada langsung di root (`<root> (Langsung)`).
+  - **Live Operations:** Dropdown filter **Akun Pemilik** pada `FleetStatusPanel` menyaring daftar unit, *Live Map*, *Alarm Feed*, dan cakupan *Bulk ACK / Validasi* secara serentak.
+  - **Reports & Analytics:** Dropdown **Semua Akun Pemilik** pada `ReportsFilterToolbar` menyaring daftar unit, seluruh KPI, Chart, *Safety Scorecard* (dilengkapi badge akun pemilik), Export CSV (kolom `Akun Pemilik`), dan Print/PDF.
+  - **Fleet Devices:** Filter dropdown **Akun Pemilik**, toggle **Grup Akun** (tampilan terkelompok per pemilik pada mode Grid maupun Tabel), serta kolom/badge **Akun Pemilik**. Bila user login dengan sub-akun tanpa cabang device, filter akun otomatis disembunyikan agar UI tetap ringkas.
 
 ### 4.3 Scope Kategori Alarm & Invarian Konsistensi KPI
 - Hanya **4 kategori keselamatan** yang masuk dan diproses oleh platform (`ALLOWED_ALARM_CATEGORIES` di `server/ms06Client.js`):
@@ -517,14 +524,14 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `POST` | `/api/auth/logout` | Hapus sesi, hentikan polling bridge akun tersebut, clear cookie |
 | `GET` | `/api/health` | Status kesehatan BFF, waktu sync terakhir, statistik ringkas, serta blok `diagnostics` (RAM, sesi/akun unik, antrean FFmpeg, cache tile, Login Shield) |
 | `POST` | `/api/sync` | Paksa sinkronisasi segera ke MS06 untuk sesi aktif |
-| `GET` | `/api/fleet` | Daftar unit armada, status online akurat MS06, dan daftar `escalations` fatigue aktif |
-| `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`imei`, `category`, `severity`, `status`, `validation`, `eventCode`, `search`, pagination; `summary` memuat `open`, `critical`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`) |
+| `GET` | `/api/fleet` | Daftar unit armada (termasuk `ownerAccounts` & `primaryOwner`), status online akurat MS06, daftar `accountGroups` hierarkis, dan daftar `escalations` fatigue aktif |
+| `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`owner`, `imei`, `category`, `severity`, `status`, `validation`, `eventCode`, `search`, pagination; `summary` memuat `open`, `critical`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`) |
 | `PATCH` | `/api/alarms/item/:alarmKey` | Update status lokal (`open` / `acknowledged` / `resolved`) & catatan |
 | `POST` | `/api/alarms/item/:alarmKey/validate` | Validasi 2 arah True/False Alarm ke MS06 + update lokal |
 | `POST` | `/api/alarms/bulk-acknowledge` | Acknowledge massal alarm berstatus `open` |
 | `POST` | `/api/alarms/bulk-validate` | Validasi massal True/False Alarm ke MS06 (8-worker pool) |
-| `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (mendukung filter `from`, `to`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` → `400`) |
-| `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV (kolom `Jaringan / Signal` resmi MS06) |
+| `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (mendukung filter `from`, `to`, `owner`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` & maks. 31 hari → `400`) |
+| `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV (termasuk kolom `Akun Pemilik` & `Jaringan / Signal` resmi MS06) |
 | `GET` | `/api/media/download` | Proxy & cache foto/video MDVR (`?imei=...&file=...&playable=1&download=1`), proteksi `403` lintas akun |
 | `GET` | `/api/custom-maps` | Daftar seluruh layer GeoTIFF milik akun aktif |
 | `POST` | `/api/custom-maps/upload/init` | Inisiasi chunked upload GeoTIFF (mengembalikan `uploadId` & `chunkSize`) |
@@ -551,6 +558,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | Web API | `POST /Location/GetAllLastLocations` | Header `Authorization: Bearer` + `x-account: <sssid>` → sumber akurat `lastLoc.online` (timestamp **UTC+8**) |
 | Web API | `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` | Validasi alarm True (`is_misinformation: false`) / False (`is_misinformation: true`) |
 | Web API | `GET /Report/Alarm/Total?...` | **Wajib header `X-Imeis`** dan koma literal pada `alarmIds` → read-back status validasi dari MS06 |
+| Web API | `GET /User/GetSimpleUser?sAccouont=<sssid>` | Header `Authorization: Bearer` + `x-account: <sssid>` — **perhatikan ejaan resmi `sAccouont` (dua `o`)** → pohon hierarki akun, sub-akun, & kepemilikan device |
 
 ---
 
@@ -641,7 +649,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 9 berkas uji (26 skenario): klasifikasi 4 kategori & BSD/DMS precedence (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 10 berkas uji (29 skenario): klasifikasi 4 kategori & BSD/DMS precedence (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 
