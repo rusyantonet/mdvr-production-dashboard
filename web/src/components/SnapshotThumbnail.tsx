@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Camera, Download, ImageOff, Loader2, Maximize2, RefreshCw } from 'lucide-react';
+import { Camera, Download, ImageOff, Maximize2, RefreshCw } from 'lucide-react';
+import { AppLoader } from './AppLoader';
 
 interface SnapshotThumbnailProps {
   src: string;
@@ -130,8 +131,8 @@ export function SnapshotThumbnail({
         )}
 
         {(status === 'loading' || status === 'retrying') && (
-          <div className="p-6 text-center text-xs text-slate-300 space-y-2">
-            <Loader2 className="w-5 h-5 mx-auto animate-spin text-sky-400" />
+          <div className="p-6 text-center text-xs text-slate-300 space-y-2.5 flex flex-col items-center">
+            <AppLoader variant="orbit" size="sm" color={['#38bdf8', '#0ea5e9', '#10b981', '#38bdf8']} />
             <div>
               {status === 'retrying'
                 ? `Menunggu upload foto dari MDVR ke MS06... (percobaan ${retryCount}/${MAX_AUTO_RETRIES})`
@@ -193,8 +194,8 @@ export function SnapshotThumbnail({
       ) : null}
 
       {(status === 'loading' || status === 'retrying') && (
-        <div className="flex flex-col items-center justify-center text-slate-400 gap-0.5">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+        <div className="flex flex-col items-center justify-center text-slate-400 gap-1">
+          <AppLoader variant="dots" size="xs" color="#38bdf8" />
           <span className="text-[8px] font-medium tracking-tight text-slate-400">
             {status === 'retrying' ? 'Upload...' : 'Load...'}
           </span>

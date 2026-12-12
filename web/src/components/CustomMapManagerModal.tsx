@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   Layers,
-  Loader2,
   Map as MapIcon,
   Trash2,
   Upload,
@@ -16,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { api } from '../api';
 import type { CustomMapLayer } from '../types';
+import { AppLoader, FullScreenLoader, InlineButtonLoader } from './AppLoader';
 
 interface CustomMapManagerModalProps {
   open: boolean;
@@ -305,7 +305,7 @@ export function CustomMapManagerModal({
                   onClick={handleUpload}
                   className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-40 cursor-pointer"
                 >
-                  {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  {uploading ? <InlineButtonLoader color="#ffffff" size="xs" /> : <Upload className="w-3.5 h-3.5" />}
                   Upload
                 </button>
               </div>
@@ -320,8 +320,12 @@ export function CustomMapManagerModal({
             {uploadProgress && (
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-1.5">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span className="font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-2">
+                    {uploadProgress.phase === 'processing' ? (
+                      <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
+                    ) : (
+                      <AppLoader variant="dots" size="xs" color="#0ea5e9" />
+                    )}
                     {uploadProgress.phase === 'processing'
                       ? 'Memvalidasi koordinat & overview GeoTIFF...'
                       : `Mengupload ${uploadProgress.pct}% (${formatBytes(uploadProgress.loaded)} / ${formatBytes(uploadProgress.total)})`}
@@ -559,6 +563,24 @@ export function CustomMapManagerModal({
           </div>
         </div>
       )}
+      <FullScreenLoader
+        open={uploading}
+        label={
+          uploadProgress?.phase === 'processing'
+            ? 'Memvalidasi koordinat & overview GeoTIFF...'
+            : 'Mengupload Custom Map GeoTIFF...'
+        }
+        sublabel={
+          uploadProgress?.phase === 'processing'
+            ? 'Membaca proyeksi koordinat & menyiapkan tile layer untuk peta armada'
+            : uploadProgress
+            ? `${formatBytes(uploadProgress.loaded)} / ${formatBytes(uploadProgress.total)}`
+            : 'Menyiapkan chunk upload ke server...'
+        }
+        progressPct={uploadProgress ? uploadProgress.pct : null}
+        actionLabel={uploadProgress?.phase === 'uploading' ? 'Batalkan Upload' : undefined}
+        onAction={uploadProgress?.phase === 'uploading' ? handleCancelUpload : undefined}
+      />
     </div>
   );
 }

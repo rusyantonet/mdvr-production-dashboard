@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { Layers, LocateFixed, AlertCircle, Maximize2, Minimize2 } from 'lucide-react';
 import type { AlarmRecord, CustomMapBounds, CustomMapLayer, FleetDevice } from '../types';
 import { formatEventLabel, formatNetworkType, formatTimeOnly } from '../utils/format';
+import { AppLoader } from './AppLoader';
 
 interface FleetMapProps {
   devices: FleetDevice[];
@@ -463,6 +464,20 @@ export function FleetMap({
         className="w-full h-full"
         style={{ width: '100%', height: '100%', minHeight: expanded ? undefined : '320px' }}
       />
+
+      {/* Basemap Loading Pill */}
+      {tileStatus === 'loading' && (
+        <div className="absolute top-2.5 left-12 z-20 pointer-events-none inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-900/85 border border-slate-700/80 backdrop-blur-xs shadow-lg">
+          <AppLoader
+            variant="dots"
+            size="xs"
+            color="#38bdf8"
+            layout="row"
+            label="Memuat peta..."
+            labelClassName="!text-[10px] !font-semibold !text-slate-200"
+          />
+        </div>
+      )}
 
       {/* Basemap Layer Switcher + Fit All Units + Fullscreen */}
       <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5">

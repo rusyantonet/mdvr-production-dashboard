@@ -1,6 +1,20 @@
 import type { AlarmSeverity } from '../types';
 
+interface SoundManifestEntry {
+  name: string;
+  baseName: string;
+  ext: string;
+  mtimeMs: number;
+  url: string;
+}
+
 let audioCtx: AudioContext | null = null;
+let manifestFiles: SoundManifestEntry[] = [];
+let manifestFetchedAt = 0;
+let manifestPromise: Promise<SoundManifestEntry[]> | null = null;
+let activeAudio: HTMLAudioElement | null = null;
+
+const MANIFEST_TTL_MS = 15000;
 
 function getCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -13,7 +27,7 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
-export function playAlarmSound(severity: AlarmSeverity): void {
+function playSynthAlarmSound(severity: AlarmSeverity): void {
   const ctx = getCtx();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -38,4 +52,111 @@ export function playAlarmSound(severity: AlarmSeverity): void {
   } else {
     tone(587.33, now, 0.12, 0.07);
   }
+}
+
+async function loadSoundManifest(force = false): Promise<SoundManifestEntry[]> {
+  if (typeof window === 'undefined') return [];
+  const now = Date.now();
+  if (!force && manifestFetchedAt > 0 && now - manifestFetchedAt < MANIFEST_TTL_MS) {
+    return manifestFiles;
+  }
+  if (manifestPromise) return manifestPromise;
+
+  manifestPromise = fetch('/sounds/manifest.json', { cache: 'no-store' })
+    .then(async (res) => {
+      if (!res.ok) return manifestFiles;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return manifestFiles;
+      const json = (await res.json()) as { files?: SoundManifestEntry[] };
+      if (Array.isArray(json.files)) {
+        manifestFiles = json.files;
+        manifestFetchedAt = Date.now();
+      }
+      return manifestFiles;
+    })
+    .catch(() => manifestFiles)
+    .finally(() => {
+      manifestPromise = null;
+    });
+
+  return manifestPromise;
+}
+
+function pickSoundForSeverity(
+  files: SoundManifestEntry[],
+  severity: AlarmSeverity
+): SoundManifestEntry | null {
+  if (!files || files.length === 0) return null;
+
+  const priorities: string[] =
+    severity === 'critical'
+      ? ['critical', 'alarm', 'default']
+      : severity === 'high'
+      ? ['high', 'alarm', 'default']
+      : severity === 'medium'
+      ? ['medium', 'alarm', 'default']
+      : ['low', 'alarm', 'default'];
+
+  for (const target of priorities) {
+    const exact = files.find((f) => f.baseName === target);
+    if (exact) return exact;
+  }
+
+  // Jika user hanya menaruh 1 file audio dengan nama bebas (mis. sirene.mp3), langsung pakai file tersebut
+  return files[0] || null;
+}
+
+// Preload daftar file suara custom di background saat aplikasi dibuka
+if (typeof window !== 'undefined') {
+  loadSoundManifest(true).catch(() => {});
+}
+
+export function playAlarmSound(severity: AlarmSeverity): void {
+  if (typeof window === 'undefined') return;
+
+  const playEntry = (entry: SoundManifestEntry | null) => {
+    if (!entry) {
+      playSynthAlarmSound(severity);
+      return;
+    }
+
+    try {
+      if (activeAudio) {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      }
+      const audio = new Audio(entry.url);
+      audio.volume = severity === 'critical' ? 1.0 : severity === 'high' ? 0.85 : 0.7;
+      activeAudio = audio;
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // Fallback ke synth Web Audio jika file gagal diputar
+          playSynthAlarmSound(severity);
+        });
+      }
+    } catch {
+      playSynthAlarmSound(severity);
+    }
+  };
+
+  // Jika manifest sudah dimuat dan masih fresh, putar instan tanpa delay network
+  if (manifestFetchedAt > 0 && Date.now() - manifestFetchedAt < MANIFEST_TTL_MS) {
+    playEntry(pickSoundForSeverity(manifestFiles, severity));
+    return;
+  }
+
+  // Muat ulang manifest (mis. jika user baru saja menambahkan/mengganti file audio di folder sounds)
+  loadSoundManifest(true)
+    .then((files) => {
+      playEntry(pickSoundForSeverity(files, severity));
+    })
+    .catch(() => {
+      playSynthAlarmSound(severity);
+    });
+}
+
+export function previewAlarmSound(severity: AlarmSeverity = 'critical'): void {
+  manifestFetchedAt = 0;
+  playAlarmSound(severity);
 }

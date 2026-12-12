@@ -13,6 +13,7 @@
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "react-loading-indicators": "^1.0.1",
     "recharts": "^2.15.3",
     "sonner": "^2.0.8"
   },

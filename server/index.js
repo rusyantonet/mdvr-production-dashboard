@@ -75,16 +75,23 @@ const CUSTOM_MAP_TILES_DIR = path.resolve(
 const CUSTOM_MAP_MAX_FILE_BYTES = Number(process.env.CUSTOM_MAP_MAX_FILE_MB || 2048) * 1024 * 1024;
 const CUSTOM_MAP_CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB per chunk (aman melewati Cloudflare Tunnel 100MB limit)
 const WEB_DIST_DIR = path.resolve(process.env.WEB_DIST_DIR || path.join(ROOT_DIR, 'web', 'dist'));
+const CUSTOM_SOUNDS_DIR = path.resolve(
+  process.env.CUSTOM_SOUNDS_DIR || path.join(ROOT_DIR, 'web', 'public', 'sounds')
+);
 
 fs.mkdirSync(MEDIA_CACHE_DIR, { recursive: true });
 fs.mkdirSync(CUSTOM_MAPS_DIR, { recursive: true });
 fs.mkdirSync(CUSTOM_MAP_TILES_DIR, { recursive: true });
+fs.mkdirSync(CUSTOM_SOUNDS_DIR, { recursive: true });
+
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.ogg', '.m4a']);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -92,6 +99,10 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
   '.woff2': 'font/woff2',
 };
 
@@ -1397,7 +1408,96 @@ class ProductionBridge extends EventEmitter {
   }
 }
 
+function listCustomSoundFiles() {
+  const dirs = [CUSTOM_SOUNDS_DIR, path.join(WEB_DIST_DIR, 'sounds')];
+  const byLowerName = new Map();
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+      continue;
+    }
+    for (const ent of entries) {
+      if (!ent.isFile()) continue;
+      const ext = path.extname(ent.name).toLowerCase();
+      if (!AUDIO_EXTENSIONS.has(ext)) continue;
+      const key = ent.name.toLowerCase();
+      if (byLowerName.has(key)) continue;
+      try {
+        const st = fs.statSync(path.join(dir, ent.name));
+        if (st.size <= 0) continue;
+        byLowerName.set(key, {
+          name: ent.name,
+          baseName: path.basename(ent.name, ext).toLowerCase(),
+          ext,
+          mtimeMs: Math.round(st.mtimeMs),
+          url: `/sounds/${encodeURIComponent(ent.name)}?v=${Math.round(st.mtimeMs)}`,
+        });
+      } catch (_) {}
+    }
+  }
+  return Array.from(byLowerName.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function tryServeCustomSound(reqPath, res) {
+  if (reqPath === '/sounds/manifest.json') {
+    const files = listCustomSoundFiles();
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+    });
+    res.end(JSON.stringify({ files }));
+    return true;
+  }
+
+  if (!reqPath.startsWith('/sounds/')) return false;
+
+  let requestedName = '';
+  try {
+    requestedName = decodeURIComponent(reqPath.slice('/sounds/'.length));
+  } catch (_) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return true;
+  }
+
+  // Tolak path traversal (hanya izinkan file langsung di folder sounds)
+  if (!requestedName || requestedName.includes('/') || requestedName.includes('\\') || requestedName.includes('..')) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Sound not found');
+    return true;
+  }
+
+  const ext = path.extname(requestedName).toLowerCase();
+  if (!AUDIO_EXTENSIONS.has(ext)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Sound not found');
+    return true;
+  }
+
+  const dirs = [CUSTOM_SOUNDS_DIR, path.join(WEB_DIST_DIR, 'sounds')];
+  for (const dir of dirs) {
+    const candidate = path.join(dir, requestedName);
+    if (!candidate.startsWith(dir)) continue;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'audio/mpeg',
+        'Cache-Control': 'no-cache',
+      });
+      pipeFileSafe(candidate, res);
+      return true;
+    }
+  }
+
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Sound not found');
+  return true;
+}
+
 function tryServeSpa(reqPath, res) {
+  if (tryServeCustomSound(reqPath, res)) return true;
   if (!fs.existsSync(WEB_DIST_DIR)) return false;
   const safeRel = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(WEB_DIST_DIR, safeRel === '/' || safeRel === '\\' ? 'index.html' : safeRel);
@@ -1408,10 +1508,16 @@ function tryServeSpa(reqPath, res) {
     if (!fs.existsSync(filePath)) return false;
   }
   const ext = path.extname(filePath).toLowerCase();
+  const baseName = path.basename(filePath).toLowerCase();
   const isAsset = filePath.includes(`${path.sep}assets${path.sep}`);
+  const isSwOrManifest = baseName === 'sw.js' || ext === '.webmanifest';
   res.writeHead(200, {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-    'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Cache-Control': isSwOrManifest
+      ? 'no-cache, no-store, must-revalidate'
+      : isAsset
+      ? 'public, max-age=31536000, immutable'
+      : 'no-cache',
   });
   pipeFileSafe(filePath, res);
   return true;
@@ -1685,6 +1791,10 @@ function createRequestHandler(sessionManager, deps = {}) {
           total,
           open: list.filter((a) => a.status === 'open').length,
           criticalOpen: list.filter((a) => a.severity === 'critical' && a.status === 'open').length,
+          overspeed: list.filter((a) => a.category === 'OVERSPEED' || a.eventCode === 19).length,
+          overspeedOpen: list.filter(
+            (a) => (a.category === 'OVERSPEED' || a.eventCode === 19) && a.status === 'open'
+          ).length,
           acknowledged: list.filter((a) => a.status === 'acknowledged').length,
           resolved: list.filter((a) => a.status === 'resolved').length,
           trueAlarms: list.filter((a) => a.validation === 'true_alarm').length,

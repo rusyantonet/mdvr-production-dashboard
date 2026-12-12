@@ -14,7 +14,6 @@ import {
   Flame,
   Gauge,
   Layers,
-  Loader2,
   MapPin,
   Radio,
   RotateCcw,
@@ -47,6 +46,7 @@ import {
   validationBadgeClass,
   validationLabel,
 } from '../utils/format';
+import { FullScreenLoader, InlineButtonLoader } from './AppLoader';
 import { CustomMapManagerModal } from './CustomMapManagerModal';
 import { FleetMap } from './FleetMap';
 import { SignalBars } from './SignalBars';
@@ -62,6 +62,8 @@ interface LiveOperationsViewProps {
     total: number;
     open: number;
     criticalOpen?: number;
+    overspeed?: number;
+    overspeedOpen?: number;
     acknowledged: number;
     resolved: number;
     trueAlarms?: number;
@@ -182,6 +184,17 @@ export function LiveOperationsView({
   const criticalOpen =
     alarmSummary.criticalOpen ??
     alarms.filter((a) => a.severity === 'critical' && a.status === 'open').length;
+  const overspeedAlarms = useMemo(
+    () => alarms.filter((a) => a.category === 'OVERSPEED' || a.eventCode === 19),
+    [alarms]
+  );
+  const overspeedCount = alarmSummary.overspeed ?? overspeedAlarms.length;
+  const overspeedOpenCount =
+    alarmSummary.overspeedOpen ?? overspeedAlarms.filter((a) => a.status === 'open').length;
+  const overspeedMaxKmh = useMemo(
+    () => overspeedAlarms.reduce((mx, a) => Math.max(mx, a.speedKmh || 0), 0),
+    [overspeedAlarms]
+  );
   const trueCount = alarmSummary.trueAlarms ?? alarms.filter((a) => a.validation === 'true_alarm').length;
   const falseCount = alarmSummary.falseAlarms ?? alarms.filter((a) => a.validation === 'false_alarm').length;
   const unvalidatedCount = alarmSummary.unvalidatedAlarms ?? alarms.filter((a) => !a.validation).length;
@@ -386,9 +399,9 @@ export function LiveOperationsView({
         </div>
       )}
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+      {/* KPI Strip (6 Card Sejajar) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5 items-stretch">
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-col justify-between h-full">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Armada Online</span>
             <span className="p-1.5 rounded-lg bg-emerald-500/10">
@@ -419,7 +432,7 @@ export function LiveOperationsView({
               onSelectDevice(null);
             }
           }}
-          className={`text-left rounded-xl p-4 border transition cursor-pointer ${
+          className={`text-left rounded-2xl p-4 border shadow-xs transition cursor-pointer flex flex-col justify-between h-full ${
             alarmSummary.open > 0
               ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-500/40'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
@@ -449,7 +462,7 @@ export function LiveOperationsView({
               onSelectDevice(null);
             }
           }}
-          className={`text-left rounded-xl p-4 border transition cursor-pointer ${
+          className={`text-left rounded-2xl p-4 border shadow-xs transition cursor-pointer flex flex-col justify-between h-full ${
             severityFilter === 'critical' && statusFilter === 'open'
               ? 'bg-red-50 dark:bg-red-950/30 border-red-400 dark:border-red-500/50'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-red-500/40'
@@ -463,6 +476,44 @@ export function LiveOperationsView({
             {criticalOpen}
           </div>
           <div className="mt-1 text-[11px] text-red-500">Fatigue / PCW / Cam Block</div>
+        </button>
+
+        <button
+          onClick={() => {
+            if (
+              categoryFilter === 'OVERSPEED' &&
+              statusFilter === 'all' &&
+              severityFilter === 'all' &&
+              validationFilter === 'all'
+            ) {
+              setCategoryFilter('all');
+            } else {
+              setCategoryFilter('OVERSPEED');
+              setStatusFilter('all');
+              setSeverityFilter('all');
+              setValidationFilter('all');
+              setSearch('');
+              onSelectDevice(null);
+            }
+          }}
+          className={`text-left rounded-2xl p-4 border shadow-xs transition cursor-pointer flex flex-col justify-between h-full ${
+            categoryFilter === 'OVERSPEED'
+              ? 'bg-violet-50 dark:bg-violet-950/30 border-violet-400 dark:border-violet-500/50'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-violet-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Overspeed (24j)</span>
+            <Gauge className={`w-4 h-4 ${overspeedCount > 0 ? 'text-violet-500' : 'text-slate-400'}`} />
+          </div>
+          <div className="mt-2 text-2xl font-extrabold tabular-nums text-violet-600 dark:text-violet-400">
+            {overspeedCount}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+            {overspeedCount > 0
+              ? `${overspeedOpenCount} open · maks ${overspeedMaxKmh} km/h`
+              : 'Tidak ada pelanggaran'}
+          </div>
         </button>
 
         <button
@@ -482,7 +533,7 @@ export function LiveOperationsView({
               onSelectDevice(null);
             }
           }}
-          className={`text-left rounded-xl p-4 border transition cursor-pointer ${
+          className={`text-left rounded-2xl p-4 border shadow-xs transition cursor-pointer flex flex-col justify-between h-full ${
             validationFilter === 'true_alarm' || validationFilter === 'false_alarm'
               ? 'bg-emerald-50 dark:bg-emerald-950/25 border-emerald-400 dark:border-emerald-500/50'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-500/40'
@@ -515,7 +566,7 @@ export function LiveOperationsView({
               onSelectDevice(null);
             }
           }}
-          className={`text-left rounded-xl p-4 border transition cursor-pointer ${
+          className={`text-left rounded-2xl p-4 border shadow-xs transition cursor-pointer flex flex-col justify-between h-full ${
             validationFilter === 'unvalidated'
               ? 'bg-amber-50 dark:bg-amber-950/25 border-amber-400 dark:border-amber-500/50'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-amber-500/40'
@@ -534,11 +585,11 @@ export function LiveOperationsView({
         </button>
       </div>
 
-      {/* Main Split Command View */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* Main Split Command View (sejajar penuh antara kolom kiri & kanan di desktop) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* Left: Live Alarm Feed */}
-        <section className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
+        <section className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs flex flex-col xl:h-[820px]">
+          <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -582,7 +633,11 @@ export function LiveOperationsView({
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 border border-amber-500/30 disabled:opacity-50 cursor-pointer"
                   >
-                    <CheckCheck className="w-3.5 h-3.5" />
+                    {bulkBusy ? (
+                      <InlineButtonLoader color="#f59e0b" size="xs" />
+                    ) : (
+                      <CheckCheck className="w-3.5 h-3.5" />
+                    )}
                     {bulkBusy
                       ? 'Memproses...'
                       : selectedDeviceName
@@ -673,7 +728,7 @@ export function LiveOperationsView({
             </div>
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-[680px] overflow-y-auto">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 min-h-0 max-h-[640px] xl:max-h-none overflow-y-auto">
             {filteredAlarms.length === 0 ? (
               <div className="p-12 text-center text-sm text-slate-500">
                 Tidak ada alarm sesuai filter saat ini.
@@ -821,8 +876,8 @@ export function LiveOperationsView({
         </section>
 
         {/* Right: Live Map + Fleet Panel */}
-        <section className="xl:col-span-5 space-y-4">
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+        <section className="xl:col-span-5 flex flex-col gap-4 xl:h-[820px]">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs shrink-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-sky-500" />
@@ -911,7 +966,7 @@ export function LiveOperationsView({
             )}
           </div>
 
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs flex-1 min-h-0 flex flex-col">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Truck className="w-4 h-4 text-emerald-500" />
@@ -966,7 +1021,7 @@ export function LiveOperationsView({
               </div>
             </div>
 
-            <div className="space-y-2 max-h-88 overflow-y-auto pr-1">
+            <div className="space-y-2 flex-1 min-h-0 max-h-88 xl:max-h-none overflow-y-auto pr-1">
               {filteredDevices.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500">
                   Tidak ada unit sesuai filter.
@@ -1198,7 +1253,7 @@ export function LiveOperationsView({
                 >
                   {bulkValBusy ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <InlineButtonLoader color="#ffffff" size="sm" />
                       Menyinkronkan ke MS06...
                     </>
                   ) : (
@@ -1224,6 +1279,20 @@ export function LiveOperationsView({
         onClose={() => setMapManagerOpen(false)}
         onChangeLayers={onCustomMapsChange}
         onFocusLayer={handleFocusCustomMap}
+      />
+
+      <FullScreenLoader
+        open={bulkBusy || bulkValBusy}
+        label={
+          bulkValBusy
+            ? 'Menyinkronkan validasi massal ke MS06...'
+            : 'Memproses ACK massal...'
+        }
+        sublabel={
+          bulkValBusy
+            ? 'Mengirim status True/False alarm ke server produksi MS06'
+            : 'Memperbarui status alarm open di dashboard'
+        }
       />
     </div>
   );

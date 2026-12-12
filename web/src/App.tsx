@@ -4,11 +4,9 @@ import {
   BarChart3,
   Bell,
   Check,
-  Loader2,
   LogOut,
   Moon,
   RefreshCw,
-  ShieldAlert,
   Sun,
   Truck,
   User,
@@ -19,9 +17,11 @@ import {
 import { Toaster, toast } from 'sonner';
 import { api, setUnauthorizedHandler } from './api';
 import { AlarmDetailDrawer } from './components/AlarmDetailDrawer';
+import { AppLoader, FullScreenLoader, InlineButtonLoader } from './components/AppLoader';
 import { FleetView } from './components/FleetView';
 import { LiveOperationsView } from './components/LiveOperationsView';
 import { LoginPage } from './components/LoginPage';
+import { PwaInstallButton } from './components/PwaInstallButton';
 import { ReportsView } from './components/ReportsView';
 import { SnapshotThumbnail } from './components/SnapshotThumbnail';
 import type {
@@ -40,7 +40,7 @@ import {
   severityAccentClass,
   severityBadgeClass,
 } from './utils/format';
-import { playAlarmSound } from './utils/sound';
+import { playAlarmSound, previewAlarmSound } from './utils/sound';
 
 type TabKey = 'live' | 'reports' | 'fleet';
 const TOAST_TTL_MS = 60_000; // 1 menit auto-close
@@ -63,6 +63,7 @@ export function App() {
   const [soundEnabled, setSoundEnabled] = useState(() => (localStorage.getItem('ms06_sound') || 'true') === 'true');
   const [sseConnected, setSseConnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [initialDataLoading, setInitialDataLoading] = useState(false);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [devices, setDevices] = useState<FleetDevice[]>([]);
@@ -74,6 +75,8 @@ export function App() {
     total: number;
     open: number;
     criticalOpen?: number;
+    overspeed?: number;
+    overspeedOpen?: number;
     acknowledged: number;
     resolved: number;
     trueAlarms?: number;
@@ -83,6 +86,8 @@ export function App() {
     total: 0,
     open: 0,
     criticalOpen: 0,
+    overspeed: 0,
+    overspeedOpen: 0,
     acknowledged: 0,
     resolved: 0,
     trueAlarms: 0,
@@ -103,6 +108,7 @@ export function App() {
 
   const resetSessionData = useCallback(() => {
     setSseConnected(false);
+    setInitialDataLoading(false);
     setHealth(null);
     setDevices([]);
     setEscalations([]);
@@ -113,6 +119,8 @@ export function App() {
       total: 0,
       open: 0,
       criticalOpen: 0,
+      overspeed: 0,
+      overspeedOpen: 0,
       acknowledged: 0,
       resolved: 0,
       trueAlarms: 0,
@@ -247,9 +255,16 @@ export function App() {
 
   useEffect(() => {
     if (!user) return;
-    refreshData();
+    let active = true;
+    setInitialDataLoading(true);
+    refreshData().finally(() => {
+      if (active) setInitialDataLoading(false);
+    });
     const timer = setInterval(refreshData, 20000);
-    return () => clearInterval(timer);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [user, refreshData]);
 
   useEffect(() => {
@@ -272,6 +287,7 @@ export function App() {
           const alreadyExists = prev.some((a) => a.alarmKey === alarm.alarmKey);
           const next = [alarm, ...prev.filter((a) => a.alarmKey !== alarm.alarmKey)].slice(0, 5000);
           if (!alreadyExists) {
+            const isOs = alarm.category === 'OVERSPEED' || alarm.eventCode === 19;
             setAlarmSummary((sum) => ({
               ...sum,
               total: sum.total + 1,
@@ -279,6 +295,8 @@ export function App() {
               criticalOpen:
                 (sum.criticalOpen ?? 0) +
                 (alarm.severity === 'critical' && alarm.status === 'open' ? 1 : 0),
+              overspeed: (sum.overspeed ?? 0) + (isOs ? 1 : 0),
+              overspeedOpen: (sum.overspeedOpen ?? 0) + (isOs && alarm.status === 'open' ? 1 : 0),
               unvalidatedAlarms: (sum.unvalidatedAlarms ?? 0) + (!alarm.validation ? 1 : 0),
             }));
           }
@@ -493,9 +511,12 @@ export function App() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-7 h-7 text-sky-500 animate-spin" />
-        <div className="text-xs text-slate-500 dark:text-slate-400">Memeriksa sesi autentikasi MS06...</div>
+      <div className="min-h-screen bg-slate-100 dark:bg-slate-950">
+        <FullScreenLoader
+          open
+          label="Memeriksa sesi autentikasi MS06..."
+          sublabel="Menghubungkan ke server produksi"
+        />
       </div>
     );
   }
@@ -521,18 +542,45 @@ export function App() {
         closeButton
         toastOptions={{ className: 'font-sans text-xs' }}
       />
+      <FullScreenLoader
+        open={
+          loggingOut ||
+          syncing ||
+          (initialDataLoading && devices.length === 0 && alarms.length === 0)
+        }
+        label={
+          loggingOut
+            ? 'Menutup sesi MS06...'
+            : syncing
+            ? 'Menyinkronkan data dari MS06...'
+            : 'Memuat armada & alarm produksi MS06...'
+        }
+        sublabel={
+          loggingOut
+            ? 'Membersihkan autentikasi akun'
+            : syncing
+            ? 'Mengambil pembaruan terbaru unit dan alarm produksi'
+            : 'Menyinkronkan lokasi unit, status jaringan, dan feed alarm 24 jam'
+        }
+      />
       <header className="no-print sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/90 shadow-xs">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 flex items-center justify-center shadow-md shadow-sky-500/20">
-                <ShieldAlert className="w-5 h-5 text-white" />
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-sm ring-1 ring-slate-200/90 dark:ring-white/15 shrink-0">
+                <img
+                  src="/icons/logo.png"
+                  alt="MineSafeDrive"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div className="leading-tight">
-                <div className="font-bold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white">
-                  MS06 Fleet Production
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <img
+                  src={darkMode ? '/icons/label-dark.png' : '/icons/label-light.png'}
+                  alt="MineSafeDrive"
+                  className="h-4 sm:h-[18px] w-auto object-contain"
+                />
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   Live ADAS / DMS / BSD &amp; Safety Reporting
                 </div>
               </div>
@@ -604,17 +652,29 @@ export function App() {
               <span className="max-w-[110px] truncate">{user.userId}</span>
             </div>
 
+            <PwaInstallButton />
+
             <button
               onClick={handleForceSync}
               disabled={syncing}
               title="Sinkronisasi sekarang dari MS06"
-              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-500 cursor-pointer"
+              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-500 cursor-pointer flex items-center justify-center"
             >
-              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? (
+                <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
             </button>
 
             <button
-              onClick={() => setSoundEnabled((v) => !v)}
+              onClick={() =>
+                setSoundEnabled((v) => {
+                  const next = !v;
+                  if (next) previewAlarmSound('critical');
+                  return next;
+                })
+              }
               className={`p-2 rounded-lg border cursor-pointer ${
                 soundEnabled
                   ? 'bg-sky-500/10 border-sky-500/30 text-sky-600 dark:text-sky-400'
@@ -639,8 +699,12 @@ export function App() {
               title="Keluar & ganti akun MS06"
               className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-semibold text-rose-600 dark:text-rose-300 transition cursor-pointer disabled:opacity-50"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Keluar</span>
+              {loggingOut ? (
+                <InlineButtonLoader color="#fb7185" size="xs" />
+              ) : (
+                <LogOut className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{loggingOut ? 'Keluar...' : 'Keluar'}</span>
             </button>
           </div>
         </div>

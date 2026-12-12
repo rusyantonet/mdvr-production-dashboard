@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -39,6 +39,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
+import { AppLoader, FullScreenLoader } from './AppLoader';
 import { DateTimeRangePicker } from './DateTimeRangePicker';
 import type {
   AlarmListResponse,
@@ -139,8 +140,12 @@ function heatmapCellClass(intensity: number, count: number): string {
 
 export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }: ReportsViewProps) {
   const [preset, setPreset] = useState<RangePreset>('24h');
+  const [appliedPreset, setAppliedPreset] = useState<RangePreset>('24h');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
+  const [appliedCustomFrom, setAppliedCustomFrom] = useState('');
+  const [appliedCustomTo, setAppliedCustomTo] = useState('');
+  const [manualFetchSeq, setManualFetchSeq] = useState(0);
   const [imei, setImei] = useState('');
   const [category, setCategory] = useState('');
   const [severity, setSeverity] = useState<'' | AlarmSeverity>('');
@@ -153,61 +158,110 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
   const [eventOptions, setEventOptions] = useState<ReportSummary['byEvent']>([]);
   const [tableData, setTableData] = useState<AlarmListResponse | null>(null);
   const [rangeError, setRangeError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [activeBlockingCount, setActiveBlockingCount] = useState(0);
+  const [activeSilentCount, setActiveSilentCount] = useState(0);
   const [dailyLineMode, setDailyLineMode] = useState<'overview' | 'category'>('overview');
   const [speedChartMode, setSpeedChartMode] = useState<'unit' | 'daily'>('unit');
+  const lastRefreshTokenRef = useRef(refreshToken);
+  const blockingCountRef = useRef(0);
+  const requestSeqRef = useRef(0);
 
-  const loadReport = useCallback(async () => {
-    const r = computeRange(preset, customFrom, customTo);
-    if (r.invalidOrder) {
-      setRangeError('Tanggal "Dari" tidak boleh lebih besar dari tanggal "Sampai".');
-      setLoading(false);
-      return;
-    }
-    setRangeError(null);
-    setLoading(true);
-    try {
-      const [sumRes, listRes] = await Promise.all([
-        api.getReportSummary({
-          from: r.from,
-          to: r.to,
-          imei: imei || undefined,
-          eventCode: eventCode || undefined,
-          category: category || undefined,
-          severity: severity || undefined,
-          validation: validation || undefined,
-          status: status || undefined,
-        }),
-        api.getAlarms({
-          from: r.from,
-          to: r.to,
-          imei: imei || undefined,
-          category: category || undefined,
-          severity: severity || undefined,
-          validation: validation || undefined,
-          eventCode: eventCode || undefined,
-          status: status || undefined,
-          page,
-          limit: 20,
-        }),
-      ]);
-      setSummary(sumRes.data);
-      if (!eventCode) {
-        setEventOptions(sumRes.data.byEvent || []);
+  const blockingLoading = activeBlockingCount > 0;
+  const loading = blockingLoading || activeSilentCount > 0;
+
+  const loadReport = useCallback(
+    async (silent = false) => {
+      const r = computeRange(appliedPreset, appliedCustomFrom, appliedCustomTo);
+      if (r.invalidOrder) {
+        setRangeError('Tanggal "Dari" tidak boleh lebih besar dari tanggal "Sampai".');
+        return;
       }
-      setTableData(listRes);
-    } catch (err) {
-      console.error('Report load failed:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [preset, customFrom, customTo, imei, category, severity, validation, eventCode, status, page]);
+      setRangeError(null);
+      const seq = ++requestSeqRef.current;
 
+      if (silent) {
+        setActiveSilentCount((c) => c + 1);
+      } else {
+        blockingCountRef.current += 1;
+        setActiveBlockingCount(blockingCountRef.current);
+      }
+
+      try {
+        const [sumRes, listRes] = await Promise.all([
+          api.getReportSummary({
+            from: r.from,
+            to: r.to,
+            imei: imei || undefined,
+            eventCode: eventCode || undefined,
+            category: category || undefined,
+            severity: severity || undefined,
+            validation: validation || undefined,
+            status: status || undefined,
+          }),
+          api.getAlarms({
+            from: r.from,
+            to: r.to,
+            imei: imei || undefined,
+            category: category || undefined,
+            severity: severity || undefined,
+            validation: validation || undefined,
+            eventCode: eventCode || undefined,
+            status: status || undefined,
+            page,
+            limit: 20,
+          }),
+        ]);
+        // Abaikan response lama jika ada request lebih baru yang sudah jalan
+        if (seq !== requestSeqRef.current) return;
+        setSummary(sumRes.data);
+        if (!eventCode) {
+          setEventOptions(sumRes.data.byEvent || []);
+        }
+        setTableData(listRes);
+      } catch (err) {
+        console.error('Report load failed:', err);
+      } finally {
+        if (silent) {
+          setActiveSilentCount((c) => Math.max(0, c - 1));
+        } else {
+          blockingCountRef.current = Math.max(0, blockingCountRef.current - 1);
+          setActiveBlockingCount(blockingCountRef.current);
+        }
+      }
+    },
+    [
+      appliedPreset,
+      appliedCustomFrom,
+      appliedCustomTo,
+      manualFetchSeq,
+      imei,
+      category,
+      severity,
+      validation,
+      eventCode,
+      status,
+      page,
+    ]
+  );
+
+  const loadReportRef = useRef(loadReport);
+  loadReportRef.current = loadReport;
+
+  // Fetch utama (dengan overlay layar penuh) saat user mengganti preset/filter/halaman, klik Refresh, atau menerapkan custom range
   useEffect(() => {
-    loadReport();
-  }, [loadReport, refreshToken]);
+    loadReport(false);
+  }, [loadReport]);
 
-  const range = computeRange(preset, customFrom, customTo);
+  // Refresh silent di latar belakang saat ada alarm baru / update SSE (tidak pernah mengganggu / membatalkan loading screen)
+  useEffect(() => {
+    if (refreshToken === lastRefreshTokenRef.current) return;
+    lastRefreshTokenRef.current = refreshToken;
+    // Jika user sedang menjalankan blocking load, jangan tumpuk request silent
+    if (blockingCountRef.current > 0) return;
+    loadReportRef.current(true);
+  }, [refreshToken]);
+
+  const range = computeRange(appliedPreset, appliedCustomFrom, appliedCustomTo);
   const exportUrl = api.getCsvExportUrl({
     from: range.from,
     to: range.to,
@@ -336,14 +390,20 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
               <button
                 key={k}
                 onClick={() => {
-                  if (k === 'custom' && !customFrom && !customTo) {
-                    const now = new Date();
-                    const start = new Date(now);
-                    start.setHours(0, 0, 0, 0);
-                    setCustomFrom(toLocalDateTimeInput(start));
-                    setCustomTo(toLocalDateTimeInput(now));
+                  if (k === 'custom') {
+                    if (!customFrom && !customTo) {
+                      const now = new Date();
+                      const start = new Date(now);
+                      start.setHours(0, 0, 0, 0);
+                      setCustomFrom(toLocalDateTimeInput(start));
+                      setCustomTo(toLocalDateTimeInput(now));
+                    }
+                    setPreset('custom');
+                    return;
                   }
                   setPreset(k);
+                  setAppliedPreset(k);
+                  setManualFetchSeq((n) => n + 1);
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
@@ -359,10 +419,16 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
 
           <div className="flex items-center gap-2 flex-wrap">
             <button
-              onClick={loadReport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              onClick={() => setManualFetchSeq((n) => n + 1)}
+              disabled={blockingLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-70 cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+              {loading ? (
+                <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              Refresh
             </button>
             <a
               href={exportUrl}
@@ -497,6 +563,10 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
               onApply={(nextFrom, nextTo) => {
                 setCustomFrom(nextFrom);
                 setCustomTo(nextTo);
+                setAppliedCustomFrom(nextFrom);
+                setAppliedCustomTo(nextTo);
+                setAppliedPreset('custom');
+                setManualFetchSeq((n) => n + 1);
                 setPage(1);
               }}
             />
@@ -529,12 +599,12 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
         </div>
       </div>
 
-      {/* Subtle Loading Bar saat memuat periode */}
-      {loading && (
-        <div className="no-print h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-          <div className="h-full w-1/3 bg-sky-500 animate-pulse rounded-full" />
-        </div>
-      )}
+      {/* Full-Screen Loading Overlay hanya untuk aksi user (bukan refresh silent dari SSE alarm) */}
+      <FullScreenLoader
+        open={blockingLoading}
+        label={summary ? 'Memperbarui laporan & analitik...' : 'Memuat laporan & analitik periode...'}
+        sublabel="Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada"
+      />
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

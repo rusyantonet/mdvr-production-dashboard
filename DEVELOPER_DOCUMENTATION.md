@@ -1,7 +1,8 @@
 # MDVR Production Fleet Dashboard & Safety Reporting — Developer Handover Documentation
 
-> **Versi Dokumen:** 1.0 (Handover Tahap Development)  
+> **Versi Dokumen:** 2.0 (Handover Tahap Development — UI/UX Redesign, PWA, Custom Loading & Audio Alerts, Audit Hardening)  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
+> **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
 > **Target Pembaca:** Backend Engineer, Frontend Engineer, DevOps / GIS Engineer yang melanjutkan pengembangan & deployment aplikasi.
 
 ---
@@ -29,11 +30,12 @@
 Aplikasi dibangun dengan pola **BFF (Backend-for-Frontend)** menggunakan **Node.js** + **SQLite (built-in `node:sqlite`)** di sisi server, serta **React + TypeScript + Vite + Tailwind CSS v4** di sisi frontend. Server Node.js sekaligus melayani API, realtime event stream (SSE), proxy media MDVR (foto & video transcoding), dynamic XYZ tile server untuk peta drone **GeoTIFF/COG**, dan static production SPA (`web/dist`).
 
 **Tujuan utama platform:**
-- Menyediakan tampilan *control room* modern untuk memantau alarm keselamatan (**DMS, ADAS, BSD, Overspeed**) secara realtime.
+- Menyediakan tampilan *control room* modern (Desktop, Mobile, & installable **PWA**) untuk memantau alarm keselamatan (**DMS, ADAS, BSD, Overspeed**) secara realtime.
 - Mendukung **multi-account** langsung menggunakan kredensial akun MS06 (data unit, alarm, media, dan custom map terisolasi penuh per akun).
-- Memungkinkan dispatcher melakukan **Validasi Alarm 2 Arah (True Alarm / False Alarm)** langsung dari platform baru dan otomatis tersinkronisasi ke server MS06 Production.
-- Menampilkan **analitik keselamatan mendalam** (Jam Rawan DMS, Shift Siang vs Malam, Escalation Fatigue Berulang, Safety Scorecard, Tren Harian, dan Kecepatan/Overspeed).
+- Memungkinkan dispatcher melakukan **Validasi Alarm 2 Arah (True Alarm / False Alarm)** langsung dari platform baru (dengan shortcut keyboard `T`/`F` & Auto-Next) dan otomatis tersinkronisasi ke server MS06 Production.
+- Menampilkan **analitik keselamatan mendalam** dengan kalender custom tanggal + jam (Jam Rawan DMS, Shift Siang vs Malam, Escalation Fatigue Berulang, Safety Scorecard, Tren Harian, dan Kecepatan/Overspeed).
 - Menampilkan posisi armada pada **Live Fleet Map** dengan dukungan **Multi-Layer Custom GeoTIFF / COG** (ortofoto drone tambang berukuran ratusan MB) yang otomatis terload sesuai akun aktif.
+- Menyediakan pengalaman visual & notifikasi siap produksi: **Custom Mechanical Pendulum Full-Screen Loader** berlogo MS06, **`react-loading-indicators`** di semua komponen inline, dan **Custom Audio Alerts** (`.mp3`/`.wav`/`.ogg`/`.m4a`) yang dapat diganti tanpa rebuild.
 
 ---
 
@@ -69,6 +71,9 @@ Aplikasi dibangun dengan pola **BFF (Backend-for-Frontend)** menggunakan **Node.
 | **Charts / Analytics** | `recharts` | `^2.15.3` | LineChart, BarChart, ComposedChart untuk tren alarm, shift, & kecepatan |
 | **Interactive Map** | `leaflet` + `@types/leaflet` | `^1.9.4` / `^1.9.18` | Peta armada realtime + multi-layer XYZ Custom GeoTIFF overlays |
 | **Icons** | `lucide-react` | `^0.511.0` | Ikon UI konsisten & ringan |
+| **Toast Notifications** | `sonner` | `^2.0.8` | Notifikasi feedback aksi non-blocking (sync, validasi, upload map) |
+| **Loading Indicators** | `react-loading-indicators` + HTML5 Canvas | `^1.0.1` | Indikator inline (`ThreeDot`, `OrbitProgress`) + 3-DOF Brand Pendulum Canvas untuk full-screen overlay |
+| **Typography & PWA** | Google Fonts + Web App Manifest + Service Worker | Native | `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), installable Desktop & Mobile PWA |
 
 ---
 
@@ -96,27 +101,37 @@ mdvr-production-dashboard/
 │   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder
 │   └── devMediaCacheCleanup.js   # [DEV ONLY] Auto-hapus cache media > 1 hari (HAPUS SAAT DEPLOYMENT!)
 └── web/
-    ├── index.html                # HTML shell (default class="dark")
+    ├── index.html                # HTML shell (default class="dark", PWA meta tags, Plus Jakarta Sans & JetBrains Mono)
     ├── vite.config.ts            # Vite proxy (/api -> :4000) & manualChunks (charts, map)
+    ├── public/
+    │   ├── manifest.webmanifest  # PWA Web App Manifest (standalone, icons, theme)
+    │   ├── sw.js                 # Service Worker PWA (bypass /api/* & /sounds/*, Network-First HTML, Cache-First assets)
+    │   ├── icons/                # Ikon PWA (icon.svg, icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png)
+    │   └── sounds/               # Custom audio notifikasi popup (.mp3/.wav/.ogg/.m4a) — hot-swappable tanpa rebuild + README.txt
     ├── dist/                     # Hasil build production SPA (dilayani oleh server/index.js)
     └── src/
-        ├── main.tsx              # Entry point React 19
-        ├── index.css             # Tailwind v4 + Leaflet CSS overrides (fix plus-lighter bug)
+        ├── main.tsx              # Entry point React 19 + registrasi Service Worker PWA
+        ├── index.css             # Tailwind v4 + font tokens + modal/drawer animations + Leaflet CSS overrides
         ├── types.ts              # Definisi interface TypeScript (Alarm, FleetDevice, ReportSummary, CustomMap)
         ├── api.ts                # HTTP client + chunked upload GeoTIFF (8 MB/chunk + progress/abort)
-        ├── App.tsx               # Auth gate, SSE subscriber, auto-load custom maps, toasts 60s, navigasi
+        ├── App.tsx               # Auth gate, SSE subscriber, auto-load custom maps, toasts 60s (pause-on-hover), mobile bottom nav
         ├── utils/
-        │   ├── format.ts         # Mapping label 122 event, kategori, badge warna, formatter waktu
-        │   └── sound.ts          # Web Audio API alert beep untuk alarm baru
+        │   ├── format.ts         # Mapping label 122 event, kategori, jaringan resmi MS06, badge warna, formatter waktu
+        │   └── sound.ts          # Pemutar audio custom (/sounds/manifest.json) per severity + fallback Web Audio API synth
         └── components/
-            ├── LoginPage.tsx             # Halaman login per akun MS06
-            ├── LiveOperationsView.tsx    # Feed alarm 24j, escalation banner, KPI, bulk ACK/validate, map card
-            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm, foto/video, Review Mode + Auto-Next, validasi 2 arah
-            ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, multi-layer GeoTIFF
-            ├── CustomMapManagerModal.tsx # Modal upload GeoTIFF, toggle multi-layer, opacity, urutan, zoom, hapus
+            ├── AppLoader.tsx             # Reusable loader (AppLoader, InlineButtonLoader, FullScreenLoader via Portal)
+            ├── BrandPendulumLoader.tsx   # Animasi HTML5 Canvas 3-DOF Triple Pendulum berlogo MS06 (740x740 1:1 HiDPI)
+            ├── LoginPage.tsx             # Split-screen login page per akun MS06 + tombol Install PWA
+            ├── LiveOperationsView.tsx    # 6 KPI cards sejajar, feed alarm (+100 Load More), escalation banner, bulk ACK/validate, map card
+            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm, foto/video, sticky validation footer (T/F), Review Mode + Auto-Next
+            ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, legend, multi-layer GeoTIFF
+            ├── CustomMapManagerModal.tsx # Drag-and-drop upload GeoTIFF, toggle multi-layer, opacity, urutan, zoom, custom confirm hapus
+            ├── DateTimeRangePicker.tsx   # Kalender interaktif custom tanggal + jam/menit + preset shift untuk Reports
+            ├── PwaInstallButton.tsx      # Tombol Install App (Chrome/Edge/Android) & panduan Add to Home Screen iOS Safari
+            ├── SignalBars.tsx            # Visualisasi 4-bar kekuatan sinyal GSM/WiFi/Ethernet
             ├── SnapshotThumbnail.tsx     # Komponen thumbnail anti-broken-icon + auto-retry upload tertunda
-            ├── ReportsView.tsx           # Dashboard analitik & reporting lengkap + CSV export + print
-            └── FleetView.tsx             # Tabel status detail seluruh armada
+            ├── ReportsView.tsx           # Dashboard analitik & reporting (isolated blocking vs silent SSE load) + CSV export + print
+            └── FleetView.tsx             # Tabel status detail seluruh armada dengan SignalBars & Jaringan / Signal resmi MS06
 ```
 
 ---
@@ -125,23 +140,37 @@ mdvr-production-dashboard/
 
 ### 4.1 Autentikasi Multi-Account & Isolasi Data
 - Login melalui `POST /api/auth/login` memverifikasi kredensial langsung ke **MS06 OpenAPI** (`/openapi/api/Login`) sekaligus menyiapkan sesi **MS06 Web API** (`/Login/UserLoginWithCaptcha`, JWT + `x-account`).
-- Cookie sesi `ms06_sid` diset `HttpOnly; SameSite=Lax` dengan masa aktif default 12 jam (`SESSION_TTL_MS`).
+- Cookie sesi `ms06_sid` diset `HttpOnly; SameSite=Lax` (dan otomatis menambahkan flag `Secure` ketika berjalan melalui HTTPS / reverse proxy `x-forwarded-proto: https`) dengan masa aktif default 12 jam (`SESSION_TTL_MS`).
 - Setiap akun yang login memiliki instance `ProductionBridge` (polling & SSE) sendiri di memori.
 - **Proteksi Lintas Akun (`401` & `403`):**
   - Endpoint `/api/media/download` memverifikasi bahwa `imei` termasuk dalam daftar perangkat milik sesi aktif.
   - Endpoint `/api/custom-maps/*` selalu memfilter query berdasarkan `user_id = session.userId`.
 
-### 4.2 Sinkronisasi Armada & Status Online/Offline
-- Polling berjalan setiap `15 detik` (`POLL_INTERVAL_MS`) per sesi aktif.
+### 4.2 Sinkronisasi Armada, Status Online/Offline & Pemetaan Jaringan Resmi MS06
+- Polling berjalan setiap `15 detik` (`POLL_INTERVAL_MS`) per sesi aktif; daftar tracker (`GET /openapi/api/Tracker`) otomatis di-refresh setiap 10 menit (`lastTrackersSyncAt`) sehingga unit baru langsung terbaca tanpa logout.
 - Status **Online / Offline** mengambil langsung field `lastLoc.online` dari MS06 Web API (`POST /Location/GetAllLastLocations`) sehingga **100% identik** dengan platform MS06 Production (fallback ke `ONLINE_THRESHOLD_MS` hanya jika endpoint Web API sedang tidak mengembalikan data).
+- **Pemetaan Jenis Jaringan Resmi MS06** (`normalizeNetworkType` di `server/ms06Client.js` & `formatNetworkType` di `web/src/utils/format.ts`):
+  - `0` → **`No network`**
+  - `1` → **`Mobile network`** (prioritaskan string detail dari MS06 seperti `Mobile network(FDD LTE)` / `Mobile network(TDD LTE)` bila tersedia)
+  - `2` → **`WIFI`**
+  - `3` → **`Ethernet`**
+  - Ditampilkan di seluruh UI dan CSV export dengan label **`Jaringan / Signal`** lengkap dengan indikator 4-bar (`SignalBars.tsx`).
+- **Deduplikasi SSE & Proteksi Memori:** `ProductionBridge` memakai signature `_buildAlarmSig()` untuk mencegah broadcast SSE ganda, serta *pruning* otomatis map in-memory (`seenAlarmKeys`, `mediaReadyAt`, `snapshotPrefetchAttempted`) agar penggunaan RAM stabil dalam operasi 24/7.
 
-### 4.3 Scope Kategori Alarm (Ketat)
+### 4.3 Scope Kategori Alarm & Invarian Konsistensi KPI
 - Hanya **4 kategori keselamatan** yang masuk dan diproses oleh platform (`ALLOWED_ALARM_CATEGORIES` di `server/ms06Client.js`):
   1. **`DMS`** (Driver Monitoring System — kantuk, menguap, merokok, telepon, distraksi, kamera tertutup, dll.)
   2. **`ADAS`** (Advanced Driver Assistance — FCW, LDW, HMW, PCW, dll.)
   3. **`BSD`** (Blind Spot Detection — kode `669–672`, dievaluasi **sebelum** rentang DMS `655–673` di `getAlarmCategory()`)
-  4. **`OVERSPEED`** (Pelanggaran batas kecepatan)
+  4. **`OVERSPEED`** (Pelanggaran batas kecepatan — kode `19`)
 - Event non-safety / device event (ACC On/Off, Heartbeat, Low Battery, dll.) otomatis disaring di `syncNow()` dan `fetchAlarmsForRange()`.
+- Penamaan event sudah dinormalisasi penuh termasuk koreksi `HARSH_BRAKING`, `FATIGUE_DRIVING`, `SPEED_RECOVERY`, dan `TOO_CLOSE_VEHICLE_AHEAD`.
+- **6 Kartu KPI Live Operations (`LiveOperationsView.tsx`) & Invarian Konsistensi:**
+  - Terdiri dari **6 kartu** (`lg:grid-cols-6`): **Unit Online**, **Unit Offline**, **Alarm Open**, **Kritis Open**, **Overspeed (24j)**, dan **Belum Validasi**.
+  - Batas bawah kolom kiri (Live Map + Daftar Unit) dan kolom kanan (Alarm Feed) disejajarkan pada layar lebar (`xl:h-[820px]` flex layout).
+  - `/api/alarms` dipanggil dengan `limit: 5000` dan mengembalikan ringkasan konsisten (`open`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`).
+  - Mengklik kartu KPI (mis. **Kritis Open**, **Overspeed**, atau **Belum Validasi**) otomatis me-reset sub-filter yang bentrok sehingga angka di kartu KPI **selalu 100% cocok** dengan daftar alarm yang tampil.
+  - Tombol **Ack Semua Open** & **Validasi Massal** menghitung `scopedOpenCount` / `scopedUnvalidatedCount` sesuai unit yang sedang dipilih; daftar alarm feed memakai paginasi **Muat +100 Lagi** agar tetap responsif saat volume alarm tinggi.
 
 ### 4.4 Workflow Dispatcher & Validasi Alarm 2 Arah (Sync MS06)
 - **Status Lokal (`alarm_workflow.status`):**
@@ -150,9 +179,10 @@ mdvr-production-dashboard/
   - `resolved`: Sudah selesai ditangani (otomatis menjadi `resolved` saat alarm divalidasi True/False).
 - **Validasi 2 Arah (`true_alarm` / `false_alarm`):**
   - **Write ke MS06:** Klik **True Alarm** (`is_misinformation: false`) atau **False Alarm** (`is_misinformation: true`) di platform baru akan mengirim `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` ke MS06 Production, lalu menyimpan status + `ms06_synced_at` ke SQLite.
-  - **Read-back dari MS06:** Saat sync, `getValidatedAlarmsFromReport()` memanggil `GET /Report/Alarm/Total` (dengan header `X-Imeis`) untuk menarik alarm yang divalidasi dari platform MS06 lama (`Confirmed (Valid)(...)` / `Confirmed (False Alarm)(...)`) dan menyinkronkannya ke SQLite via `syncFromMs06Handlers()`.
+  - **Read-back dari MS06:** Saat sync, `getValidatedAlarmsFromReport()` memanggil `GET /Report/Alarm/Total` (dengan header `X-Imeis`, pencocokan status validasi *case-insensitive*) untuk menarik alarm yang divalidasi dari platform MS06 lama (`Confirmed (Valid)(...)` / `Confirmed (False Alarm)(...)`) dan menyinkronkannya ke SQLite via `syncFromMs06Handlers()`.
   - **Validasi Massal (Bulk Validate):** `POST /api/alarms/bulk-validate` menggunakan concurrency pool 8 worker untuk memvalidasi banyak alarm sekaligus ke MS06.
-- **Review Mode & Auto-Next:** Di `AlarmDetailDrawer`, dispatcher bisa menekan `Alt + ←/→` untuk berpindah antar alarm, mengaktifkan toggle **Auto-Next** agar otomatis pindah ke alarm belum tervalidasi berikutnya setelah klik True/False, dan `Esc` untuk menutup.
+- **Sticky Validation Footer, Review Mode & Keyboard Shortcuts:** Di `AlarmDetailDrawer.tsx`, footer validasi selalu menempel di bawah layar saat meninjau foto/video; mendukung shortcut **`T`** (True Alarm), **`F`** (False Alarm), **`Alt + ←/→`** (pindah alarm), toggle **Auto-Next**, dan **`Esc`** untuk menutup, sambil mempertahankan nama operator yang sedang aktif.
+- **Alarm Popup Toast 60 Detik (Pause-on-Hover):** Toast notifikasi alarm realtime di `App.tsx` memiliki progress bar countdown 60 detik yang **otomatis jeda (`PAUSE`)** saat kursor diarahkan ke atas toast.
 
 ### 4.5 Penanganan Media MDVR Tertunda (Delayed Upload)
 - Perangkat MDVR mengirim paket TCP alarm lebih dulu daripada upload foto/video via FTP (delay 5–60 detik).
@@ -169,12 +199,16 @@ mdvr-production-dashboard/
   - Memicu banner eskalasi & badge **`FATIGUE RISK`** pada unit apabila terjadi **`>= 2` kejadian dalam `30` menit** (`FATIGUE_ESCALATION_THRESHOLD`, `FATIGUE_ESCALATION_WINDOW_MIN`).
 
 ### 4.7 Analitik & Reporting (`ReportsView.tsx`)
-- Filter periode custom (preset 24 Jam, 7 Hari, 30 Hari, Custom Date), Unit, Kategori, Severity, dan Status Validasi.
-- **KPI Validasi & AI Accuracy:** Total Alarm, Open/Handled Rate, True vs False Alarm, Akurasi AI (`True / (True + False)`).
+- **Pemilih Rentang Tanggal & Jam Interaktif (`DateTimeRangePicker.tsx`):** Preset *Hari Ini*, *24 Jam*, *3 Hari*, *7 Hari*, *14 Hari*, *30 Hari*, dan **Custom** dengan kalender 2-klik + pemilih jam/menit + shortcut shift (*Seharian*, *Shift Siang*, *Shift Malam*, *Sampai Sekarang*).
+  - Mengklik tombol **Custom** hanya membuka kalender tanpa memunculkan loading screen; data baru dimuat setelah operator menekan **Terapkan**.
+  - Validasi backend & frontend menolak rentang terbalik (`from > to` → HTTP `400`).
+- **Filter Multi-Dimensi Tersinkron Penuh:** Filter Unit (`imei`), Kategori, Jenis Event (`eventCode`), Severity, Status Validasi, dan Status Lokal (`status`) seluruhnya ikut diteruskan ke `/api/reports/summary`, `/api/alarms`, dan `/api/reports/export.csv`.
+- **Isolasi Blocking Load vs Silent SSE Refresh:** `ReportsView.tsx` memisahkan `activeBlockingCount` (aksi eksplisit user seperti preset, filter, **Terapkan**, **Refresh**) dan `activeSilentCount` (refresh latar belakang dari SSE popup alarm) plus `requestSeqRef` anti-race-condition, sehingga popup alarm tidak pernah memicu loading screen ataupun mengganggu/menggagalkan aksi klik user.
+- **KPI Validasi & AI Accuracy:** Total Alarm, Open/Handled Rate (`handledRatePct: null` saat 0 alarm agar tidak menyesatkan), True vs False Alarm, Akurasi AI (`True / (True + False)`).
 - **Analitik Jam Rawan DMS & Shift Siang vs Malam:** Menggunakan zona waktu operasional WITA (`UTC+8`, `TIMEZONE_OFFSET_HOURS=8`), Shift Siang `06:00–18:00`, Shift Malam `18:00–06:00` *(catatan terminologi: bagian ini menggunakan istilah **DMS**, tidak mencampur istilah "Fatigue/Kantuk" dengan "DMS")*.
 - **Safety Scorecard Armada** per unit.
 - **Tren Agregat Alarm Harian** (Recharts `LineChart` — catatan teknis Recharts v2: `<Line>` harus menjadi direct child dari `<LineChart>`, jangan dibungkus React Fragment `<>...</>`).
-- **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Per Unit* & *Tren Harian* dengan highlight unit/hari yang mengalami overspeed).
+- **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Per Unit* & *Tren Harian* dengan highlight unit/hari yang mengalami overspeed; periode historis tanpa data kecepatan mengembalikan `maxSpeedKmh: 0`).
 - **Export CSV** (`/api/reports/export.csv`) & Print Report.
 
 ### 4.8 Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
@@ -187,7 +221,25 @@ mdvr-production-dashboard/
     - Menggunakan `readRGB()` untuk konversi warna **YCbCr (JPEG-compressed COG) → True RGB**.
     - Memasangkan setiap level overview RGB dengan **1-bit Transparency Mask IFD** (`NewSubfileType & 4` / `PhotometricInterpretation = 4`) sehingga area luar polygon drone 100% transparan.
     - Resampling **Bilinear** + 17×17 projected control grid per tile (cepat ~35–45 ms cold render, ~1 ms dari disk cache `cache/map-tiles/v2/`).
-  - User dapat mengaktifkan beberapa layer sekaligus, mengatur **Opacity (10%–100%)**, urutan tumpukan (**▲/▼**), dan **Zoom ke Layer**. Semua status tersimpan di SQLite dan otomatis terload saat user tersebut login kembali.
+  - User dapat mengaktifkan beberapa layer sekaligus, mengatur **Opacity (10%–100%)**, urutan tumpukan (**▲/▼**), **Zoom ke Layer**, upload via **Drag & Drop**, serta modal konfirmasi hapus custom (tanpa `window.confirm` browser). Semua status tersimpan di SQLite dan otomatis terload saat user tersebut login kembali.
+
+### 4.9 Sistem Loading 2-Tier, UI/UX Modern & Custom Audio Alerts
+- **Desain UI/UX:** Tipografi `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), split-screen `LoginPage.tsx`, navigasi bottom-bar responsif pada layar mobile/tablet, serta toast aksi `sonner`.
+- **Arsitektur Loading 2-Tier (`AppLoader.tsx` & `BrandPendulumLoader.tsx`):**
+  1. **Full-Screen Loading Overlay (`FullScreenLoader`):** Di-render langsung ke `document.body` via **`ReactDOM.createPortal`** (`position: fixed; inset: 0; z-index: 9999`, tanpa kotak pembatas, mengunci scroll body, durasi tampil minimum `260ms` agar bebas flicker/swallowed frames). Menampilkan **`BrandPendulumLoader.tsx`** — simulasi fisika HTML5 Canvas 3-DOF *Triple Mechanical Pendulum* (adaptasi `iconPlay.ts`) dengan pivot **emblem logo ShieldAlert MS06**, palet warna brand, interaksi *"Click to kick"*, skala HiDPI `devicePixelRatio`, dan canvas persegi **`740×740` (1:1)** agar ayunan 360° tidak pernah terpotong di sisi mana pun.
+  2. **Inline & Non-Blocking Loaders (`AppLoader` / `InlineButtonLoader`):** Menggunakan **`react-loading-indicators`** (`ThreeDot`, `OrbitProgress`) pada tombol aksi, thumbnail/preview foto (`SnapshotThumbnail.tsx`), dan pill loading tile peta (`FleetMap.tsx`).
+- **Custom Suara Notifikasi Popup (`web/public/sounds/` + `web/src/utils/sound.ts`):**
+  - Operator/admin cukup menaruh file audio `.mp3`, `.wav`, `.ogg`, atau `.m4a` di `web/public/sounds/` — **langsung aktif tanpa `npm run build`**.
+  - Server menyediakan manifest dinamis `GET /sounds/manifest.json` (cache-busted `?v=<mtimeMs>`) dan melayani `/sounds/<file>` langsung dari disk.
+  - Prioritas otomatis per severity: `critical.*`, `high.*`, `medium.*`, `low.*` → fallback `alarm.*` / `default.*` → fallback file audio pertama yang ditemukan → fallback Web Audio API synth.
+  - Mengaktifkan tombol speaker di header langsung memainkan preview suara custom terbaru (`previewAlarmSound`).
+
+### 4.10 Progressive Web App (PWA — Desktop & Mobile Installable)
+- Aplikasi dapat di-install layaknya aplikasi native di **Windows/macOS (Chrome/Edge)**, **Android (Chrome)**, dan **iOS (Safari → Add to Home Screen)** melalui tombol **Install App** (`PwaInstallButton.tsx`) di header maupun halaman login.
+- **Konfigurasi PWA:**
+  - `web/public/manifest.webmanifest` (`display: standalone`, ikon standard & maskable `192px` / `512px`, `apple-touch-icon.png`).
+  - `web/public/sw.js` menerapkan **Network-First** untuk HTML navigasi dan **Cache-First** untuk aset hashed `/assets/*` & `/icons/*`, serta **secara ketat tidak pernah meng-intercept `/api/*` maupun `/sounds/*`** agar SSE realtime, autentikasi, media MDVR, tile GeoTIFF, dan custom audio selalu fresh.
+  - `server/index.js` melayani `.webmanifest` & `sw.js` dengan header `Cache-Control: no-cache, no-store, must-revalidate` agar pembaruan versi PWA langsung terdeteksi browser.
 
 ---
 
@@ -387,13 +439,13 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `GET` | `/api/health` | Status kesehatan BFF, waktu sync terakhir, statistik ringkas |
 | `POST` | `/api/sync` | Paksa sinkronisasi segera ke MS06 untuk sesi aktif |
 | `GET` | `/api/fleet` | Daftar unit armada, status online akurat MS06, dan daftar `escalations` fatigue aktif |
-| `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`imei`, `category`, `severity`, `status`, `validation`, `search`, pagination) |
+| `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`imei`, `category`, `severity`, `status`, `validation`, `eventCode`, `search`, pagination; `summary` memuat `open`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`) |
 | `PATCH` | `/api/alarms/item/:alarmKey` | Update status lokal (`open` / `acknowledged` / `resolved`) & catatan |
 | `POST` | `/api/alarms/item/:alarmKey/validate` | Validasi 2 arah True/False Alarm ke MS06 + update lokal |
 | `POST` | `/api/alarms/bulk-acknowledge` | Acknowledge massal alarm berstatus `open` |
 | `POST` | `/api/alarms/bulk-validate` | Validasi massal True/False Alarm ke MS06 (8-worker pool) |
-| `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (KPI, shift, hourly DMS, daily trend, speed/overspeed, scorecard) |
-| `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV |
+| `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (mendukung filter `from`, `to`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` → `400`) |
+| `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV (kolom `Jaringan / Signal` resmi MS06) |
 | `GET` | `/api/media/download` | Proxy & cache foto/video MDVR (`?imei=...&file=...&playable=1&download=1`), proteksi `403` lintas akun |
 | `GET` | `/api/custom-maps` | Daftar seluruh layer GeoTIFF milik akun aktif |
 | `POST` | `/api/custom-maps/upload/init` | Inisiasi chunked upload GeoTIFF (mengembalikan `uploadId` & `chunkSize`) |
@@ -404,6 +456,8 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `DELETE` | `/api/custom-maps/:id` | Hapus layer GeoTIFF dari DB, disk, dan cache tile |
 | `GET` | `/api/custom-maps/:id/tiles/:z/:x/:y.png` | Dynamic XYZ tile PNG (`256×256`) hasil render GeoTIFF milik user aktif |
 | `GET` | `/api/stream` | Server-Sent Events (SSE) realtime (`connected`, `alarm`, `alarm_updated`, `fleet_update`) |
+| `GET` | `/sounds/manifest.json` | Daftar dinamis file audio custom di `web/public/sounds/` (tanpa auth, `Cache-Control: no-store`) |
+| `GET` | `/sounds/:filename` | Stream file audio custom (`.mp3`/`.wav`/`.ogg`/`.m4a`, proteksi path traversal, `404` jika tidak ada) |
 
 ### 7.2 Integrasi Upstream Meitrack MS06 (`server/ms06Client.js`)
 | Jenis | Method & Path MS06 | Catatan Teknis Penting |
@@ -444,6 +498,7 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `CUSTOM_MAPS_DIR` | `./data/custom-maps` | Lokasi penyimpanan file GeoTIFF per user |
 | `CUSTOM_MAP_TILES_DIR` | `./cache/map-tiles` | Lokasi cache PNG tile GeoTIFF |
 | `CUSTOM_MAP_MAX_FILE_MB` | `2048` | Batas maksimal ukuran per file GeoTIFF (MB) |
+| `CUSTOM_SOUNDS_DIR` | `./web/public/sounds` | Direktori file audio notifikasi popup custom (`.mp3`/`.wav`/`.ogg`/`.m4a`) |
 | `WEB_DIST_DIR` | `./web/dist` | Direktori static build frontend SPA |
 | `MEDIA_CACHE_CLEANUP_ENABLED` | `true` *(DEV)* | **[DEV ONLY]** Hapus fitur ini saat deployment! |
 | `MEDIA_CACHE_MAX_AGE_DAYS` | `1` *(DEV)* | **[DEV ONLY]** Umur maksimal cache media saat development (1 hari) |
@@ -492,12 +547,12 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 > Di production, manajemen retensi media sebaiknya mengikuti kebijakan audit keselamatan perusahaan (misal arsip ke Object Storage / S3 / MinIO atau retensi jangka panjang sesuai regulasi tambang).
 
 ### Checklist Keamanan & Operasional Production Lainnya
-- [ ] **HTTPS / Reverse Proxy:** Pasang Nginx / Caddy / Cloudflare Tunnel Named Route dengan sertifikat TLS valid di depan Node.js (`127.0.0.1:4000`).
-- [ ] **Cookie `Secure`:** Tambahkan flag `Secure` pada `buildSessionCookie()` di `server/sessionManager.js` begitu aplikasi berjalan penuh di belakang HTTPS.
-- [ ] **Reverse Proxy Timeout & SSE:** Pada Nginx, matikan buffering untuk `/api/stream` (`proxy_buffering off; proxy_read_timeout 3600s;`) dan set `client_max_body_size 32M;` (cukup untuk chunk 8 MB GeoTIFF).
+- [ ] **HTTPS / Reverse Proxy & PWA:** Pasang Nginx / Caddy / Cloudflare Tunnel Named Route dengan sertifikat TLS valid di depan Node.js (`127.0.0.1:4000`). HTTPS sekaligus menjadi syarat agar fitur **Install App (PWA)** & Service Worker aktif di semua perangkat.
+- [ ] **Header `X-Forwarded-Proto` untuk Cookie `Secure`:** `buildSessionCookie()` sudah otomatis menyertakan flag `Secure` jika `req.socket.encrypted` atau header `x-forwarded-proto: https` terdeteksi — pastikan reverse proxy (Nginx/Caddy) mengirim `proxy_set_header X-Forwarded-Proto $scheme;`.
+- [ ] **Reverse Proxy Timeout, SSE & Sounds:** Pada Nginx, matikan buffering untuk `/api/stream` (`proxy_buffering off; proxy_read_timeout 3600s;`), set `client_max_body_size 32M;` (cukup untuk chunk 8 MB GeoTIFF), dan pastikan `/sounds/manifest.json` serta `/sw.js` tidak di-cache oleh proxy.
 - [ ] **Process Manager:** Jalankan aplikasi menggunakan `PM2` atau `systemd` dengan auto-restart (`single instance` selama masih memakai SQLite lokal + in-memory `SessionManager`).
 - [ ] **SSL Verification Upstream:** Set `MS06_STRICT_SSL=true` apabila server MS06 menggunakan sertifikat SSL valid.
-- [ ] **Backup Rutin:** Jadwalkan backup harian untuk `data/workflow.db` (gunakan `sqlite3 .backup` agar konsisten di mode WAL) dan folder `data/custom-maps/`.
+- [ ] **Backup Rutin:** Jadwalkan backup harian untuk `data/workflow.db` (gunakan `sqlite3 .backup` agar konsisten di mode WAL), folder `data/custom-maps/`, serta `web/public/sounds/` bila memakai file audio custom.
 - [ ] **Install FFmpeg di Server Production:** Pastikan binary `ffmpeg` tersedia di `PATH` server agar playback video `.avmsg` berjalan mulus.
 
 ---
@@ -544,3 +599,5 @@ Beberapa peningkatan strategis yang direkomendasikan untuk fase pengembangan ber
    - Menambahkan tabel `audit_logs` untuk mencatat histori aksi dispatcher (siapa mengubah status, memvalidasi, atau menghapus custom map) serta pemisahan hak akses *Admin Site* (boleh upload/hapus GeoTIFF) vs *Dispatcher* (hanya melihat & toggle layer).
 5. **Automated Test Suite & CI/CD:**
    - Memindahkan skrip pengujian integrasi (MS06 client, escalation logic, GeoTIFF tile engine) ke folder `tests/` menggunakan `node:test` agar mudah dijalankan otomatis di CI/CD.
+6. **PWA Phase 2 (Web Push Notification Background) & Native Wrapper Opsional:**
+   - Menambahkan VAPID Web Push API pada Service Worker (`sw.js`) agar notifikasi alarm kritis tetap masuk saat tab/browser tertutup, serta opsi pembungkusan native (Tauri untuk Desktop / Capacitor untuk Android-iOS) bila suatu saat diperlukan distribusi via Store.

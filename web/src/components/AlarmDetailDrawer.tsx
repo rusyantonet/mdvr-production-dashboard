@@ -11,7 +11,6 @@ import {
   FastForward,
   Film,
   Gauge,
-  Loader2,
   MapPin,
   RotateCcw,
   Satellite,
@@ -32,6 +31,7 @@ import {
   validationBadgeClass,
   validationLabel,
 } from '../utils/format';
+import { FullScreenLoader, InlineButtonLoader } from './AppLoader';
 import { SignalBars } from './SignalBars';
 import { SnapshotThumbnail } from './SnapshotThumbnail';
 
@@ -477,27 +477,27 @@ export function AlarmDetailDrawer({
                 <button
                   disabled={saving}
                   onClick={() => handleAction('acknowledged')}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50 cursor-pointer"
                 >
-                  <Check className="w-3.5 h-3.5" /> ACK
+                  {saving ? <InlineButtonLoader color="#ffffff" size="xs" /> : <Check className="w-3.5 h-3.5" />} ACK
                 </button>
               )}
               {alarm.status !== 'resolved' && (
                 <button
                   disabled={saving}
                   onClick={() => handleAction('resolved')}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 cursor-pointer"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Resolve
+                  {saving ? <InlineButtonLoader color="#ffffff" size="xs" /> : <CheckCircle2 className="w-3.5 h-3.5" />} Resolve
                 </button>
               )}
               {alarm.status !== 'open' && (
                 <button
                   disabled={saving}
                   onClick={() => handleAction('open')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
                 >
-                  <RotateCcw className="w-3 h-3" /> Reopen
+                  {saving ? <InlineButtonLoader color="#94a3b8" size="xs" /> : <RotateCcw className="w-3 h-3" />} Reopen
                 </button>
               )}
             </div>
@@ -544,7 +544,7 @@ export function AlarmDetailDrawer({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-600/20 disabled:opacity-50 transition cursor-pointer"
             >
               {validatingType === 'true' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <InlineButtonLoader color="#ffffff" size="sm" />
               ) : (
                 <CheckCircle2 className="w-4 h-4" />
               )}
@@ -559,7 +559,7 @@ export function AlarmDetailDrawer({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-sm shadow-rose-600/20 disabled:opacity-50 transition cursor-pointer"
             >
               {validatingType === 'false' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <InlineButtonLoader color="#ffffff" size="sm" />
               ) : (
                 <XCircle className="w-4 h-4" />
               )}
@@ -611,6 +611,21 @@ export function AlarmDetailDrawer({
           />
         </div>
       )}
+      <FullScreenLoader
+        open={validatingType !== null || saving}
+        label={
+          validatingType === 'true'
+            ? 'Mengirim Validasi True Alarm...'
+            : validatingType === 'false'
+            ? 'Mengirim Validasi False Alarm...'
+            : 'Memperbarui status alarm...'
+        }
+        sublabel={
+          validatingType !== null
+            ? 'Menyinkronkan hasil validasi ke server produksi MS06'
+            : 'Menyimpan perubahan status penanganan alarm'
+        }
+      />
     </div>
   );
 }
