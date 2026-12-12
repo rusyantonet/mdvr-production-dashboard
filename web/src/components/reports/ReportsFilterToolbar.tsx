@@ -245,9 +245,9 @@ export function ReportsFilterToolbar({
           ['#sec-dms-shift', 'Jam Rawan DMS'],
           ['#sec-charts', 'Severity & Distribusi'],
           ['#sec-validation-chart', 'True vs False'],
-          ['#sec-scorecard', 'Safety Scorecard'],
           ['#sec-daily-trend', 'Tren Harian'],
           ['#sec-speed', 'Speed & Overspeed'],
+          ['#sec-scorecard', 'Safety Scorecard'],
           ['#sec-table', 'Tabel Detail'],
         ].map(([href, label]) => (
           <a

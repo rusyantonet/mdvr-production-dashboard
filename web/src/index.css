@@ -109,4 +109,19 @@ html:not(.dark) .leaflet-container {
     background: #ffffff !important;
     color: #0f172a !important;
   }
+  #sec-scorecard {
+    overflow: visible !important;
+  }
+  #sec-scorecard > div {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  #sec-scorecard thead {
+    display: table-header-group;
+    position: static !important;
+  }
+  #sec-scorecard tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

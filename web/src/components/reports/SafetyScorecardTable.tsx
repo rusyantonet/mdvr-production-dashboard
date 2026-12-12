@@ -15,14 +15,14 @@ export function SafetyScorecardTable({
   return (
     <div
       id="sec-scorecard"
-      className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs"
+      className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden print:overflow-visible shadow-xs"
     >
       <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
             Safety Scorecard Armada ({devices.length} Unit)
           </h3>
-          <p className="text-[11px] text-slate-500">
+          <p className="no-print text-[11px] text-slate-500">
             Klik baris unit untuk memfilter seluruh laporan ke unit tersebut
           </p>
         </div>
@@ -30,15 +30,15 @@ export function SafetyScorecardTable({
           <button
             type="button"
             onClick={() => onSelectImei('')}
-            className="text-xs font-semibold text-sky-500 hover:underline cursor-pointer"
+            className="no-print text-xs font-semibold text-sky-500 hover:underline cursor-pointer"
           >
             Tampilkan Semua Unit
           </button>
         )}
       </div>
-      <div className="overflow-x-auto max-h-80">
+      <div className="overflow-x-auto max-h-80 print:max-h-none print:overflow-visible">
         <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase sticky top-0 z-10">
+          <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase sticky top-0 z-10 print:static">
             <tr>
               <th className="px-4 py-3">Unit / IMEI</th>
               <th className="px-4 py-3">Status</th>
@@ -74,7 +74,7 @@ export function SafetyScorecardTable({
                 <tr
                   key={row.imei}
                   onClick={() => onSelectImei(isSelected ? '' : row.imei)}
-                  className={`cursor-pointer transition ${
+                  className={`cursor-pointer transition print:break-inside-avoid ${
                     isSelected
                       ? 'bg-sky-50/80 dark:bg-sky-950/35'
                       : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'

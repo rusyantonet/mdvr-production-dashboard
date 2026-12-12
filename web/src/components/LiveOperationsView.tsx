@@ -446,7 +446,7 @@ export function LiveOperationsView({
         />
 
         {/* Right: Live Map + Fleet Panel */}
-        <section className="xl:col-span-5 flex flex-col gap-4 xl:h-[820px]">
+        <section className="xl:col-span-5 flex flex-col gap-4 xl:h-[calc(100vh-225px)] xl:min-h-[760px]">
           <LiveMapCard
             devices={devices}
             focusedAlarm={focusedAlarm}

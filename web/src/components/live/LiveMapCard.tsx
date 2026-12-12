@@ -72,7 +72,7 @@ export function LiveMapCard({
         focusedAlarm={focusedAlarm}
         selectedImei={selectedImei}
         darkMode={darkMode}
-        heightClass="h-80"
+        heightClass="h-80 xl:h-[38vh] xl:min-h-[320px] xl:max-h-[540px]"
         customMaps={customMaps}
         focusBounds={focusLayerBounds}
       />

@@ -59,7 +59,7 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
   const [activeBlockingCount, setActiveBlockingCount] = useState(0);
   const [activeSilentCount, setActiveSilentCount] = useState(0);
   const [dailyLineMode, setDailyLineMode] = useState<'overview' | 'category'>('overview');
-  const [speedChartMode, setSpeedChartMode] = useState<'unit' | 'daily'>('unit');
+  const [speedChartMode, setSpeedChartMode] = useState<'unit' | 'daily'>('daily');
   const lastRefreshTokenRef = useRef(refreshToken);
   const blockingCountRef = useRef(0);
   const requestSeqRef = useRef(0);
@@ -374,15 +374,6 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
         chartTheme={chartTheme}
       />
 
-      <SafetyScorecardTable
-        devices={summary?.byDevice || []}
-        selectedImei={imei}
-        onSelectImei={(nextImei) => {
-          setImei(nextImei);
-          setPage(1);
-        }}
-      />
-
       <DailyAlarmTrendCard
         hasSelectedUnit={Boolean(imei)}
         timezoneLabel={summary?.shiftAnalytics?.timezoneLabel || 'UTC+8'}
@@ -403,6 +394,15 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
           chartTheme={chartTheme}
         />
       )}
+
+      <SafetyScorecardTable
+        devices={summary?.byDevice || []}
+        selectedImei={imei}
+        onSelectImei={(nextImei) => {
+          setImei(nextImei);
+          setPage(1);
+        }}
+      />
 
       <AlarmDetailTableCard
         tableData={tableData}

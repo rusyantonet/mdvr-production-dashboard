@@ -93,7 +93,7 @@ export function LiveAlarmFeedPanel({
   onShowAll,
 }: LiveAlarmFeedPanelProps) {
   return (
-    <section className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs flex flex-col xl:h-[820px]">
+    <section className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs flex flex-col xl:h-[calc(100vh-225px)] xl:min-h-[760px]">
       <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>

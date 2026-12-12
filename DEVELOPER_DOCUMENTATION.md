@@ -220,7 +220,7 @@ mdvr-production-dashboard/
 - Penamaan event sudah dinormalisasi penuh termasuk koreksi `HARSH_BRAKING`, `FATIGUE_DRIVING`, `SPEED_RECOVERY`, dan `TOO_CLOSE_VEHICLE_AHEAD`.
 - **6 Kartu KPI Live Operations (`LiveOperationsView.tsx`) & Invarian Konsistensi:**
   - Terdiri dari **6 kartu** (`lg:grid-cols-6`): **Unit Online**, **Unit Offline**, **Alarm Open**, **Critical Alarm**, **Overspeed**, dan **Belum Validasi**.
-  - Batas bawah kolom kiri (Live Map + Daftar Unit) dan kolom kanan (Alarm Feed) disejajarkan pada layar lebar (`xl:h-[820px]` flex layout).
+  - Layout dashboard menggunakan **Hybrid Fluid-with-Guardrail** (`w-full max-w-[2400px]` pada header & `<main>` di `App.tsx`) agar responsif memenuhi layar saat di-zoom out atau pada monitor 2K/4K tanpa melar ekstrem di ultrawide; batas bawah kolom kiri (Alarm Feed) dan kolom kanan (Live Map + Daftar Unit) selalu disejajarkan penuh secara dinamis mengikuti tinggi viewport (`xl:h-[calc(100vh-225px)] xl:min-h-[760px]`) dengan tinggi peta proporsional (`h-80 xl:h-[38vh] xl:min-h-[320px] xl:max-h-[540px]`), sementara `LoginPage.tsx` tetap dibatasi proporsional (`max-w-6xl`).
   - `/api/alarms` dipanggil dengan `limit: 5000` dan mengembalikan ringkasan konsisten (`open`, `critical`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`).
   - Kartu **Critical Alarm** & **Overspeed** menggunakan logic seragam: angka utama menampilkan **total 24 jam** (`critical` / `overspeed`), sub-label menampilkan jumlah `open` + progres penanganan/kecepatan puncak, dan klik kartu langsung memfilter seluruh alarm kategori/severity tersebut (reset sub-filter bentrok) sehingga angka di kartu KPI **selalu 100% cocok** dengan daftar alarm yang tampil.
   - Tombol **Ack Semua Open** & **Validasi Massal** menghitung `scopedOpenCount` / `scopedUnvalidatedCount` sesuai unit yang sedang dipilih; daftar alarm feed memakai paginasi **Muat +100 Lagi** agar tetap responsif saat volume alarm tinggi.
@@ -267,10 +267,12 @@ mdvr-production-dashboard/
 - **Isolasi Blocking Load vs Silent SSE Refresh:** `ReportsView.tsx` memisahkan `activeBlockingCount` (aksi eksplisit user seperti preset, filter, **Terapkan**, **Refresh**) dan `activeSilentCount` (refresh latar belakang dari SSE popup alarm) plus `requestSeqRef` anti-race-condition, sehingga popup alarm tidak pernah memicu loading screen ataupun mengganggu/menggagalkan aksi klik user.
 - **KPI Validasi & AI Accuracy:** Total Alarm, Open/Handled Rate (`handledRatePct: null` saat 0 alarm agar tidak menyesatkan), True vs False Alarm, Akurasi AI (`True / (True + False)`).
 - **Analitik Jam Rawan DMS & Shift Siang vs Malam:** Menggunakan zona waktu operasional WITA (`UTC+8`, `TIMEZONE_OFFSET_HOURS=8`), Shift Siang `06:00–18:00`, Shift Malam `18:00–06:00` *(catatan terminologi: bagian ini menggunakan istilah **DMS**, tidak mencampur istilah "Fatigue/Kantuk" dengan "DMS")*.
-- **Safety Scorecard Armada** per unit.
 - **Tren Agregat Alarm Harian** (Recharts `LineChart` — catatan teknis Recharts v2: `<Line>` harus menjadi direct child dari `<LineChart>`, jangan dibungkus React Fragment `<>...</>`).
-- **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Per Unit* & *Tren Harian* dengan highlight unit/hari yang mengalami overspeed; periode historis tanpa data kecepatan mengembalikan `maxSpeedKmh: 0`).
-- **Export CSV** (`/api/reports/export.csv`) & Print Report.
+- **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Tren Harian* sebagai tampilan default & *Per Unit* dengan highlight unit/hari yang mengalami overspeed; periode historis tanpa data kecepatan mengembalikan `maxSpeedKmh: 0`).
+- **Safety Scorecard Armada** per unit (ditempatkan tepat setelah *Average Speed Armada & Deteksi Overspeed*, sehingga di tampilan web maupun hasil Export PDF seluruh grafik berada di atas dan daftar lengkap unit Safety Scorecard berada di bagian akhir laporan).
+- **Export CSV & Print / Export PDF:**
+  - Export CSV (`/api/reports/export.csv`) menyertakan seluruh baris alarm terfilter.
+  - Mode **Print / PDF** (`window.print()` + `@media print` di `web/src/index.css`) menyembunyikan **Tabel Laporan Alarm Detail** (`#sec-table` dengan `no-print`) dan membuka penuh seluruh baris unit pada **Safety Scorecard Armada** (`#sec-scorecard` tanpa clipping `max-h-80`, `thead` berulang per halaman dengan `table-header-group`, serta `break-inside: avoid` per baris).
 
 ### 4.8 Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
 - **Basemap Switcher** persisten di `localStorage`: **Peta (OSM)**, **Satelit (Esri World Imagery + Label)**, **Dark (CARTO)** dengan **auto-fallback** jika CDN tile gagal/terblokir, plus tombol **Fit Semua Unit** dan **Fullscreen (`Esc` untuk keluar)**.
