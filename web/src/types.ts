@@ -115,6 +115,7 @@ export interface AlarmListResponse {
   summary: {
     total: number;
     open: number;
+    critical?: number;
     criticalOpen?: number;
     overspeed?: number;
     overspeedOpen?: number;

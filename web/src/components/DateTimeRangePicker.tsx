@@ -5,6 +5,7 @@ interface DateTimeRangePickerProps {
   fromValue: string; // YYYY-MM-DDTHH:mm (local)
   toValue: string;   // YYYY-MM-DDTHH:mm (local)
   defaultOpen?: boolean;
+  maxRangeDays?: number;
   onApply: (from: string, to: string) => void;
 }
 
@@ -58,6 +59,7 @@ export function DateTimeRangePicker({
   fromValue,
   toValue,
   defaultOpen = false,
+  maxRangeDays = 31,
   onApply,
 }: DateTimeRangePickerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -129,6 +131,10 @@ export function DateTimeRangePicker({
   const fromYmd = toYmd(draftFrom);
   const toYmdStr = toYmd(draftTo);
   const isInvalidOrder = draftFrom.getTime() > draftTo.getTime();
+  const isExceedingMaxRange =
+    maxRangeDays > 0 &&
+    !isInvalidOrder &&
+    draftTo.getTime() - draftFrom.getTime() > maxRangeDays * 24 * 3600 * 1000 + 60 * 1000;
 
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
@@ -504,6 +510,12 @@ export function DateTimeRangePicker({
                 </div>
               )}
 
+              {isExceedingMaxRange && (
+                <div className="text-[11px] font-medium text-rose-500 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
+                  Rentang maksimal adalah {maxRangeDays} hari. Perkecil rentang tanggal untuk melanjutkan.
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
@@ -514,7 +526,7 @@ export function DateTimeRangePicker({
                 </button>
                 <button
                   type="button"
-                  disabled={isInvalidOrder}
+                  disabled={isInvalidOrder || isExceedingMaxRange}
                   onClick={handleConfirm}
                   className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-xs disabled:opacity-40 cursor-pointer"
                 >

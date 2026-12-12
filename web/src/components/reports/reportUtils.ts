@@ -1,5 +1,8 @@
 export type RangePreset = 'today' | '24h' | '3d' | '7d' | '14d' | '30d' | 'custom';
 
+export const MAX_REPORT_RANGE_DAYS = 31;
+const MAX_REPORT_RANGE_MS = MAX_REPORT_RANGE_DAYS * 24 * 3600 * 1000 + 60 * 1000;
+
 export interface ChartTheme {
   axisColor: string;
   gridColor: string;
@@ -41,20 +44,27 @@ export function computeRange(preset: RangePreset, customFrom: string, customTo: 
     const fromValid = fDate && !Number.isNaN(fDate.getTime()) ? fDate : null;
     const toValid = tDate && !Number.isNaN(tDate.getTime()) ? tDate : null;
     const invalidOrder = Boolean(fromValid && toValid && fromValid.getTime() > toValid.getTime());
+    const exceedsMaxRange = Boolean(
+      fromValid &&
+        toValid &&
+        !invalidOrder &&
+        toValid.getTime() - fromValid.getTime() > MAX_REPORT_RANGE_MS
+    );
     return {
       from: fromValid ? fromValid.toISOString() : undefined,
       to: toValid ? toValid.toISOString() : undefined,
       invalidOrder,
+      exceedsMaxRange,
     };
   }
   if (preset === 'today') {
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
-    return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false };
+    return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false, exceedsMaxRange: false };
   }
   const hoursMap = { '24h': 24, '3d': 72, '7d': 168, '14d': 336, '30d': 720 };
   const start = new Date(now.getTime() - hoursMap[preset] * 3600 * 1000);
-  return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false };
+  return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false, exceedsMaxRange: false };
 }
 
 export function formatDayShort(ymd: string): string {

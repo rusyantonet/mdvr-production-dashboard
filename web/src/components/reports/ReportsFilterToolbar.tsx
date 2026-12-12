@@ -16,7 +16,7 @@ import type {
 import { ALARM_CATEGORIES, formatEventLabel } from '../../utils/format';
 import { AppLoader } from '../AppLoader';
 import { DateTimeRangePicker } from '../DateTimeRangePicker';
-import type { RangePreset } from './reportUtils';
+import { MAX_REPORT_RANGE_DAYS, type RangePreset } from './reportUtils';
 
 interface ReportsFilterToolbarProps {
   devices: FleetDevice[];
@@ -224,11 +224,14 @@ export function ReportsFilterToolbar({
 
       {preset === 'custom' && (
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
-          <span className="text-slate-500 font-medium">Rentang Custom:</span>
+          <span className="text-slate-500 font-medium">
+            Rentang Custom <span className="text-[11px] text-slate-400">(maks. {MAX_REPORT_RANGE_DAYS} hari)</span>:
+          </span>
           <DateTimeRangePicker
             fromValue={customFrom}
             toValue={customTo}
             defaultOpen
+            maxRangeDays={MAX_REPORT_RANGE_DAYS}
             onApply={onApplyCustomRange}
           />
           {rangeError && <span className="text-xs font-medium text-rose-500">{rangeError}</span>}

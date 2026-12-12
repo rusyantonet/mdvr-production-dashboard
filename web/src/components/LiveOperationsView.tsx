@@ -29,6 +29,7 @@ interface LiveOperationsViewProps {
   alarmSummary: {
     total: number;
     open: number;
+    critical?: number;
     criticalOpen?: number;
     overspeed?: number;
     overspeedOpen?: number;
@@ -151,9 +152,13 @@ export function LiveOperationsView({
   } | null>(null);
 
   const onlineDevices = devices.filter((d) => d.online).length;
-  const criticalOpen =
-    alarmSummary.criticalOpen ??
-    alarms.filter((a) => a.severity === 'critical' && a.status === 'open').length;
+  const criticalAlarms = useMemo(
+    () => alarms.filter((a) => a.severity === 'critical'),
+    [alarms]
+  );
+  const criticalCount = alarmSummary.critical ?? criticalAlarms.length;
+  const criticalOpenCount =
+    alarmSummary.criticalOpen ?? criticalAlarms.filter((a) => a.status === 'open').length;
   const overspeedAlarms = useMemo(
     () => alarms.filter((a) => a.category === 'OVERSPEED' || a.eventCode === 19),
     [alarms]
@@ -316,7 +321,8 @@ export function LiveOperationsView({
         devices={devices}
         onlineDevices={onlineDevices}
         alarmSummary={alarmSummary}
-        criticalOpen={criticalOpen}
+        criticalCount={criticalCount}
+        criticalOpenCount={criticalOpenCount}
         overspeedCount={overspeedCount}
         overspeedOpenCount={overspeedOpenCount}
         overspeedMaxKmh={overspeedMaxKmh}
@@ -324,7 +330,6 @@ export function LiveOperationsView({
         falseCount={falseCount}
         unvalidatedCount={unvalidatedCount}
         accuracyPct={accuracyPct}
-        statusFilter={statusFilter}
         severityFilter={severityFilter}
         categoryFilter={categoryFilter}
         validationFilter={validationFilter}
@@ -340,13 +345,17 @@ export function LiveOperationsView({
             onSelectDevice(null);
           }
         }}
-        onToggleCriticalOpenFilter={() => {
-          if (severityFilter === 'critical' && statusFilter === 'open') {
+        onToggleCriticalFilter={() => {
+          if (
+            severityFilter === 'critical' &&
+            statusFilter === 'all' &&
+            categoryFilter === 'all' &&
+            validationFilter === 'all'
+          ) {
             setSeverityFilter('all');
-            setStatusFilter('all');
           } else {
             setSeverityFilter('critical');
-            setStatusFilter('open');
+            setStatusFilter('all');
             setCategoryFilter('all');
             setValidationFilter('all');
             setSearch('');

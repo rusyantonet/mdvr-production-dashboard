@@ -135,6 +135,7 @@ function createAlarmRoutes({
       const summary = {
         total,
         open: list.filter((a) => a.status === 'open').length,
+        critical: list.filter((a) => a.severity === 'critical').length,
         criticalOpen: list.filter((a) => a.severity === 'critical' && a.status === 'open').length,
         overspeed: list.filter((a) => a.category === 'OVERSPEED' || a.eventCode === 19).length,
         overspeedOpen: list.filter(

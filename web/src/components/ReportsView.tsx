@@ -21,6 +21,7 @@ import {
   computeRange,
   formatBucketLabel,
   formatDayShort,
+  MAX_REPORT_RANGE_DAYS,
   type RangePreset,
   toLocalDateTimeInput,
 } from './reports/reportUtils';
@@ -73,6 +74,12 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
         setRangeError('Tanggal "Dari" tidak boleh lebih besar dari tanggal "Sampai".');
         return;
       }
+      if (r.exceedsMaxRange) {
+        setRangeError(
+          `Rentang laporan maksimal adalah ${MAX_REPORT_RANGE_DAYS} hari. Silakan perkecil rentang tanggal.`
+        );
+        return;
+      }
       setRangeError(null);
       const seq = ++requestSeqRef.current;
 
@@ -117,6 +124,9 @@ export function ReportsView({ devices, darkMode, refreshToken, onInspectAlarm }:
         setTableData(listRes);
       } catch (err) {
         console.error('Report load failed:', err);
+        if (!silent && err instanceof Error && err.message) {
+          setRangeError(err.message);
+        }
       } finally {
         if (silent) {
           setActiveSilentCount((c) => Math.max(0, c - 1));

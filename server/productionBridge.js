@@ -21,6 +21,14 @@ class ProductionBridge extends EventEmitter {
     this.pollIntervalMs = options.pollIntervalMs || config.POLL_INTERVAL_MS;
     this.onlineThresholdMs = options.onlineThresholdMs || config.ONLINE_THRESHOLD_MS;
     this.mediaCacheDir = options.mediaCacheDir || config.MEDIA_CACHE_DIR;
+    this.maxReportRangeDays = options.maxReportRangeDays ?? config.REPORT_MAX_RANGE_DAYS;
+    this.historyChunkDays = options.historyChunkDays ?? config.MS06_HISTORY_CHUNK_DAYS;
+    this.historyConcurrency = options.historyConcurrency ?? config.MS06_HISTORY_CONCURRENCY;
+    this.historyTimeoutMs = options.historyTimeoutMs ?? config.MS06_HISTORY_TIMEOUT_MS;
+    this.queryCacheTtlMs = options.queryCacheTtlMs ?? config.QUERY_CACHE_TTL_MS;
+    this.queryCacheMaxEntries = options.queryCacheMaxEntries ?? config.QUERY_CACHE_MAX_ENTRIES;
+    this.queryCacheMaxTotalAlarms =
+      options.queryCacheMaxTotalAlarms ?? config.QUERY_CACHE_MAX_TOTAL_ALARMS;
     this.logger = options.logger || null;
 
     this.startedAt = new Date();
@@ -37,6 +45,7 @@ class ProductionBridge extends EventEmitter {
     this.lastSyncAt = null;
     this.lastError = null;
     this.queryCache = new Map(); // key -> { ts, data }
+    this.inFlightRangeQueries = new Map(); // cacheKey -> Promise<Alarm[]>
     this.pollTimer = null;
     this.polling = false;
   }
@@ -214,6 +223,28 @@ class ProductionBridge extends EventEmitter {
     }
   }
 
+  _pruneQueryCache(now = Date.now()) {
+    let totalItems = 0;
+    for (const [k, entry] of this.queryCache.entries()) {
+      if (now - entry.ts >= this.queryCacheTtlMs) {
+        this.queryCache.delete(k);
+      } else {
+        totalItems += entry.data.length;
+      }
+    }
+
+    while (
+      this.queryCache.size > this.queryCacheMaxEntries ||
+      (totalItems > this.queryCacheMaxTotalAlarms && this.queryCache.size > 1)
+    ) {
+      const oldestKey = this.queryCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.queryCache.get(oldestKey);
+      this.queryCache.delete(oldestKey);
+      if (oldest) totalItems -= oldest.data.length;
+    }
+  }
+
   async fetchAlarmsForRange({ from, to, imei }) {
     // Jika rentang kosong, pakai recentAlarms (24 jam terakhir) langsung dari cache
     if (!from && !to) {
@@ -235,39 +266,70 @@ class ProductionBridge extends EventEmitter {
       err.statusCode = 400;
       throw err;
     }
+
+    // Guardrail #4: Batas maksimal rentang laporan (default 31 hari + toleransi 1 menit pembulatan jam)
+    const maxRangeMs = this.maxReportRangeDays * 24 * 3600 * 1000 + 60 * 1000;
+    if (toDate.getTime() - fromDate.getTime() > maxRangeMs) {
+      const err = new Error(
+        `Rentang laporan maksimal adalah ${this.maxReportRangeDays} hari. Silakan perkecil rentang tanggal.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
     const targetImeis = imei ? [imei] : Array.from(this.trackerMap.keys());
     if (targetImeis.length === 0) return [];
 
     const cacheKey = `${fromDate.toISOString().slice(0, 16)}|${toDate.toISOString().slice(0, 16)}|${imei || 'ALL'}`;
     const cached = this.queryCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 30000) {
+    if (cached && Date.now() - cached.ts < this.queryCacheTtlMs) {
       return this.workflowDb.mergeAlarms(cached.data).map((a) => this.attachMediaReadyMeta(a));
     }
 
-    const raw = await this.client.getHistoryAlarms({
-      imeis: targetImeis,
-      beginDate: fromDate,
-      endDate: toDate,
-      limit: 0,
-    });
+    // Guardrail #2: In-flight deduplication agar panggilan paralel (/reports/summary + /alarms) tidak menembak upstream 2x
+    let inflight = this.inFlightRangeQueries.get(cacheKey);
+    if (!inflight) {
+      inflight = (async () => {
+        const raw = await this.client.getHistoryAlarms({
+          imeis: targetImeis,
+          beginDate: fromDate,
+          endDate: toDate,
+          limit: 0,
+          chunkDays: this.historyChunkDays,
+          concurrency: this.historyConcurrency,
+          timeoutMs: this.historyTimeoutMs,
+        });
 
-    const normalized = raw
-      .map((r) => normalizeAlarm(r, this.trackerMap))
-      .filter((a) => isAllowedAlarmCategory(a.category))
-      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+        const dedupByKey = new Map();
+        for (const r of raw) {
+          const item = normalizeAlarm(r, this.trackerMap);
+          if (!isAllowedAlarmCategory(item.category)) continue;
+          if (!dedupByKey.has(item.alarmKey)) {
+            dedupByKey.set(item.alarmKey, item);
+          }
+        }
+        const normalized = Array.from(dedupByKey.values()).sort((a, b) =>
+          b.occurredAt.localeCompare(a.occurredAt)
+        );
 
-    await this.syncValidationsFromMs06(normalized, {
-      imeis: targetImeis,
-      beginDate: fromDate,
-      endDate: toDate,
-    });
+        await this.syncValidationsFromMs06(normalized, {
+          imeis: targetImeis,
+          beginDate: fromDate,
+          endDate: toDate,
+        });
 
-    this.queryCache.set(cacheKey, { ts: Date.now(), data: normalized });
-    if (this.queryCache.size > 30) {
-      const oldestKey = this.queryCache.keys().next().value;
-      this.queryCache.delete(oldestKey);
+        // Guardrail #3: Simpan dengan pemangkasan TTL + batas entri + batas total alarm di RAM
+        this.queryCache.delete(cacheKey);
+        this.queryCache.set(cacheKey, { ts: Date.now(), data: normalized });
+        this._pruneQueryCache();
+        return normalized;
+      })().finally(() => {
+        this.inFlightRangeQueries.delete(cacheKey);
+      });
+      this.inFlightRangeQueries.set(cacheKey, inflight);
     }
 
+    const normalized = await inflight;
     return this.workflowDb.mergeAlarms(normalized).map((a) => this.attachMediaReadyMeta(a));
   }
 
@@ -278,6 +340,9 @@ class ProductionBridge extends EventEmitter {
         imeis,
         beginDate,
         endDate,
+        chunkDays: this.historyChunkDays,
+        concurrency: this.historyConcurrency,
+        timeoutMs: this.historyTimeoutMs,
       });
       if (!validatedList || validatedList.length === 0) return 0;
 

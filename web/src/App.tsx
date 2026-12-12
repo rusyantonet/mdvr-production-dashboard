@@ -75,6 +75,7 @@ export function App() {
   const [alarmSummary, setAlarmSummary] = useState<{
     total: number;
     open: number;
+    critical?: number;
     criticalOpen?: number;
     overspeed?: number;
     overspeedOpen?: number;
@@ -86,6 +87,7 @@ export function App() {
   }>({
     total: 0,
     open: 0,
+    critical: 0,
     criticalOpen: 0,
     overspeed: 0,
     overspeedOpen: 0,
@@ -404,6 +406,7 @@ export function App() {
               ...sum,
               total: sum.total + 1,
               open: sum.open + (alarm.status === 'open' ? 1 : 0),
+              critical: (sum.critical ?? 0) + (alarm.severity === 'critical' ? 1 : 0),
               criticalOpen:
                 (sum.criticalOpen ?? 0) +
                 (alarm.severity === 'critical' && alarm.status === 'open' ? 1 : 0),

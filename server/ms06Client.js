@@ -491,6 +491,45 @@ function normalizeDevice(tracker, lastLoc, onlineThresholdMs = 300000, webLocIte
   };
 }
 
+function splitDateRange(beginDate, endDate, chunkDays = 6) {
+  const startMs = new Date(beginDate).getTime();
+  const endMs = new Date(endDate).getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    return [{ beginDate: new Date(beginDate), endDate: new Date(endDate) }];
+  }
+  const safeDays = Math.max(1, Math.min(7, Number(chunkDays) || 6));
+  // Pastikan durasi tiap jendela selalu ketat < 7 hari agar aman terhadap batas MS06 <= 7 hari
+  const stepMs =
+    safeDays >= 7 ? 7 * 24 * 3600 * 1000 - 1000 : safeDays * 24 * 3600 * 1000;
+
+  const chunks = [];
+  let cur = startMs;
+  while (cur <= endMs) {
+    const next = Math.min(cur + stepMs, endMs);
+    chunks.push({ beginDate: new Date(cur), endDate: new Date(next) });
+    if (next >= endMs) break;
+    cur = next + 1000;
+  }
+  return chunks;
+}
+
+async function runWithConcurrency(items, concurrency, fn) {
+  if (!items || items.length === 0) return [];
+  const limit = Math.max(1, Math.min(Number(concurrency) || 2, items.length));
+  const results = new Array(items.length);
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await fn(items[idx], idx);
+    }
+  };
+
+  await Promise.all(Array.from({ length: limit }, () => worker()));
+  return results;
+}
+
 class Ms06Client {
   constructor({ baseUrl, userId, password, strictSsl = false, timeoutMs = 20000 }) {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
@@ -508,7 +547,7 @@ class Ms06Client {
     this.webLoginPromise = null;
   }
 
-  _request(urlStr, { method = 'GET', headers = {}, body = null } = {}) {
+  _request(urlStr, { method = 'GET', headers = {}, body = null, timeoutMs = null } = {}) {
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(urlStr);
       const transport = parsedUrl.protocol === 'https:' ? https : http;
@@ -524,13 +563,16 @@ class Ms06Client {
         finalHeaders['Content-Length'] = bodyBuf.length;
       }
 
+      const effectiveTimeout =
+        typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : this.timeoutMs;
+
       const req = transport.request(
         parsedUrl,
         {
           method,
           headers: finalHeaders,
           rejectUnauthorized: this.strictSsl,
-          timeout: this.timeoutMs,
+          timeout: effectiveTimeout,
         },
         (res) => {
           const chunks = [];
@@ -556,12 +598,12 @@ class Ms06Client {
     });
   }
 
-  _requestRaw(urlStr) {
-    return this._request(urlStr, { method: 'GET' });
+  _requestRaw(urlStr, opts = {}) {
+    return this._request(urlStr, { method: 'GET', ...opts });
   }
 
-  async _getJson(urlStr) {
-    const res = await this._requestRaw(urlStr);
+  async _getJson(urlStr, opts = {}) {
+    const res = await this._requestRaw(urlStr, opts);
     const text = res.body.toString('utf8');
     let json = null;
     try {
@@ -602,7 +644,7 @@ class Ms06Client {
     }
   }
 
-  async _authedGetJson(pathStr, queryObj = {}) {
+  async _authedGetJson(pathStr, queryObj = {}, reqOpts = {}) {
     const exec = async (forceRefresh) => {
       const token = await this.ensureToken(forceRefresh);
       const sp = new URLSearchParams();
@@ -611,7 +653,7 @@ class Ms06Client {
         if (v !== undefined && v !== null) sp.set(k, String(v));
       }
       const url = `${this.baseUrl}${pathStr}?${sp.toString()}`;
-      return this._getJson(url);
+      return this._getJson(url, reqOpts);
     };
 
     const first = await exec(false);
@@ -646,25 +688,76 @@ class Ms06Client {
     return results;
   }
 
-  async getHistoryAlarms({ imeis, beginDate, endDate, alarmTypes = '', startIdx = 0, limit = 0 }) {
+  async getHistoryAlarms({
+    imeis,
+    beginDate,
+    endDate,
+    alarmTypes = '',
+    startIdx = 0,
+    limit = 0,
+    chunkDays = 6,
+    concurrency = 2,
+    timeoutMs = 45000,
+  }) {
     if (!imeis || imeis.length === 0) return [];
-    const beginStr = formatMs06Utc(beginDate);
-    const endStr = formatMs06Utc(endDate);
-    const results = [];
+    const windows = splitDateRange(beginDate, endDate, chunkDays);
     const batchSize = 25;
+    const tasks = [];
 
-    for (let i = 0; i < imeis.length; i += batchSize) {
-      const slice = imeis.slice(i, i + batchSize);
-      const { json } = await this._authedGetJson('/openapi/api/HistoryAlarm', {
-        Imeis: slice.join(','),
-        BeginGMT: beginStr,
-        EndGMT: endStr,
-        AlarmTypes: alarmTypes,
-        StartIdx: startIdx,
-        Limit: limit,
-      });
-      if (json?.state && Array.isArray(json.value)) {
-        results.push(...json.value);
+    for (const win of windows) {
+      const beginStr = formatMs06Utc(win.beginDate);
+      const endStr = formatMs06Utc(win.endDate);
+      for (let i = 0; i < imeis.length; i += batchSize) {
+        tasks.push({
+          slice: imeis.slice(i, i + batchSize),
+          beginStr,
+          endStr,
+        });
+      }
+    }
+
+    const reqOpts = windows.length > 1 ? { timeoutMs } : {};
+    let lastError = null;
+    let succeededCount = 0;
+
+    const chunkOutputs = await runWithConcurrency(tasks, concurrency, async (task) => {
+      try {
+        const { json } = await this._authedGetJson(
+          '/openapi/api/HistoryAlarm',
+          {
+            Imeis: task.slice.join(','),
+            BeginGMT: task.beginStr,
+            EndGMT: task.endStr,
+            AlarmTypes: alarmTypes,
+            StartIdx: startIdx,
+            Limit: limit,
+          },
+          reqOpts
+        );
+        succeededCount += 1;
+        return json?.state && Array.isArray(json.value) ? json.value : [];
+      } catch (err) {
+        lastError = err;
+        return null;
+      }
+    });
+
+    if (succeededCount === 0 && lastError) {
+      throw lastError;
+    }
+
+    const results = [];
+    const seen = new Set();
+    for (const arr of chunkOutputs) {
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
+        const loc = item?.tracker_location || {};
+        const gps = loc.gps_info || {};
+        const evCode = item?.meitrackeventid ?? loc.alarm_id ?? '';
+        const dedupKey = `${loc.sn_imei_id || ''}:${loc.id ?? ''}:${evCode}:${gps.l_datetime || loc.r_datetime || ''}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        results.push(item);
       }
     }
     return results;
@@ -820,66 +913,98 @@ class Ms06Client {
     };
   }
 
-  async getValidatedAlarmsFromReport({ imeis, beginDate, endDate }) {
+  async getValidatedAlarmsFromReport({
+    imeis,
+    beginDate,
+    endDate,
+    chunkDays = 6,
+    concurrency = 2,
+    timeoutMs = 45000,
+  }) {
     if (!imeis || imeis.length === 0) return [];
-    const startStr = formatMs06LocalPlus8(beginDate);
-    const endStr = formatMs06LocalPlus8(endDate);
+    const windows = splitDateRange(beginDate, endDate, chunkDays);
     const alarmIds = ALLOWED_ALARM_CODES.join(',');
-    const url =
-      `${this.baseUrl}/Report/Alarm/Total` +
-      `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=5000&total=true&alarmIds=${alarmIds}`;
 
-    const exec = async (forceRefresh) => {
-      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-      const res = await this._request(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-account': sssid,
-          'X-Imeis': imeis.join(','),
-          Accept: 'application/json, text/plain, */*',
-          language: 'en-us',
-        },
-      });
-      const text = res.body.toString('utf8');
-      let json = null;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error(`MS06_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+    const fetchWindow = async (win) => {
+      const startStr = formatMs06LocalPlus8(win.beginDate);
+      const endStr = formatMs06LocalPlus8(win.endDate);
+      const url =
+        `${this.baseUrl}/Report/Alarm/Total` +
+        `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=5000&total=true&alarmIds=${alarmIds}`;
+
+      const exec = async (forceRefresh) => {
+        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+        const res = await this._request(url, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'x-account': sssid,
+            'X-Imeis': imeis.join(','),
+            Accept: 'application/json, text/plain, */*',
+            language: 'en-us',
+          },
+          timeoutMs,
+        });
+        const text = res.body.toString('utf8');
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new Error(`MS06_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+        }
+        return { status: res.status, json };
+      };
+
+      let result = await exec(false);
+      if (result.status === 401) {
+        result = await exec(true);
       }
-      return { status: res.status, json };
+      if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+        return [];
+      }
+
+      const detailBlock = result.json.value.find((b) => b.type === 'Total.Detail');
+      if (!detailBlock || !Array.isArray(detailBlock.device)) return [];
+
+      const rows = [];
+      for (const dev of detailBlock.device) {
+        for (const row of dev.rows || []) {
+          const parsed = parseMs06HandleState(row.handle_state);
+          if (!parsed) continue;
+          const occurredMs = parseMs06Plus8ToMs(row.start_time);
+          const eventCode = Number(row.event_id);
+          if (!occurredMs || !Number.isFinite(eventCode)) continue;
+          const handleTimeMs = parseMs06Plus8ToMs(row.handle_time);
+          rows.push({
+            monitorObject: String(row.monitor_object || dev.monitor_object || '').trim(),
+            eventCode,
+            occurredMs,
+            isTrueAlarm: parsed.isTrueAlarm,
+            remark: parsed.remark,
+            handlerUser: row.handle && row.handle !== '-' ? String(row.handle).trim() : 'MS06',
+            handlerTime: handleTimeMs ? new Date(handleTimeMs).toISOString() : null,
+          });
+        }
+      }
+      return rows;
     };
 
-    let result = await exec(false);
-    if (result.status === 401) {
-      result = await exec(true);
-    }
-    if (result.status !== 200 || !Array.isArray(result.json?.value)) {
-      return [];
-    }
-
-    const detailBlock = result.json.value.find((b) => b.type === 'Total.Detail');
-    if (!detailBlock || !Array.isArray(detailBlock.device)) return [];
+    const windowOutputs = await runWithConcurrency(windows, concurrency, async (win) => {
+      try {
+        return await fetchWindow(win);
+      } catch {
+        return [];
+      }
+    });
 
     const validated = [];
-    for (const dev of detailBlock.device) {
-      for (const row of dev.rows || []) {
-        const parsed = parseMs06HandleState(row.handle_state);
-        if (!parsed) continue;
-        const occurredMs = parseMs06Plus8ToMs(row.start_time);
-        const eventCode = Number(row.event_id);
-        if (!occurredMs || !Number.isFinite(eventCode)) continue;
-        const handleTimeMs = parseMs06Plus8ToMs(row.handle_time);
-        validated.push({
-          monitorObject: String(row.monitor_object || dev.monitor_object || '').trim(),
-          eventCode,
-          occurredMs,
-          isTrueAlarm: parsed.isTrueAlarm,
-          remark: parsed.remark,
-          handlerUser: row.handle && row.handle !== '-' ? String(row.handle).trim() : 'MS06',
-          handlerTime: handleTimeMs ? new Date(handleTimeMs).toISOString() : null,
-        });
+    const seen = new Set();
+    for (const rows of windowOutputs) {
+      for (const v of rows) {
+        const key = `${v.monitorObject.toLowerCase()}|${v.eventCode}|${v.occurredMs}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        validated.push(v);
       }
     }
     return validated;
@@ -975,5 +1100,7 @@ module.exports = {
   parseMs06HandleState,
   getAlarmSeverity,
   formatMs06Utc,
+  splitDateRange,
+  runWithConcurrency,
   EVENT_NAMES,
 };

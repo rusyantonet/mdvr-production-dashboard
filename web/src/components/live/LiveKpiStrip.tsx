@@ -6,7 +6,7 @@ import {
   Radio,
   ShieldCheck,
 } from 'lucide-react';
-import type { AlarmSeverity, AlarmStatus, FleetDevice } from '../../types';
+import type { AlarmSeverity, FleetDevice } from '../../types';
 
 interface LiveKpiStripProps {
   devices: FleetDevice[];
@@ -15,7 +15,8 @@ interface LiveKpiStripProps {
     total: number;
     open: number;
   };
-  criticalOpen: number;
+  criticalCount: number;
+  criticalOpenCount: number;
   overspeedCount: number;
   overspeedOpenCount: number;
   overspeedMaxKmh: number;
@@ -23,12 +24,11 @@ interface LiveKpiStripProps {
   falseCount: number;
   unvalidatedCount: number;
   accuracyPct: number | null;
-  statusFilter: 'all' | AlarmStatus;
   severityFilter: 'all' | AlarmSeverity;
   categoryFilter: string;
   validationFilter: 'all' | 'unvalidated' | 'true_alarm' | 'false_alarm';
   onToggleOpenFilter: () => void;
-  onToggleCriticalOpenFilter: () => void;
+  onToggleCriticalFilter: () => void;
   onToggleOverspeedFilter: () => void;
   onCycleTrueFalseFilter: () => void;
   onToggleUnvalidatedFilter: () => void;
@@ -38,7 +38,8 @@ export function LiveKpiStrip({
   devices,
   onlineDevices,
   alarmSummary,
-  criticalOpen,
+  criticalCount,
+  criticalOpenCount,
   overspeedCount,
   overspeedOpenCount,
   overspeedMaxKmh,
@@ -46,12 +47,11 @@ export function LiveKpiStrip({
   falseCount,
   unvalidatedCount,
   accuracyPct,
-  statusFilter,
   severityFilter,
   categoryFilter,
   validationFilter,
   onToggleOpenFilter,
-  onToggleCriticalOpenFilter,
+  onToggleCriticalFilter,
   onToggleOverspeedFilter,
   onCycleTrueFalseFilter,
   onToggleUnvalidatedFilter,
@@ -105,19 +105,27 @@ export function LiveKpiStrip({
       </button>
 
       <button
-        onClick={onToggleCriticalOpenFilter}
+        onClick={onToggleCriticalFilter}
         className={`text-left rounded-2xl p-4 border shadow-xs transition cursor-pointer flex flex-col justify-between h-full ${
-          severityFilter === 'critical' && statusFilter === 'open'
+          severityFilter === 'critical'
             ? 'bg-red-50 dark:bg-red-950/30 border-red-400 dark:border-red-500/50'
             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-red-500/40'
         }`}
       >
         <div className="flex items-center justify-between text-xs text-slate-500">
           <span>Critical Alarm</span>
-          <AlertOctagon className="w-4 h-4 text-red-500" />
+          <AlertOctagon
+            className={`w-4 h-4 ${criticalCount > 0 ? 'text-red-500' : 'text-slate-400'}`}
+          />
         </div>
-        <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{criticalOpen}</div>
-        <div className="mt-1 text-[11px] text-red-500">Fatigue / PCW / Cam Block</div>
+        <div className="mt-2 text-2xl font-extrabold tabular-nums text-red-600 dark:text-red-400">
+          {criticalCount}
+        </div>
+        <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+          {criticalCount > 0
+            ? `${criticalOpenCount} open · ${Math.max(0, criticalCount - criticalOpenCount)} ditangani`
+            : 'Tidak ada pelanggaran'}
+        </div>
       </button>
 
       <button

@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.5 (Fase 1–3 Production Hardening Selesai 100% — Modular BFF & Modular Frontend `live/` + `reports/`, Shared Bridge per Account, FFmpeg & Tile Cache Guards, Structured Logger + `X-Request-Id`, React `ErrorBoundary`, Automated Test Suite)  
+> **Versi Dokumen:** 2.6 (Historical Range > 7 Hari Auto-Chunking + 4 Guardrail Maks. 31 Hari, Fase 1–3 Production Hardening Selesai 100%)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -125,6 +125,7 @@ mdvr-production-dashboard/
 │   ├── mediaTranscoder.test.js   # Unit test maxConcurrent ceiling & single-flight deduplication
 │   ├── customMapEngine.test.js   # Unit test LRU Tile Cache Pruner
 │   ├── logger.test.js            # Unit test redaksi field sensitif, X-Request-Id, & format JSON/level filter
+│   ├── historyRangeGuardrails.test.js # Unit test auto-chunking <= 6 hari, max 31 hari, in-flight dedup, & cap RAM queryCache
 │   └── httpIntegration.test.js   # Integration test HTTP handler (X-Request-Id header/payload & /api/health diagnostics)
 └── web/
     ├── index.html                # HTML shell (default class="dark", PWA meta tags, Plus Jakarta Sans & JetBrains Mono)
@@ -220,8 +221,8 @@ mdvr-production-dashboard/
 - **6 Kartu KPI Live Operations (`LiveOperationsView.tsx`) & Invarian Konsistensi:**
   - Terdiri dari **6 kartu** (`lg:grid-cols-6`): **Unit Online**, **Unit Offline**, **Alarm Open**, **Critical Alarm**, **Overspeed**, dan **Belum Validasi**.
   - Batas bawah kolom kiri (Live Map + Daftar Unit) dan kolom kanan (Alarm Feed) disejajarkan pada layar lebar (`xl:h-[820px]` flex layout).
-  - `/api/alarms` dipanggil dengan `limit: 5000` dan mengembalikan ringkasan konsisten (`open`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`).
-  - Mengklik kartu KPI (mis. **Kritis Open**, **Overspeed**, atau **Belum Validasi**) otomatis me-reset sub-filter yang bentrok sehingga angka di kartu KPI **selalu 100% cocok** dengan daftar alarm yang tampil.
+  - `/api/alarms` dipanggil dengan `limit: 5000` dan mengembalikan ringkasan konsisten (`open`, `critical`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`).
+  - Kartu **Critical Alarm** & **Overspeed** menggunakan logic seragam: angka utama menampilkan **total 24 jam** (`critical` / `overspeed`), sub-label menampilkan jumlah `open` + progres penanganan/kecepatan puncak, dan klik kartu langsung memfilter seluruh alarm kategori/severity tersebut (reset sub-filter bentrok) sehingga angka di kartu KPI **selalu 100% cocok** dengan daftar alarm yang tampil.
   - Tombol **Ack Semua Open** & **Validasi Massal** menghitung `scopedOpenCount` / `scopedUnvalidatedCount` sesuai unit yang sedang dipilih; daftar alarm feed memakai paginasi **Muat +100 Lagi** agar tetap responsif saat volume alarm tinggi.
 
 ### 4.4 Workflow Dispatcher & Validasi Alarm 2 Arah (Sync MS06)
@@ -256,7 +257,12 @@ mdvr-production-dashboard/
 ### 4.7 Analitik & Reporting (`ReportsView.tsx`)
 - **Pemilih Rentang Tanggal & Jam Interaktif (`DateTimeRangePicker.tsx`):** Preset *Hari Ini*, *24 Jam*, *3 Hari*, *7 Hari*, *14 Hari*, *30 Hari*, dan **Custom** dengan kalender 2-klik + pemilih jam/menit + shortcut shift (*Seharian*, *Shift Siang*, *Shift Malam*, *Sampai Sekarang*).
   - Mengklik tombol **Custom** hanya membuka kalender tanpa memunculkan loading screen; data baru dimuat setelah operator menekan **Terapkan**.
-  - Validasi backend & frontend menolak rentang terbalik (`from > to` → HTTP `400`).
+  - Validasi backend & frontend menolak rentang terbalik (`from > to` → HTTP `400`) serta membatasi **maksimal rentang laporan `31` hari** (`REPORT_MAX_RANGE_DAYS=31`, berlaku untuk preset 14/30 hari maupun Custom Range di `DateTimeRangePicker.tsx` dan `ProductionBridge.fetchAlarmsForRange()`).
+  - **Auto-Chunking Historis > 7 Hari & 4 Guardrail Stabilitas:** Untuk mendukung penuh rentang **14 Hari**, **30 Hari**, dan **Custom hingga 31 Hari** tanpa terblokir batas query harian upstream:
+    1. `getHistoryAlarms()` & `getValidatedAlarmsFromReport()` di `server/ms06Client.js` memecah rentang otomatis per potongan **≤ 6 hari** (`MS06_HISTORY_CHUNK_DAYS=6`) dengan concurrency terbatas (`MS06_HISTORY_CONCURRENCY=2`), timeout historis `45 detik` (`MS06_HISTORY_TIMEOUT_MS=45000`), dan deduplikasi lintas jendela.
+    2. **In-Flight Deduplication** (`inFlightRangeQueries` di `server/productionBridge.js`) memastikan panggilan paralel `/api/reports/summary` dan `/api/alarms` untuk rentang yang sama hanya menembak upstream **1×** (menghemat 50% traffic upstream).
+    3. **Bounded RAM `queryCache`:** TTL `120 detik` (`QUERY_CACHE_TTL_MS`), batas maks. `10` entri (`QUERY_CACHE_MAX_ENTRIES`), dan batas total `100.000` objek alarm lintas cache (`QUERY_CACHE_MAX_TOTAL_ALARMS`) dengan eviksi otomatis entri tertua agar memori server tetap terkendali.
+    4. **Hard Cap `31` Hari** di backend (`HTTP 400`) maupun `DateTimeRangePicker.tsx` (tombol **Terapkan** dinonaktifkan + pesan peringatan inline).
 - **Filter Multi-Dimensi Tersinkron Penuh:** Filter Unit (`imei`), Kategori, Jenis Event (`eventCode`), Severity, Status Validasi, dan Status Lokal (`status`) seluruhnya ikut diteruskan ke `/api/reports/summary`, `/api/alarms`, dan `/api/reports/export.csv`.
 - **Isolasi Blocking Load vs Silent SSE Refresh:** `ReportsView.tsx` memisahkan `activeBlockingCount` (aksi eksplisit user seperti preset, filter, **Terapkan**, **Refresh**) dan `activeSilentCount` (refresh latar belakang dari SSE popup alarm) plus `requestSeqRef` anti-race-condition, sehingga popup alarm tidak pernah memicu loading screen ataupun mengganggu/menggagalkan aksi klik user.
 - **KPI Validasi & AI Accuracy:** Total Alarm, Open/Handled Rate (`handledRatePct: null` saat 0 alarm agar tidak menyesatkan), True vs False Alarm, Akurasi AI (`True / (True + False)`).
@@ -510,7 +516,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `GET` | `/api/health` | Status kesehatan BFF, waktu sync terakhir, statistik ringkas, serta blok `diagnostics` (RAM, sesi/akun unik, antrean FFmpeg, cache tile, Login Shield) |
 | `POST` | `/api/sync` | Paksa sinkronisasi segera ke MS06 untuk sesi aktif |
 | `GET` | `/api/fleet` | Daftar unit armada, status online akurat MS06, dan daftar `escalations` fatigue aktif |
-| `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`imei`, `category`, `severity`, `status`, `validation`, `eventCode`, `search`, pagination; `summary` memuat `open`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`) |
+| `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`imei`, `category`, `severity`, `status`, `validation`, `eventCode`, `search`, pagination; `summary` memuat `open`, `critical`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`) |
 | `PATCH` | `/api/alarms/item/:alarmKey` | Update status lokal (`open` / `acknowledged` / `resolved`) & catatan |
 | `POST` | `/api/alarms/item/:alarmKey/validate` | Validasi 2 arah True/False Alarm ke MS06 + update lokal |
 | `POST` | `/api/alarms/bulk-acknowledge` | Acknowledge massal alarm berstatus `open` |
@@ -564,6 +570,13 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `SHIFT_NIGHT_START_HOUR` | `18` | Jam mulai Shift Malam (18:00) |
 | `FATIGUE_ESCALATION_WINDOW_MIN` | `30` | Jendela waktu deteksi fatigue berulang (menit) |
 | `FATIGUE_ESCALATION_THRESHOLD` | `2` | Jumlah minimal kejadian `#657`/`#673` untuk memicu eskalasi |
+| `REPORT_MAX_RANGE_DAYS` | `31` | Batas maksimal rentang tanggal laporan historis (preset & Custom Range) |
+| `MS06_HISTORY_CHUNK_DAYS` | `6` | Ukuran potongan jendela harian (≤ 6 hari) untuk auto-chunking query historis MS06 |
+| `MS06_HISTORY_CONCURRENCY` | `2` | Maksimal jumlah potongan jendela historis yang dipanggil paralel ke MS06 |
+| `MS06_HISTORY_TIMEOUT_MS` | `45000` | Timeout per potongan query historis (`HistoryAlarm` & `/Report/Alarm/Total`) dalam ms |
+| `QUERY_CACHE_TTL_MS` | `120000` | Lama simpan cache query historis laporan di BFF (2 menit) |
+| `QUERY_CACHE_MAX_ENTRIES` | `10` | Jumlah maksimal entri rentang tanggal di `queryCache` per bridge |
+| `QUERY_CACHE_MAX_TOTAL_ALARMS` | `100000` | Batas total objek alarm di `queryCache` (eviksi FIFO otomatis untuk proteksi RAM) |
 | `DB_PATH` | `./data/workflow.db` | Lokasi file database SQLite |
 | `MEDIA_CACHE_DIR` | `./cache/media` | Lokasi cache foto & video MDVR |
 | `CUSTOM_MAPS_DIR` | `./data/custom-maps` | Lokasi penyimpanan file GeoTIFF per user |
@@ -626,7 +639,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 8 berkas uji (23 skenario): klasifikasi 4 kategori & BSD/DMS precedence (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 9 berkas uji (26 skenario): klasifikasi 4 kategori & BSD/DMS precedence (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 
