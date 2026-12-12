@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.2 (Handover Tahap Development — Rebrand MineSafeDrive, PWA, Custom Pendulum Loader & Audio Alerts, Mobile Realtime Hardening, Anti-DDoS Login Shield)  
+> **Versi Dokumen:** 2.4 (Stable, Maintainable & Debuggable Production Hardening — Modular BFF, Shared Bridge per Account, FFmpeg & Tile Cache Guards, Structured Logger + `X-Request-Id`, React `ErrorBoundary`, Automated Test Suite)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -96,13 +96,36 @@ mdvr-production-dashboard/
 │   ├── media/<imei>/             # Cache foto & video MDVR yang diunduh dari MS06
 │   └── map-tiles/v2/<userId>/    # Cache PNG tile 256x256 hasil render GeoTIFF
 ├── server/
-│   ├── index.js                  # Entry point HTTP server, BFF API routes, ProductionBridge, SSE, analytics
+│   ├── index.js                  # Composition root (~280 baris): HTTP server, X-Request-Id, logging, process guards & graceful shutdown
+│   ├── config.js                 # Loader .env terpusat, validasi range numerik, & inisialisasi direktori runtime
+│   ├── logger.js                 # Structured logger (pretty / JSON) dengan redaksi otomatis field sensitif & rotasi file harian opsional
+│   ├── httpUtils.js              # Utilitas CORS, sendJson (+ X-Request-Id), readJsonBody, validasi magic-bytes, HTTP Range & chunk streaming
+│   ├── mediaTranscoder.js        # Bounded-concurrency FFmpeg queue (max 2) + single-flight dedup + timeout kill guard
+│   ├── reportsEngine.js          # Pure analytics engine (Fatigue Escalation #657/#673, Shift Siang/Malam, Daily Trend, Speed, CSV export)
+│   ├── productionBridge.js       # Engine polling 15s ke MS06, 2-way validation sync, delayed media prefetch & SSE event emitter
+│   ├── staticServer.js           # Static production SPA (web/dist) & dynamic custom audio handler (/sounds/*)
 │   ├── ms06Client.js             # Klien MS06 OpenAPI + Web API (JWT), normalisasi device/alarm, event map
-│   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, TTL, isolasi bridge)
+│   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, shared ref-counted ProductionBridge per userId)
 │   ├── loginRateLimiter.js       # Multi-layer Anti-DDoS & Anti-Brute-Force Shield khusus POST /api/auth/login
 │   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow & custom_maps
-│   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder
-│   └── devMediaCacheCleanup.js   # [DEV ONLY] Auto-hapus cache media > 1 hari (HAPUS SAAT DEPLOYMENT!)
+│   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder & LRU Tile Cache Pruner
+│   ├── devMediaCacheCleanup.js   # [DEV ONLY] Auto-hapus cache media > 1 hari (HAPUS SAAT DEPLOYMENT!)
+│   └── routes/
+│       ├── authRoutes.js         # /api/auth/me, /api/auth/login (with LoginRateLimiter), /api/auth/logout
+│       ├── alarmRoutes.js        # /api/health (+ diagnostics), /api/sync, /api/fleet, /api/alarms*, bulk ACK & bulk/single validate
+│       ├── reportRoutes.js       # /api/reports/summary, /api/reports/export.csv
+│       ├── mediaRoutes.js        # /api/media/download (proxy cache + MediaTranscoder + Range streaming)
+│       ├── customMapRoutes.js    # /api/custom-maps* (CRUD, 8 MB chunked upload, XYZ PNG tiles)
+│       └── streamRoutes.js       # /api/stream (SSE realtime + flushHeaders + 2 KB padding + 10s heartbeat)
+├── tests/
+│   ├── ms06Client.test.js        # Unit test kategori BSD/DMS/ADAS/OVERSPEED, fatigue codes, handleState, & normalizeDevice
+│   ├── reportsEngine.test.js     # Unit test fatigue escalation, shift/daily/speed analytics, & white-label CSV export
+│   ├── loginRateLimiter.test.js  # Unit test Real-IP, burst 429, concurrency cap, & progressive lockout (IP + account)
+│   ├── sessionManager.test.js    # Unit test shared ref-counted bridge per akun & security invariant verifikasi password
+│   ├── mediaTranscoder.test.js   # Unit test maxConcurrent ceiling & single-flight deduplication
+│   ├── customMapEngine.test.js   # Unit test LRU Tile Cache Pruner
+│   ├── logger.test.js            # Unit test redaksi field sensitif, X-Request-Id, & format JSON/level filter
+│   └── httpIntegration.test.js   # Integration test HTTP handler (X-Request-Id header/payload & /api/health diagnostics)
 └── web/
     ├── index.html                # HTML shell (default class="dark", PWA meta tags, Plus Jakarta Sans & JetBrains Mono)
     ├── vite.config.ts            # Vite proxy (/api -> :4000) & manualChunks (charts, map)
@@ -111,17 +134,18 @@ mdvr-production-dashboard/
     │   ├── sw.js                 # Service Worker PWA (minesafedrive-shell-v2, bypass /api/* & /sounds/*, notificationclick)
     │   ├── icons/                # Aset brand MineSafeDrive (logo.png, label-light.png, label-dark.png, favicon-64.png, icon.svg, icon-192/512/maskable, apple-touch-icon)
     │   └── sounds/               # Custom audio notifikasi per severity (critical.mp3, high.mp3, medium.mp3, low.mp3) + README.txt
-    ├── dist/                     # Hasil build production SPA (dilayani oleh server/index.js)
+    ├── dist/                     # Hasil build production SPA (dilayani oleh server/staticServer.js)
     └── src/
-        ├── main.tsx              # Entry point React 19 + registrasi Service Worker PWA
+        ├── main.tsx              # Entry point React 19 + root ErrorBoundary + registrasi Service Worker PWA
         ├── index.css             # Tailwind v4 + font tokens + modal/drawer animations + Leaflet CSS overrides
         ├── types.ts              # Definisi interface TypeScript (Alarm, FleetDevice, ReportSummary, CustomMap)
-        ├── api.ts                # HTTP client + chunked upload GeoTIFF (8 MB/chunk + progress/abort)
-        ├── App.tsx               # Auth gate, SSE + polling fallback mobile, visibilitychange reconnect, toasts 60s, OS notification, mobile bottom nav
+        ├── api.ts                # HTTP client (+ X-Request-Id capture & console error correlation) + chunked upload GeoTIFF (8 MB/chunk)
+        ├── App.tsx               # Auth gate, per-tab ErrorBoundary, SSE + polling fallback mobile, toasts 60s, OS notification, mobile bottom nav
         ├── utils/
         │   ├── format.ts         # Mapping label 122 event, kategori, jaringan resmi MS06, badge warna, formatter waktu
         │   └── sound.ts          # Pemutar audio custom (/sounds/manifest.json) per severity + mobile audio unlock + fallback Web Audio synth
         └── components/
+            ├── ErrorBoundary.tsx         # React Error Boundary (root & per-tab fallback UI MineSafeDrive anti white-screen)
             ├── AppLoader.tsx             # Reusable loader (AppLoader, InlineButtonLoader, FullScreenLoader via Portal tanpa kotak pembatas)
             ├── BrandPendulumLoader.tsx   # Animasi HTML5 Canvas 3-DOF Triple Pendulum berlogo MineSafeDrive (740x740 1:1 HiDPI)
             ├── LoginPage.tsx             # Split-screen terpisah & proporsional (lg:items-stretch) dengan logo MineSafeDrive (tanpa mengekspos URL server upstream) + tombol Install PWA
@@ -144,7 +168,7 @@ mdvr-production-dashboard/
 ### 4.1 Autentikasi Multi-Account & Isolasi Data
 - Login melalui `POST /api/auth/login` memverifikasi kredensial langsung ke **MS06 OpenAPI** (`/openapi/api/Login`) sekaligus menyiapkan sesi **MS06 Web API** (`/Login/UserLoginWithCaptcha`, JWT + `x-account`).
 - Cookie sesi `ms06_sid` diset `HttpOnly; SameSite=Lax` (dan otomatis menambahkan flag `Secure` ketika berjalan melalui HTTPS / reverse proxy `x-forwarded-proto: https`) dengan masa aktif default 12 jam (`SESSION_TTL_MS`).
-- Setiap akun yang login memiliki instance `ProductionBridge` (polling & SSE) sendiri di memori.
+- **Shared Reference-Counted `ProductionBridge` per Akun:** `SessionManager` mengelola satu instance `ProductionBridge` per akun unik (`userId` case-insensitive) dengan `refCount`. Jika 1 akun dipakai serentak di 5 browser/perangkat, setiap login **tetap wajib memverifikasi password langsung ke MS06 terlebih dahulu**, lalu berbagi 1 polling loop (mencegah duplikasi traffic & beban RAM ke MS06). Polling baru dihentikan saat sesi terakhir milik akun tersebut logout/expired.
 - **Proteksi Lintas Akun (`401` & `403`):**
   - Endpoint `/api/media/download` memverifikasi bahwa `imei` termasuk dalam daftar perangkat milik sesi aktif.
   - Endpoint `/api/custom-maps/*` selalu memfilter query berdasarkan `user_id = session.userId`.
@@ -177,7 +201,7 @@ mdvr-production-dashboard/
 - Event non-safety / device event (ACC On/Off, Heartbeat, Low Battery, dll.) otomatis disaring di `syncNow()` dan `fetchAlarmsForRange()`.
 - Penamaan event sudah dinormalisasi penuh termasuk koreksi `HARSH_BRAKING`, `FATIGUE_DRIVING`, `SPEED_RECOVERY`, dan `TOO_CLOSE_VEHICLE_AHEAD`.
 - **6 Kartu KPI Live Operations (`LiveOperationsView.tsx`) & Invarian Konsistensi:**
-  - Terdiri dari **6 kartu** (`lg:grid-cols-6`): **Unit Online**, **Unit Offline**, **Alarm Open**, **Kritis Open**, **Overspeed (24j)**, dan **Belum Validasi**.
+  - Terdiri dari **6 kartu** (`lg:grid-cols-6`): **Unit Online**, **Unit Offline**, **Alarm Open**, **Critical Alarm**, **Overspeed**, dan **Belum Validasi**.
   - Batas bawah kolom kiri (Live Map + Daftar Unit) dan kolom kanan (Alarm Feed) disejajarkan pada layar lebar (`xl:h-[820px]` flex layout).
   - `/api/alarms` dipanggil dengan `limit: 5000` dan mengembalikan ringkasan konsisten (`open`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`).
   - Mengklik kartu KPI (mis. **Kritis Open**, **Overspeed**, atau **Belum Validasi**) otomatis me-reset sub-filter yang bentrok sehingga angka di kartu KPI **selalu 100% cocok** dengan daftar alarm yang tampil.
@@ -204,7 +228,7 @@ mdvr-production-dashboard/
   - `GET /api/media/download` memvalidasi *magic bytes* JPEG/PNG sebelum menyimpan cache dan mengembalikan `404` dengan `Cache-Control: no-store` bila file belum selesai terupload.
   - Background worker `prefetchRecentSnapshots()` memantau alarm terbaru dan memancarkan SSE `alarm_updated` berisi `media.readyAt` segera setelah foto tersedia.
   - `SnapshotThumbnail.tsx` otomatis me-retry secara senyap untuk alarm < 5 menit dan langsung me-refresh gambar ketika `readyAt` berubah (nol ikon gambar rusak).
-  - Video `.avmsg` di-transcode on-demand via `ffmpeg` menjadi `.mp4` dan disajikan dengan HTTP `206 Partial Content` (Range streaming).
+  - Video `.avmsg` di-transcode on-demand via `MediaTranscoder` (`server/mediaTranscoder.js`) dengan **bounded concurrency queue** (`FFMPEG_MAX_CONCURRENT=2`), **single-flight deduplication** (beberapa operator memutar video sama hanya menjalankan 1 proses FFmpeg), dan **timeout kill guard** (`FFMPEG_TIMEOUT_MS=60000`), lalu disajikan dengan HTTP `206 Partial Content` (Range streaming).
 
 ### 4.6 High Risk Fatigue Escalation
 - **Aturan Bisnis (Strict):**
@@ -235,11 +259,13 @@ mdvr-production-dashboard/
     - Menggunakan `readRGB()` untuk konversi warna **YCbCr (JPEG-compressed COG) → True RGB**.
     - Memasangkan setiap level overview RGB dengan **1-bit Transparency Mask IFD** (`NewSubfileType & 4` / `PhotometricInterpretation = 4`) sehingga area luar polygon drone 100% transparan.
     - Resampling **Bilinear** + 17×17 projected control grid per tile (cepat ~35–45 ms cold render, ~1 ms dari disk cache `cache/map-tiles/v2/`).
+    - **LRU Tile Cache Quota Pruner:** Memantau ukuran & jumlah file pada `cache/map-tiles/v2/` setiap 30 menit (`CUSTOM_MAP_TILE_CACHE_MAX_MB=1024`, `CUSTOM_MAP_TILE_CACHE_MAX_FILES=25000`) dan memangkas tile terlama ke 90% kuota agar disk server tidak penuh pada operasi jangka panjang.
   - User dapat mengaktifkan beberapa layer sekaligus, mengatur **Opacity (10%–100%)**, urutan tumpukan (**▲/▼**), **Zoom ke Layer**, upload via **Drag & Drop**, serta modal konfirmasi hapus custom (tanpa `window.confirm` browser). Semua status tersimpan di SQLite dan otomatis terload saat user tersebut login kembali.
 
-### 4.9 Branding MineSafeDrive, Sistem Loading 2-Tier, UI/UX Modern & Custom Audio Alerts
-- **Identitas Brand `MineSafeDrive`:**
+### 4.9 Branding & White-Label MineSafeDrive, Sistem Loading 2-Tier, UI/UX Modern & Custom Audio Alerts
+- **Identitas Brand & White-Label `MineSafeDrive`:**
   - Seluruh aset logo & wordmark berasal dari `minesafedrive_logo.svg` & `minesafedrive_label.svg` yang diekstrak & dioptimasi ke `web/public/icons/` (`logo.png`, `label-light.png` untuk Light Mode, `label-dark.png` untuk Dark Mode agar kontras tajam, `favicon-64.png`, `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`).
+  - **White-Labeling Antarmuka User (100% Bersih dari Label Upstream):** Seluruh teks yang tampil ke user — termasuk title `MineSafeDrive`, `manifest.webmanifest`, badge header `PLATFORM`, tooltip akun, `LoginPage.tsx` (`Masuk ke Akun MineSafeDrive` / `MSD Auth`, tanpa URL server), `AlarmDetailDrawer.tsx`, `SnapshotThumbnail.tsx`, `LiveOperationsView.tsx`, `ReportsView.tsx`, `FleetView.tsx`, pesan error autentikasi/validasi/media dari backend, hingga nama file & kolom CSV (`minesafedrive-alarm-report-*.csv`, kolom `Synced At`) — 100% bersih dari teks `MS06` / `Meitrack`.
   - Tipografi `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), split-screen terpisah & proporsional (`lg:items-stretch`) pada `LoginPage.tsx`, navigasi bottom-bar responsif mobile/tablet, serta toast aksi `sonner`.
 - **Arsitektur Loading 2-Tier (`AppLoader.tsx` & `BrandPendulumLoader.tsx`):**
   1. **Full-Screen Loading Overlay (`FullScreenLoader`):** Di-render langsung ke `document.body` via **`ReactDOM.createPortal`** (`position: fixed; inset: 0; z-index: 9999`, tanpa kotak pembatas, mengunci scroll body, durasi tampil minimum `260ms` agar bebas flicker/swallowed frames). Menampilkan **`BrandPendulumLoader.tsx`** — simulasi fisika HTML5 Canvas 3-DOF *Triple Mechanical Pendulum* (adaptasi `iconPlay.ts`) dengan pivot **medallion pearl-white berisi logo asli MineSafeDrive (`/icons/logo.png`)**, palet warna **MineSafeDrive** (Ocean Blue `#0b5a96`, Deep Navy `#0f172a`, Safety Coral Red `#ff5353`, Sky Cyan `#38bdf8`), interaksi *"Click to kick"*, skala HiDPI `devicePixelRatio`, dan canvas persegi **`740×740` (1:1)** agar ayunan 360° tidak pernah terpotong di sisi mana pun.
@@ -256,6 +282,18 @@ mdvr-production-dashboard/
   - `web/public/manifest.webmanifest` (`name: "MineSafeDrive — Fleet Safety Command Center"`, `display: standalone`, ikon standard & maskable `192px` / `512px`, `apple-touch-icon.png`).
   - `web/public/sw.js` (`minesafedrive-shell-v2`) menerapkan **Network-First** untuk HTML navigasi, **Cache-First** untuk aset hashed `/assets/*` & `/icons/*`, handler `notificationclick` untuk memfokuskan/membuka jendela MineSafeDrive saat notifikasi OS diketuk, serta **secara ketat tidak pernah meng-intercept `/api/*` maupun `/sounds/*`** agar SSE realtime, autentikasi, media MDVR, tile GeoTIFF, dan custom audio selalu fresh.
   - `server/index.js` melayani `.webmanifest` & `sw.js` dengan header `Cache-Control: no-cache, no-store, must-revalidate` agar pembaruan versi PWA langsung terdeteksi browser.
+
+### 4.11 Stabilitas Produksi, Observability & Error Resilience
+- **Structured Logging (`server/logger.js`):**
+  - Mendukung mode `LOG_FORMAT=pretty` (default, ringkas untuk terminal/PM2) dan `LOG_FORMAT=json` (NDJSON siap kirim ke Loki/ELK/Datadog), ditambah opsi rotasi file harian (`LOG_DIR=./logs` → `app-YYYY-MM-DD.log`).
+  - **Automatic Sensitive Field Redaction:** Key sensitif (`password`, `token`, `userToken`, `authorization`, `cookie`, `sid`, `ms06_sid`, `secret`, `apiKey`) otomatis disensor menjadi `"[REDACTED]"` secara rekursif sebelum ditulis ke stdout/file.
+- **End-to-End `X-Request-Id` Correlation (`server/index.js`, `server/httpUtils.js`, `web/src/api.ts`):**
+  - Setiap HTTP request mendapatkan ID unik `req_<hex12>` yang dikirim di response header `X-Request-Id`, otomatis disisipkan pada JSON error (`status >= 400`) sebagai `requestId`, dan dicatat oleh `web/src/api.ts` pada console error `>= 500` agar debugging insiden di lapangan langsung tertaut ke log backend.
+- **Enriched Diagnostics (`GET /api/health`):**
+  - Menyertakan blok `diagnostics`: penggunaan memori Node.js (`rss`, `heapUsed`, `heapTotal` MB), statistik sesi (`activeSessions`, `uniqueAccounts`, `totalSseClients`), antrean `mediaTranscoder`, cache `customMaps`, dan status `loginShield`.
+- **Process Crash Guards & React `ErrorBoundary`:**
+  - Backend menangani `unhandledRejection` (log terstruktur tanpa mematikan server) dan `uncaughtException` (log fatal + graceful shutdown idempoten menutup DB & HTTP server).
+  - Frontend membungkus root (`main.tsx`) dan masing-masing tab (`Live Operation`, `Reports & Analytics`, `Fleet Devices` di `App.tsx`) dengan `ErrorBoundary.tsx` sehingga crash render pada 1 tab tidak pernah menyebabkan *blank white screen* dan dapat dipulihkan dengan 1 klik.
 
 ---
 
@@ -452,7 +490,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `GET` | `/api/auth/me` | Cek status sesi login aktif & profil akun |
 | `POST` | `/api/auth/login` | Login akun MS06 (`{ userId, password }`), dilindungi Anti-DDoS & Brute-Force Shield (`429`/`503` + `Retry-After`, batas payload `4 KB`), set cookie `ms06_sid` |
 | `POST` | `/api/auth/logout` | Hapus sesi, hentikan polling bridge akun tersebut, clear cookie |
-| `GET` | `/api/health` | Status kesehatan BFF, waktu sync terakhir, statistik ringkas |
+| `GET` | `/api/health` | Status kesehatan BFF, waktu sync terakhir, statistik ringkas, serta blok `diagnostics` (RAM, sesi/akun unik, antrean FFmpeg, cache tile, Login Shield) |
 | `POST` | `/api/sync` | Paksa sinkronisasi segera ke MS06 untuk sesi aktif |
 | `GET` | `/api/fleet` | Daftar unit armada, status online akurat MS06, dan daftar `escalations` fatigue aktif |
 | `GET` | `/api/alarms` | Daftar alarm 24 jam/rentang tertentu dengan filter (`imei`, `category`, `severity`, `status`, `validation`, `eventCode`, `search`, pagination; `summary` memuat `open`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`) |
@@ -514,6 +552,13 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `CUSTOM_MAPS_DIR` | `./data/custom-maps` | Lokasi penyimpanan file GeoTIFF per user |
 | `CUSTOM_MAP_TILES_DIR` | `./cache/map-tiles` | Lokasi cache PNG tile GeoTIFF |
 | `CUSTOM_MAP_MAX_FILE_MB` | `2048` | Batas maksimal ukuran per file GeoTIFF (MB) |
+| `CUSTOM_MAP_TILE_CACHE_MAX_MB` | `1024` | Batas kuota disk LRU cache tile GeoTIFF (MB) sebelum auto-prune ke 90% |
+| `CUSTOM_MAP_TILE_CACHE_MAX_FILES` | `25000` | Batas maksimal jumlah file PNG pada cache tile GeoTIFF |
+| `FFMPEG_MAX_CONCURRENT` | `2` | Batas maksimal proses FFmpeg transcode berjalan serentak (antrean FIFO) |
+| `FFMPEG_TIMEOUT_MS` | `60000` | Timeout maksimal 1 proses FFmpeg sebelum dihentikan paksa (`SIGKILL`) |
+| `LOG_LEVEL` | `info` | Level log minimum (`debug`, `info`, `warn`, `error`) |
+| `LOG_FORMAT` | `pretty` | Format log (`pretty` untuk terminal/PM2, `json` untuk log aggregator) |
+| `LOG_DIR` | *(kosong)* | Opsional: folder penyimpanan file log harian NDJSON (`app-YYYY-MM-DD.log`) |
 | `CUSTOM_SOUNDS_DIR` | `./web/public/sounds` | Direktori file audio notifikasi popup custom (`.mp3`/`.wav`/`.ogg`/`.m4a`) |
 | `LOGIN_TRUST_PROXY` | `true` | Gunakan header `cf-connecting-ip` / `x-real-ip` / `x-forwarded-for` untuk deteksi IP asli |
 | `LOGIN_IP_WINDOW_MS` | `60000` | Jendela waktu rate limit login per IP (ms) |
@@ -558,6 +603,13 @@ Jalankan 2 terminal terpisah:
 ```bash
 cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4000
 ```
+
+### 9.4 Menjalankan Automated Test Suite (`node:test`)
+```bash
+# Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
+npm test
+```
+Suite di folder `tests/` mencakup 8 berkas uji (23 skenario): klasifikasi 4 kategori & BSD/DMS precedence (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 
@@ -623,7 +675,7 @@ Beberapa peningkatan strategis yang direkomendasikan untuk fase pengembangan ber
    - Data `tracker.dvrInfo` dari `POST /Location/GetAllLastLocations` sudah menyertakan URL `rtmp://` dan `wsPort` / `wssPort` (`34010`/`34011`) untuk tiap channel kamera — dapat dikembangkan menjadi fitur *Live Camera Preview* di dashboard.
 4. **Audit Trail & Role-Based Access Control (RBAC):**
    - Menambahkan tabel `audit_logs` untuk mencatat histori aksi dispatcher (siapa mengubah status, memvalidasi, atau menghapus custom map) serta pemisahan hak akses *Admin Site* (boleh upload/hapus GeoTIFF) vs *Dispatcher* (hanya melihat & toggle layer).
-5. **Automated Test Suite & CI/CD:**
-   - Memindahkan skrip pengujian integrasi (MS06 client, escalation logic, GeoTIFF tile engine) ke folder `tests/` menggunakan `node:test` agar mudah dijalankan otomatis di CI/CD.
+5. **CI/CD Pipeline & Modularisasi Komponen Frontend Besar:**
+   - Otomatiskan eksekusi `npm test` + `npm run build:web` pada GitHub Actions saat setiap pull request/push. Untuk fase refactor frontend berikutnya, komponen besar (`ReportsView.tsx` & `LiveOperationsView.tsx`) dapat dipecah menjadi sub-komponen chart/filter yang lebih kecil.
 6. **PWA Phase 2 (Web Push Notification Background) & Native Wrapper Opsional:**
    - Menambahkan VAPID Web Push API pada Service Worker (`sw.js`) agar notifikasi alarm kritis tetap masuk saat tab/browser tertutup, serta opsi pembungkusan native (Tauri untuk Desktop / Capacitor untuk Android-iOS) bila suatu saat diperlukan distribusi via Store.

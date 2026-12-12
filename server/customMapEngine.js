@@ -303,11 +303,22 @@ function tileToMercatorBbox(z, x, y) {
 }
 
 class CustomMapEngine {
-  constructor({ tileCacheDir }) {
+  constructor({
+    tileCacheDir,
+    maxCacheMb = 1024,
+    maxCacheFiles = 25000,
+    logger = null,
+  }) {
     this.tileCacheDir = tileCacheDir;
+    this.maxCacheBytes = Math.max(16, Number(maxCacheMb) || 1024) * 1024 * 1024;
+    this.maxCacheFiles = Math.max(100, Number(maxCacheFiles) || 25000);
+    this.logger = logger;
     fs.mkdirSync(this.tileCacheDir, { recursive: true });
     this.handles = new Map();
     this.inFlight = new Map();
+    this.pruneInitTimer = null;
+    this.pruneTimer = null;
+    this.lastPruneStats = null;
   }
 
   async inspectGeoTiff(filePath) {
@@ -831,7 +842,173 @@ class CustomMapEngine {
     }
   }
 
+  pruneTileCache() {
+    const started = Date.now();
+    const versionRoot = path.join(this.tileCacheDir, TILE_CACHE_VERSION);
+    if (!fs.existsSync(versionRoot)) {
+      this.lastPruneStats = {
+        at: new Date().toISOString(),
+        scannedFiles: 0,
+        deletedFiles: 0,
+        freedBytes: 0,
+        remainingFiles: 0,
+        remainingBytes: 0,
+        durationMs: Date.now() - started,
+      };
+      return this.lastPruneStats;
+    }
+
+    const files = [];
+    let totalBytes = 0;
+
+    const walk = (dirPath) => {
+      let entries;
+      try {
+        entries = fs.readdirSync(dirPath, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const full = path.join(dirPath, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile() && entry.name.endsWith('.png')) {
+          try {
+            const st = fs.statSync(full);
+            totalBytes += st.size;
+            files.push({
+              filePath: full,
+              size: st.size,
+              touchMs: Math.max(st.atimeMs || 0, st.mtimeMs || 0),
+            });
+          } catch {
+            // file may have been deleted concurrently
+          }
+        }
+      }
+    };
+
+    walk(versionRoot);
+
+    let deletedFiles = 0;
+    let freedBytes = 0;
+    let remainingFiles = files.length;
+    let remainingBytes = totalBytes;
+
+    if (totalBytes > this.maxCacheBytes || files.length > this.maxCacheFiles) {
+      // Pangkas hingga 90% kuota agar tidak langsung mentok lagi di render berikutnya
+      const targetBytes = Math.floor(this.maxCacheBytes * 0.9);
+      const targetFiles = Math.floor(this.maxCacheFiles * 0.9);
+      files.sort((a, b) => a.touchMs - b.touchMs);
+
+      for (const f of files) {
+        if (remainingBytes <= targetBytes && remainingFiles <= targetFiles) break;
+        try {
+          fs.unlinkSync(f.filePath);
+          deletedFiles += 1;
+          freedBytes += f.size;
+          remainingFiles -= 1;
+          remainingBytes -= f.size;
+        } catch {
+          // ignore race
+        }
+      }
+
+      // Bersihkan direktori kosong bottom-up
+      const removeEmptyDirs = (dirPath) => {
+        let entries;
+        try {
+          entries = fs.readdirSync(dirPath, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          if (entry.isDirectory()) {
+            removeEmptyDirs(path.join(dirPath, entry.name));
+          }
+        }
+        if (dirPath !== versionRoot) {
+          try {
+            if (fs.readdirSync(dirPath).length === 0) {
+              fs.rmdirSync(dirPath);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      };
+      removeEmptyDirs(versionRoot);
+    }
+
+    this.lastPruneStats = {
+      at: new Date().toISOString(),
+      scannedFiles: files.length,
+      deletedFiles,
+      freedBytes,
+      remainingFiles,
+      remainingBytes,
+      durationMs: Date.now() - started,
+    };
+
+    if (deletedFiles > 0) {
+      if (this.logger) {
+        this.logger.info('Custom map tile cache pruned', {
+          deletedFiles,
+          freedMb: Number((freedBytes / 1048576).toFixed(2)),
+          remainingFiles,
+          remainingMb: Number((remainingBytes / 1048576).toFixed(2)),
+        });
+      }
+    }
+
+    return this.lastPruneStats;
+  }
+
+  startCachePruner(intervalMs = 30 * 60 * 1000) {
+    if (this.pruneTimer || this.pruneInitTimer) return;
+    this.pruneInitTimer = setTimeout(() => {
+      this.pruneInitTimer = null;
+      try {
+        this.pruneTileCache();
+      } catch (err) {
+        if (this.logger) this.logger.warn('Tile cache initial prune failed', { err });
+      }
+    }, 15000);
+    if (this.pruneInitTimer.unref) this.pruneInitTimer.unref();
+
+    this.pruneTimer = setInterval(() => {
+      try {
+        this.pruneTileCache();
+      } catch (err) {
+        if (this.logger) this.logger.warn('Tile cache periodic prune failed', { err });
+      }
+    }, Math.max(60000, intervalMs));
+    if (this.pruneTimer.unref) this.pruneTimer.unref();
+  }
+
+  stopCachePruner() {
+    if (this.pruneInitTimer) {
+      clearTimeout(this.pruneInitTimer);
+      this.pruneInitTimer = null;
+    }
+    if (this.pruneTimer) {
+      clearInterval(this.pruneTimer);
+      this.pruneTimer = null;
+    }
+  }
+
+  getStats() {
+    return {
+      openHandles: this.handles.size,
+      inFlightTiles: this.inFlight.size,
+      maxCacheMb: Math.round(this.maxCacheBytes / 1048576),
+      maxCacheFiles: this.maxCacheFiles,
+      lastPrune: this.lastPruneStats,
+    };
+  }
+
   async closeAll() {
+    this.stopCachePruner();
     const list = Array.from(this.handles.values());
     this.handles.clear();
     for (const h of list) {

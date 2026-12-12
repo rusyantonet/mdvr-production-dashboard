@@ -64,12 +64,20 @@ class SessionManager {
     strictSsl = false,
     sessionTtlMs = 12 * 60 * 60 * 1000,
     createBridge,
+    createClient = null,
+    logger = null,
   }) {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
     this.strictSsl = strictSsl;
     this.sessionTtlMs = sessionTtlMs;
     this.createBridge = createBridge;
+    this.createClient =
+      createClient ||
+      (({ baseUrl: url, userId, password, strictSsl: ssl }) =>
+        new Ms06Client({ baseUrl: url, userId, password, strictSsl: ssl }));
+    this.logger = logger;
     this.sessions = new Map(); // sid -> SessionRecord
+    this.bridgesByUser = new Map(); // userKey (lowercase) -> { bridge, refCount, userId }
     this.cleanupTimer = null;
   }
 
@@ -87,6 +95,12 @@ class SessionManager {
     for (const sid of Array.from(this.sessions.keys())) {
       this.destroySession(sid);
     }
+    for (const entry of this.bridgesByUser.values()) {
+      try {
+        entry.bridge.stopPolling();
+      } catch (_) {}
+    }
+    this.bridgesByUser.clear();
   }
 
   pruneExpired() {
@@ -107,37 +121,59 @@ class SessionManager {
       throw err;
     }
 
-    const client = new Ms06Client({
+    const client = this.createClient({
       baseUrl: this.baseUrl,
       userId: cleanUser,
       password: cleanPass,
       strictSsl: this.strictSsl,
     });
 
-    // Validasi kredensial langsung ke server production MS06 (/openapi/api/Login)
+    // SECURITY INVARIANT: Validasi kredensial langsung ke server production MS06
+    // sebelum menempelkan sesi ke shared ProductionBridge yang sudah ada.
     try {
       await client.ensureToken(true);
     } catch (err) {
       const msg = String(err.message || '');
+      const isAuthFail = msg.includes('MS06_LOGIN_FAILED');
+      if (!isAuthFail) {
+        if (this.logger) this.logger.error('Auth upstream error', { err });
+        else console.error('[AUTH UPSTREAM ERROR]', msg);
+      }
       const authErr = new Error(
-        msg.includes('MS06_LOGIN_FAILED')
-          ? 'Username atau password tidak sesuai dengan server production MS06.'
-          : `Gagal terhubung ke server MS06: ${msg}`
+        isAuthFail
+          ? 'Username atau password tidak sesuai.'
+          : 'Gagal terhubung ke server autentikasi. Silakan coba beberapa saat lagi.'
       );
-      authErr.statusCode = msg.includes('MS06_LOGIN_FAILED') ? 401 : 502;
+      authErr.statusCode = isAuthFail ? 401 : 502;
       throw authErr;
     }
 
-    const bridge = this.createBridge(client);
-    // Sync awal agar unit & alarm akun ini langsung siap saat dashboard terbuka
-    await bridge.syncNow();
-    bridge.startPolling(false);
+    const userKey = cleanUser.toLowerCase();
+    let bridgeEntry = this.bridgesByUser.get(userKey);
+    let bridge;
+    if (bridgeEntry) {
+      // Reuse bridge milik akun yang sama agar tidak menggandakan polling ke upstream
+      bridgeEntry.refCount += 1;
+      bridgeEntry.bridge.client = client;
+      bridge = bridgeEntry.bridge;
+      if (!bridge.initialPollDone) {
+        await bridge.syncNow();
+      }
+    } else {
+      bridge = this.createBridge(client);
+      // Sync awal agar unit & alarm akun ini langsung siap saat dashboard terbuka
+      await bridge.syncNow();
+      bridge.startPolling(false);
+      bridgeEntry = { bridge, refCount: 1, userId: cleanUser };
+      this.bridgesByUser.set(userKey, bridgeEntry);
+    }
 
     const sid = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
     const session = {
       sid,
       userId: cleanUser,
+      userKey,
       serverUrl: this.baseUrl,
       loginAt: new Date(now).toISOString(),
       lastActiveAt: now,
@@ -167,9 +203,7 @@ class SessionManager {
     const session = this.sessions.get(sid);
     if (!session) return false;
     this.sessions.delete(sid);
-    try {
-      session.bridge.stopPolling();
-    } catch (_) {}
+
     for (const c of session.sseClients) {
       try {
         c.cleanup();
@@ -177,6 +211,23 @@ class SessionManager {
       } catch (_) {}
     }
     session.sseClients.clear();
+
+    const userKey = session.userKey || String(session.userId || '').toLowerCase();
+    const bridgeEntry = this.bridgesByUser.get(userKey);
+    if (bridgeEntry && bridgeEntry.bridge === session.bridge) {
+      bridgeEntry.refCount -= 1;
+      if (bridgeEntry.refCount <= 0) {
+        this.bridgesByUser.delete(userKey);
+        try {
+          bridgeEntry.bridge.stopPolling();
+        } catch (_) {}
+      }
+    } else {
+      try {
+        session.bridge.stopPolling();
+      } catch (_) {}
+    }
+
     return true;
   }
 
@@ -186,6 +237,18 @@ class SessionManager {
     if (sid) {
       this.destroySession(sid);
     }
+  }
+
+  getStats() {
+    let totalSseClients = 0;
+    for (const s of this.sessions.values()) {
+      totalSseClients += s.sseClients.size;
+    }
+    return {
+      activeSessions: this.sessions.size,
+      uniqueAccounts: this.bridgesByUser.size,
+      totalSseClients,
+    };
   }
 
   getPublicUser(session) {

@@ -1,0 +1,103 @@
+'use strict';
+
+const { corsHeaders, sendJson } = require('../httpUtils');
+const {
+  buildAlarmsCsv,
+  buildReportSummary,
+  matchesValidationFilter,
+} = require('../reportsEngine');
+
+function createReportRoutes() {
+  return async function handleReportRoutes({ req, res, urlObj, pathname, session, bridge }) {
+    // --- REPORTS SUMMARY ---
+    if (req.method === 'GET' && pathname === '/api/reports/summary') {
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      const imei = urlObj.searchParams.get('imei') || null;
+      if (imei && !bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const eventCode = urlObj.searchParams.get('eventCode');
+      const category = urlObj.searchParams.get('category') || null;
+      const severity = urlObj.searchParams.get('severity') || null;
+      const validation = urlObj.searchParams.get('validation') || null;
+      const status = urlObj.searchParams.get('status') || null;
+
+      let alarms = await bridge.fetchAlarmsForRange({ from, to, imei });
+      if (eventCode !== null && eventCode !== '' && !Number.isNaN(Number(eventCode))) {
+        alarms = alarms.filter((a) => a.eventCode === Number(eventCode));
+      }
+      if (category) alarms = alarms.filter((a) => a.category === category);
+      if (severity) alarms = alarms.filter((a) => a.severity === severity);
+      if (status) alarms = alarms.filter((a) => a.status === status);
+
+      // Hitung distribusi validasi & Akurasi AI sebelum filter `validation` diterapkan,
+      // agar saat user klik card True/False/Belum Divalidasi di Reports angka KPI validasi tidak berubah menipu jadi 100%/0%
+      const baseTrue = alarms.filter((a) => a.validation === 'true_alarm').length;
+      const baseFalse = alarms.filter((a) => a.validation === 'false_alarm').length;
+      const baseUnval = alarms.filter((a) => !a.validation).length;
+      const baseValidatedTotal = baseTrue + baseFalse;
+      const baseAiAccuracyPct =
+        baseValidatedTotal > 0 ? Number(((baseTrue / baseValidatedTotal) * 100).toFixed(1)) : null;
+
+      if (validation) alarms = alarms.filter((a) => matchesValidationFilter(a, validation));
+      const summary = buildReportSummary(alarms, bridge.devices, { from, to, imei });
+      summary.kpis.trueAlarms = baseTrue;
+      summary.kpis.falseAlarms = baseFalse;
+      summary.kpis.unvalidatedAlarms = baseUnval;
+      summary.kpis.aiAccuracyPct = baseAiAccuracyPct;
+      summary.byValidation = {
+        trueAlarms: baseTrue,
+        falseAlarms: baseFalse,
+        unvalidatedAlarms: baseUnval,
+        aiAccuracyPct: baseAiAccuracyPct,
+      };
+      sendJson(res, 200, { data: summary }, {}, req);
+      return true;
+    }
+
+    // --- REPORTS CSV EXPORT ---
+    if (req.method === 'GET' && pathname === '/api/reports/export.csv') {
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      const imei = urlObj.searchParams.get('imei') || null;
+      if (imei && !bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const eventCode = urlObj.searchParams.get('eventCode');
+      const category = urlObj.searchParams.get('category') || null;
+      const severity = urlObj.searchParams.get('severity') || null;
+      const validation = urlObj.searchParams.get('validation') || null;
+      const status = urlObj.searchParams.get('status') || null;
+
+      let list = await bridge.fetchAlarmsForRange({ from, to, imei });
+      if (eventCode !== null && eventCode !== '' && !Number.isNaN(Number(eventCode))) {
+        list = list.filter((a) => a.eventCode === Number(eventCode));
+      }
+      if (category) list = list.filter((a) => a.category === category);
+      if (severity) list = list.filter((a) => a.severity === severity);
+      if (validation) list = list.filter((a) => matchesValidationFilter(a, validation));
+      if (status) list = list.filter((a) => a.status === status);
+
+      const csv = buildAlarmsCsv(list);
+      const tag = new Date().toISOString().slice(0, 10);
+      const safeUser = session.userId.replace(/[^0-9A-Za-z_-]/g, '_');
+      res.writeHead(
+        200,
+        corsHeaders(req, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="minesafedrive-alarm-report-${safeUser}-${tag}.csv"`,
+          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+        })
+      );
+      res.end(csv);
+      return true;
+    }
+
+    return false;
+  };
+}
+
+module.exports = { createReportRoutes };

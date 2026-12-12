@@ -28,6 +28,11 @@ function toQuery(params: Record<string, string | number | null | undefined>): st
   return q ? `?${q}` : '';
 }
 
+export interface ApiError extends Error {
+  status?: number;
+  requestId?: string;
+}
+
 async function fetchJson<T>(
   url: string,
   init?: RequestInit,
@@ -44,15 +49,26 @@ async function fetchJson<T>(
 
   if (!res.ok) {
     let message = res.statusText;
+    let requestId = res.headers.get('X-Request-Id') || undefined;
     try {
       const data = await res.json();
       message = data?.error || data?.message || message;
+      if (data?.requestId && !requestId) {
+        requestId = String(data.requestId);
+      }
     } catch {
       const txt = await res.text().catch(() => '');
       if (txt) message = txt;
     }
-    const err = new Error(message) as Error & { status?: number };
+    const err = new Error(message) as ApiError;
     err.status = res.status;
+    if (requestId) err.requestId = requestId;
+    if (res.status >= 500) {
+      console.error(`[MineSafeDrive API] ${res.status} ${url}`, {
+        requestId: requestId || 'n/a',
+        message,
+      });
+    }
     throw err;
   }
 

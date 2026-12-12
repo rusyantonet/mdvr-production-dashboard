@@ -2,7 +2,7 @@
   "id": "/",
   "name": "MineSafeDrive — Fleet Safety Command Center",
   "short_name": "MineSafeDrive",
-  "description": "Live MDVR ADAS / DMS / BSD Monitoring, 2-Way MS06 Validation & Custom GeoTIFF Fleet Map",
+  "description": "MineSafeDrive — Fleet Safety & Fatigue Monitoring",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

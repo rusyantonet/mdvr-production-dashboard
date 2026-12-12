@@ -1,0 +1,113 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+function loadDotEnv(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
+function readNum(key, fallback, min = -Infinity, max = Infinity) {
+  const raw = process.env[key];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+loadDotEnv(path.join(ROOT_DIR, '.env'));
+
+const config = {
+  ROOT_DIR,
+  PORT: readNum('PORT', 4000, 1, 65535),
+  HOST: process.env.HOST || '0.0.0.0',
+
+  // Upstream Meitrack MS06
+  MS06_BASE_URL: process.env.MS06_BASE_URL || 'https://msd.snctechnologies.com:37495',
+  MS06_STRICT_SSL: process.env.MS06_STRICT_SSL === 'true',
+
+  // Polling, Session & Operational Analytics Rules
+  POLL_INTERVAL_MS: readNum('POLL_INTERVAL_MS', 15000, 5000, 300000),
+  ONLINE_THRESHOLD_MS: readNum('ONLINE_THRESHOLD_MS', 300000, 15000, 3600000),
+  SESSION_TTL_MS: readNum('SESSION_TTL_MS', 12 * 60 * 60 * 1000, 60000),
+  TIMEZONE_OFFSET_HOURS: readNum('TIMEZONE_OFFSET_HOURS', 8, -12, 14),
+  SHIFT_DAY_START_HOUR: readNum('SHIFT_DAY_START_HOUR', 6, 0, 23),
+  SHIFT_NIGHT_START_HOUR: readNum('SHIFT_NIGHT_START_HOUR', 18, 0, 23),
+  FATIGUE_ESCALATION_WINDOW_MIN: readNum('FATIGUE_ESCALATION_WINDOW_MIN', 30, 5, 1440),
+  FATIGUE_ESCALATION_THRESHOLD: readNum('FATIGUE_ESCALATION_THRESHOLD', 2, 1, 100),
+
+  // Storage & Static Paths
+  DB_PATH: path.resolve(process.env.DB_PATH || path.join(ROOT_DIR, 'data', 'workflow.db')),
+  MEDIA_CACHE_DIR: path.resolve(process.env.MEDIA_CACHE_DIR || path.join(ROOT_DIR, 'cache', 'media')),
+  CUSTOM_MAPS_DIR: path.resolve(process.env.CUSTOM_MAPS_DIR || path.join(ROOT_DIR, 'data', 'custom-maps')),
+  CUSTOM_MAP_TILES_DIR: path.resolve(
+    process.env.CUSTOM_MAP_TILES_DIR || path.join(ROOT_DIR, 'cache', 'map-tiles')
+  ),
+  CUSTOM_MAP_MAX_FILE_BYTES: readNum('CUSTOM_MAP_MAX_FILE_MB', 2048, 10, 10240) * 1024 * 1024,
+  CUSTOM_MAP_CHUNK_BYTES: 8 * 1024 * 1024, // 8 MB per chunk (aman melewati Cloudflare Tunnel 100MB limit)
+  CUSTOM_MAP_TILE_CACHE_MAX_MB: readNum('CUSTOM_MAP_TILE_CACHE_MAX_MB', 1024, 64, 51200),
+  CUSTOM_MAP_TILE_CACHE_MAX_FILES: readNum('CUSTOM_MAP_TILE_CACHE_MAX_FILES', 25000, 1000, 500000),
+  WEB_DIST_DIR: path.resolve(process.env.WEB_DIST_DIR || path.join(ROOT_DIR, 'web', 'dist')),
+  CUSTOM_SOUNDS_DIR: path.resolve(
+    process.env.CUSTOM_SOUNDS_DIR || path.join(ROOT_DIR, 'web', 'public', 'sounds')
+  ),
+
+  // FFmpeg Transcoding Guards
+  FFMPEG_MAX_CONCURRENT: readNum('FFMPEG_MAX_CONCURRENT', 2, 1, 8),
+  FFMPEG_TIMEOUT_MS: readNum('FFMPEG_TIMEOUT_MS', 60000, 10000, 300000),
+
+  // Anti-DDoS & Brute-Force Login Shield
+  LOGIN_TRUST_PROXY: process.env.LOGIN_TRUST_PROXY !== 'false',
+  LOGIN_IP_WINDOW_MS: readNum('LOGIN_IP_WINDOW_MS', 60 * 1000, 5000),
+  LOGIN_IP_MAX_REQUESTS: readNum('LOGIN_IP_MAX_REQUESTS', 10, 1),
+  LOGIN_GLOBAL_WINDOW_MS: readNum('LOGIN_GLOBAL_WINDOW_MS', 60 * 1000, 5000),
+  LOGIN_GLOBAL_MAX_REQUESTS: readNum('LOGIN_GLOBAL_MAX_REQUESTS', 60, 5),
+  LOGIN_MAX_CONCURRENT_PER_IP: readNum('LOGIN_MAX_CONCURRENT_PER_IP', 3, 1),
+  LOGIN_MAX_CONCURRENT_GLOBAL: readNum('LOGIN_MAX_CONCURRENT_GLOBAL', 20, 2),
+  LOGIN_FAILURE_WINDOW_MS: readNum('LOGIN_FAILURE_WINDOW_MS', 15 * 60 * 1000, 30000),
+  LOGIN_MAX_ACCOUNT_FAILURES: readNum('LOGIN_MAX_ACCOUNT_FAILURES', 5, 2),
+  LOGIN_MAX_IP_FAILURES: readNum('LOGIN_MAX_IP_FAILURES', 12, 5),
+
+  // Structured Logging
+  LOG_LEVEL: String(process.env.LOG_LEVEL || 'info').trim().toLowerCase(),
+  LOG_FORMAT: String(process.env.LOG_FORMAT || 'pretty').trim().toLowerCase(),
+  LOG_DIR: process.env.LOG_DIR ? path.resolve(process.env.LOG_DIR) : '',
+
+  // [DEV ONLY] Auto-cleanup cache media selama tahap development (hapus saat deployment)
+  MEDIA_CACHE_CLEANUP_ENABLED: process.env.MEDIA_CACHE_CLEANUP_ENABLED !== 'false',
+  MEDIA_CACHE_MAX_AGE_DAYS: readNum('MEDIA_CACHE_MAX_AGE_DAYS', 1, 1, 365),
+  MEDIA_CACHE_CLEANUP_INTERVAL_MS: readNum('MEDIA_CACHE_CLEANUP_INTERVAL_MS', 60 * 60 * 1000, 60000),
+};
+
+function ensureRuntimeDirs() {
+  fs.mkdirSync(config.MEDIA_CACHE_DIR, { recursive: true });
+  fs.mkdirSync(config.CUSTOM_MAPS_DIR, { recursive: true });
+  fs.mkdirSync(config.CUSTOM_MAP_TILES_DIR, { recursive: true });
+  fs.mkdirSync(config.CUSTOM_SOUNDS_DIR, { recursive: true });
+  if (config.LOG_DIR) {
+    fs.mkdirSync(config.LOG_DIR, { recursive: true });
+  }
+}
+
+module.exports = {
+  config,
+  loadDotEnv,
+  ensureRuntimeDirs,
+};

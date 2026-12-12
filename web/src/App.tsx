@@ -18,6 +18,7 @@ import { Toaster, toast } from 'sonner';
 import { api, setUnauthorizedHandler } from './api';
 import { AlarmDetailDrawer } from './components/AlarmDetailDrawer';
 import { AppLoader, FullScreenLoader, InlineButtonLoader } from './components/AppLoader';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { FleetView } from './components/FleetView';
 import { LiveOperationsView } from './components/LiveOperationsView';
 import { LoginPage } from './components/LoginPage';
@@ -646,10 +647,10 @@ export function App() {
         }
         label={
           loggingOut
-            ? 'Menutup sesi ...'
+            ? 'Menutup sesi...'
             : syncing
-            ? 'Menyinkronkan data dari ...'
-            : 'Memuat armada & alarm produksi ...'
+            ? 'Menyinkronkan data...'
+            : 'Memuat armada & alarm produksi...'
         }
         sublabel={
           loggingOut
@@ -742,7 +743,7 @@ export function App() {
 
             <div
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs font-semibold text-sky-700 dark:text-sky-300"
-              title={`Login sebagai ${user.userId} (${user.serverUrl})`}
+              title={`Login sebagai ${user.userId}`}
             >
               <User className="w-3.5 h-3.5" />
               <span className="max-w-[110px] truncate">{user.userId}</span>
@@ -813,33 +814,41 @@ export function App() {
 
       <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 pb-22 md:pb-6">
         {tab === 'live' && (
-          <LiveOperationsView
-            userId={user.userId}
-            devices={devices}
-            escalations={escalations}
-            alarms={alarms}
-            recentAlarmKeys={recentAlarmKeys}
-            alarmSummary={alarmSummary}
-            selectedImei={selectedImei}
-            darkMode={darkMode}
-            customMaps={customMaps}
-            onCustomMapsChange={setCustomMaps}
-            onSelectDevice={setSelectedImei}
-            onInspectAlarm={handleInspectAlarm}
-            onQuickStatus={handleQuickStatus}
-            onBulkAck={handleBulkAck}
-            onBulkValidate={handleBulkValidate}
-          />
+          <ErrorBoundary sectionName="Live Operation" resetKey={tab}>
+            <LiveOperationsView
+              userId={user.userId}
+              devices={devices}
+              escalations={escalations}
+              alarms={alarms}
+              recentAlarmKeys={recentAlarmKeys}
+              alarmSummary={alarmSummary}
+              selectedImei={selectedImei}
+              darkMode={darkMode}
+              customMaps={customMaps}
+              onCustomMapsChange={setCustomMaps}
+              onSelectDevice={setSelectedImei}
+              onInspectAlarm={handleInspectAlarm}
+              onQuickStatus={handleQuickStatus}
+              onBulkAck={handleBulkAck}
+              onBulkValidate={handleBulkValidate}
+            />
+          </ErrorBoundary>
         )}
         {tab === 'reports' && (
-          <ReportsView
-            devices={devices}
-            darkMode={darkMode}
-            refreshToken={reportRefreshToken}
-            onInspectAlarm={handleInspectAlarm}
-          />
+          <ErrorBoundary sectionName="Reports & Analytics" resetKey={tab}>
+            <ReportsView
+              devices={devices}
+              darkMode={darkMode}
+              refreshToken={reportRefreshToken}
+              onInspectAlarm={handleInspectAlarm}
+            />
+          </ErrorBoundary>
         )}
-        {tab === 'fleet' && <FleetView devices={devices} />}
+        {tab === 'fleet' && (
+          <ErrorBoundary sectionName="Fleet Devices" resetKey={tab}>
+            <FleetView devices={devices} />
+          </ErrorBoundary>
+        )}
       </main>
 
       {/* Mobile / Tablet Bottom Navigation Bar */}

@@ -319,6 +319,23 @@ class LoginRateLimiter {
     expireFailureMap(this.accountFailures);
     expireFailureMap(this.ipFailures);
   }
+
+  getStats(now = Date.now()) {
+    let lockedAccounts = 0;
+    for (const st of this.accountFailures.values()) {
+      if (st.lockedUntil && st.lockedUntil > now) lockedAccounts += 1;
+    }
+    let lockedIps = 0;
+    for (const st of this.ipFailures.values()) {
+      if (st.lockedUntil && st.lockedUntil > now) lockedIps += 1;
+    }
+    return {
+      globalInFlight: this.globalInFlight,
+      trackedIps: this.ipRequests.size,
+      lockedAccounts,
+      lockedIps,
+    };
+  }
 }
 
 module.exports = {

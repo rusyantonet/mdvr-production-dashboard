@@ -135,8 +135,8 @@ export function SnapshotThumbnail({
             <AppLoader variant="orbit" size="sm" color={['#38bdf8', '#0ea5e9', '#10b981', '#38bdf8']} />
             <div>
               {status === 'retrying'
-                ? `Menunggu upload foto dari MDVR ke MS06... (percobaan ${retryCount}/${MAX_AUTO_RETRIES})`
-                : 'Memuat foto dari server MS06...'}
+                ? `Menunggu upload foto dari perangkat... (percobaan ${retryCount}/${MAX_AUTO_RETRIES})`
+                : 'Memuat foto dari server...'}
             </div>
             <button
               onClick={handleManualRetry}
@@ -150,7 +150,7 @@ export function SnapshotThumbnail({
         {status === 'unavailable' && (
           <div className="p-5 text-center text-xs text-slate-400 bg-slate-900 w-full space-y-2">
             <Camera className="w-5 h-5 mx-auto text-slate-500" />
-            <div>Foto belum tersedia di server MS06 {fileName ? `(${fileName})` : ''}</div>
+            <div>Foto belum tersedia di server {fileName ? `(${fileName})` : ''}</div>
             <button
               onClick={handleManualRetry}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] cursor-pointer"
@@ -174,9 +174,9 @@ export function SnapshotThumbnail({
       }}
       title={
         status === 'retrying'
-          ? 'Menunggu upload foto ke MS06 (otomatis refresh)...'
+          ? 'Menunggu upload foto (otomatis refresh)...'
           : status === 'unavailable'
-          ? 'Foto belum tersedia di MS06'
+          ? 'Foto belum tersedia'
           : alt
       }
       className={`relative overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-900 flex items-center justify-center ${className}`}

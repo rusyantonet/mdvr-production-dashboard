@@ -130,7 +130,7 @@ export function AlarmDetailDrawer({
         });
         const label = isTrueAlarm ? 'True Alarm' : 'False Alarm';
         const willAdvance = autoNext && Boolean(onNextUnvalidated || (hasNext && onNext));
-        toast.success(`${alarm.trackerName}: tersimpan sebagai ${label} (sync MS06).`);
+        toast.success(`${alarm.trackerName}: tersimpan sebagai ${label}.`);
         setValidateFeedback({
           ok: true,
           msg: willAdvance
@@ -245,7 +245,7 @@ export function AlarmDetailDrawer({
               <span className="truncate">{formatEventLabel(alarm.eventName)}</span>
             </h3>
             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-              {alarm.trackerName} · IMEI {alarm.imei} {alarm.ms06Id !== null ? `· MS06 #${alarm.ms06Id}` : ''}
+              {alarm.trackerName} · IMEI {alarm.imei} {alarm.ms06Id !== null ? `· ID #${alarm.ms06Id}` : ''}
             </p>
           </div>
           <button

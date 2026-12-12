@@ -5,6 +5,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
     "build:web": "npm --prefix web run build",
     "dev:web": "npm --prefix web run dev",
     "install:web": "npm --prefix web install"
