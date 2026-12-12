@@ -106,9 +106,18 @@ function pickSoundForSeverity(
   return files[0] || null;
 }
 
-// Preload daftar file suara custom di background saat aplikasi dibuka
+// Preload daftar file suara custom & unlock AudioContext pada sentuhan pertama (wajib di iOS/Android mobile)
 if (typeof window !== 'undefined') {
   loadSoundManifest(true).catch(() => {});
+  const unlockAudio = () => {
+    getCtx();
+    window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('touchstart', unlockAudio);
+    window.removeEventListener('keydown', unlockAudio);
+  };
+  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener('touchstart', unlockAudio, { passive: true });
+  window.addEventListener('keydown', unlockAudio, { passive: true });
 }
 
 export function playAlarmSound(severity: AlarmSeverity): void {

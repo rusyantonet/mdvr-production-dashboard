@@ -30,13 +30,13 @@ const HIGHLIGHTS = [
   {
     icon: Radio,
     title: 'Realtime DMS / ADAS / BSD',
-    desc: 'Deteksi kantuk, distraksi, FCW, LDW, dan blind spot live langsung dari MDVR.',
+    desc: 'Deteksi kelelahan, distraksi, FCW, LDW, dan blind spot.',
     accent: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25',
   },
   {
     icon: ShieldCheck,
-    title: 'Validasi 2 Arah ke MS06',
-    desc: 'Verifikasi True/False Alarm tersinkron otomatis dua arah ke server production.',
+    title: 'Validasi Alarm',
+    desc: 'Verifikasi True/False Alarm untuk validasi data',
     accent: 'text-sky-400 bg-sky-500/15 border-sky-500/25',
   },
   {
@@ -112,7 +112,7 @@ export function LoginPage({
               className="h-[18px] sm:h-5 w-auto object-contain"
             />
             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              MDVR Fleet Monitoring &amp; Fatigue Analytics
+              Fleet Safety &amp; Fatigue Monitoring
             </div>
           </div>
         </div>
@@ -138,7 +138,7 @@ export function LoginPage({
             <div className="space-y-3.5">
               <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Production Control Room Ready
+                Fleet Monitoring Platform
               </span>
               <h1 className="text-3xl xl:text-[2.15rem] font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.2]">
                 Pantau Keselamatan Armada &amp; Validasi Fatigue{' '}
@@ -147,7 +147,7 @@ export function LoginPage({
                 </span>
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
-                Terhubung langsung ke server Meitrack MS06 Production dengan isolasi multi-account, bukti foto/video instan, validasi 2 arah, dan overlay peta drone GeoTIFF.
+                Didukung oleh teknologi GIS dan DVR, pantau lokasi, status, serta video setiap kendaraan secara real-time untuk meningkatkan efisiensi dan keamanan pengelolaan armada.
               </p>
             </div>
 
@@ -186,7 +186,7 @@ export function LoginPage({
                     Akses Operator
                   </div>
                   <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                    Masuk ke Akun MS06
+                    Masuk ke Akun MineSafeDrive
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                     Data armada, alarm, dan layer peta custom akan otomatis disesuaikan dengan akun Anda.
@@ -293,7 +293,7 @@ export function LoginPage({
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                   Sesi terisolasi per akun
                 </span>
-                <span className="font-mono text-[10px] text-slate-400/90">MS06 Auth</span>
+                <span className="font-mono text-[10px] text-slate-400/90">MSD Auth</span>
               </div>
             </div>
           </div>
@@ -301,7 +301,7 @@ export function LoginPage({
       </main>
 
       <footer className="relative z-10 text-center text-[11px] text-slate-400 py-4 px-4">
-        MineSafeDrive · Autentikasi terenkripsi langsung ke Meitrack MS06 · Sesi terisolasi per akun
+        MineSafeDrive · 2026
       </footer>
 
       <FullScreenLoader

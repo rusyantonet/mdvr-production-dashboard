@@ -133,7 +133,7 @@ export function FleetView({ devices }: FleetViewProps) {
     },
     {
       key: 'parking',
-      label: 'Parkir (0 km/h)',
+      label: 'Parking',
       value: stats.parking,
       icon: ParkingCircle,
       color: 'text-indigo-500',
@@ -189,7 +189,7 @@ export function FleetView({ devices }: FleetViewProps) {
             </span>
           </h2>
           <p className="text-xs text-slate-500">
-            Status online/offline realtime 100% tersinkron dari Meitrack MS06 Production
+            Status online/offline realtime.
           </p>
         </div>
 
@@ -200,7 +200,7 @@ export function FleetView({ devices }: FleetViewProps) {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari unit, IMEI, firmware, jaringan..."
+              placeholder="Cari unit / IMEI"
               className="pl-8 pr-3 py-1.5 w-60 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
             />
           </div>

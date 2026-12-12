@@ -469,7 +469,7 @@ export function LiveOperationsView({
           }`}
         >
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Kritis Open</span>
+            <span>Critical Alarm</span>
             <AlertOctagon className="w-4 h-4 text-red-500" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
@@ -503,7 +503,7 @@ export function LiveOperationsView({
           }`}
         >
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Overspeed (24j)</span>
+            <span>Overspeed</span>
             <Gauge className={`w-4 h-4 ${overspeedCount > 0 ? 'text-violet-500' : 'text-slate-400'}`} />
           </div>
           <div className="mt-2 text-2xl font-extrabold tabular-nums text-violet-600 dark:text-violet-400">
@@ -580,7 +580,7 @@ export function LiveOperationsView({
             {unvalidatedCount}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            Klik untuk filter antrean
+            Segera validasi alarm
           </div>
         </button>
       </div>

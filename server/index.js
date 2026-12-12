@@ -23,6 +23,7 @@ const {
   buildClearCookie,
 } = require('./sessionManager');
 const { CustomMapEngine, TRANSPARENT_TILE_PNG, sanitizePathSegment } = require('./customMapEngine');
+const { LoginRateLimiter } = require('./loginRateLimiter');
 // [DEV ONLY] Hapus import & pemanggilan ini saat tahap deployment
 const { startDevMediaCacheCleanup } = require('./devMediaCacheCleanup');
 
@@ -78,6 +79,16 @@ const WEB_DIST_DIR = path.resolve(process.env.WEB_DIST_DIR || path.join(ROOT_DIR
 const CUSTOM_SOUNDS_DIR = path.resolve(
   process.env.CUSTOM_SOUNDS_DIR || path.join(ROOT_DIR, 'web', 'public', 'sounds')
 );
+const LOGIN_TRUST_PROXY = process.env.LOGIN_TRUST_PROXY !== 'false';
+const LOGIN_IP_WINDOW_MS = Number(process.env.LOGIN_IP_WINDOW_MS || 60 * 1000);
+const LOGIN_IP_MAX_REQUESTS = Number(process.env.LOGIN_IP_MAX_REQUESTS || 10);
+const LOGIN_GLOBAL_WINDOW_MS = Number(process.env.LOGIN_GLOBAL_WINDOW_MS || 60 * 1000);
+const LOGIN_GLOBAL_MAX_REQUESTS = Number(process.env.LOGIN_GLOBAL_MAX_REQUESTS || 60);
+const LOGIN_MAX_CONCURRENT_PER_IP = Number(process.env.LOGIN_MAX_CONCURRENT_PER_IP || 3);
+const LOGIN_MAX_CONCURRENT_GLOBAL = Number(process.env.LOGIN_MAX_CONCURRENT_GLOBAL || 20);
+const LOGIN_FAILURE_WINDOW_MS = Number(process.env.LOGIN_FAILURE_WINDOW_MS || 15 * 60 * 1000);
+const LOGIN_MAX_ACCOUNT_FAILURES = Number(process.env.LOGIN_MAX_ACCOUNT_FAILURES || 5);
+const LOGIN_MAX_IP_FAILURES = Number(process.env.LOGIN_MAX_IP_FAILURES || 12);
 
 fs.mkdirSync(MEDIA_CACHE_DIR, { recursive: true });
 fs.mkdirSync(CUSTOM_MAPS_DIR, { recursive: true });
@@ -175,28 +186,62 @@ function isValidCachedImageFile(filePath, ext) {
   }
 }
 
-function readJsonBody(req, maxBytes = 64 * 1024) {
+function readJsonBody(req, maxBytes = 64 * 1024, timeoutMs = 0) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks = [];
+    let timer = null;
+
+    const fail = (message, statusCode) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      const err = new Error(message);
+      if (statusCode) err.statusCode = statusCode;
+      reject(err);
+    };
+
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        fail('REQUEST_TIMEOUT', 408);
+        try {
+          req.destroy();
+        } catch (_) {}
+      }, timeoutMs);
+    }
+
     req.on('data', (c) => {
+      if (settled) return;
       size += c.length;
       if (size > maxBytes) {
-        reject(new Error('PAYLOAD_TOO_LARGE'));
-        req.destroy();
+        fail('PAYLOAD_TOO_LARGE', 413);
+        try {
+          req.destroy();
+        } catch (_) {}
         return;
       }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
       if (chunks.length === 0) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        reject(new Error('INVALID_JSON'));
+        const err = new Error('INVALID_JSON');
+        err.statusCode = 400;
+        reject(err);
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      reject(err);
+    });
   });
 }
 
@@ -1577,6 +1622,20 @@ function createRequestHandler(sessionManager, deps = {}) {
   const customMapEngine =
     deps.customMapEngine || new CustomMapEngine({ tileCacheDir: CUSTOM_MAP_TILES_DIR });
   const customMapsDir = deps.customMapsDir || CUSTOM_MAPS_DIR;
+  const loginRateLimiter =
+    deps.loginRateLimiter ||
+    new LoginRateLimiter({
+      trustProxy: LOGIN_TRUST_PROXY,
+      ipWindowMs: LOGIN_IP_WINDOW_MS,
+      ipMaxRequests: LOGIN_IP_MAX_REQUESTS,
+      globalWindowMs: LOGIN_GLOBAL_WINDOW_MS,
+      globalMaxRequests: LOGIN_GLOBAL_MAX_REQUESTS,
+      maxConcurrentPerIp: LOGIN_MAX_CONCURRENT_PER_IP,
+      maxConcurrentGlobal: LOGIN_MAX_CONCURRENT_GLOBAL,
+      failureWindowMs: LOGIN_FAILURE_WINDOW_MS,
+      maxAccountFailures: LOGIN_MAX_ACCOUNT_FAILURES,
+      maxIpFailures: LOGIN_MAX_IP_FAILURES,
+    });
   const uploadTmpDir = path.join(customMapsDir, '_tmp');
   fs.mkdirSync(uploadTmpDir, { recursive: true });
 
@@ -1646,16 +1705,73 @@ function createRequestHandler(sessionManager, deps = {}) {
         );
       }
 
-      // --- AUTH: LOGIN KE SERVER PRODUCTION MS06 ---
+      // --- AUTH: LOGIN KE SERVER PRODUCTION MS06 (dilindungi Anti-DDoS & Brute-Force Shield) ---
       if (req.method === 'POST' && pathname === '/api/auth/login') {
-        const body = await readJsonBody(req);
+        const contentLen = Number(req.headers['content-length'] || 0);
+        if (Number.isFinite(contentLen) && contentLen > loginRateLimiter.maxBodyBytes) {
+          return sendJson(
+            res,
+            413,
+            { authenticated: false, error: 'Payload login terlalu besar.' },
+            { 'Cache-Control': 'no-store' },
+            req
+          );
+        }
+
+        const gate = loginRateLimiter.acquirePreCheck(req);
+        if (!gate.allowed) {
+          console.warn(
+            `[LOGIN SHIELD] Blocked ip=${gate.ip} reason=${gate.reason} retryAfter=${gate.retryAfterSec}s`
+          );
+          return sendJson(
+            res,
+            gate.statusCode,
+            {
+              authenticated: false,
+              error: gate.message,
+              retryAfterSec: gate.retryAfterSec,
+            },
+            {
+              'Cache-Control': 'no-store',
+              'Retry-After': String(gate.retryAfterSec),
+              'X-RateLimit-Remaining': '0',
+            },
+            req
+          );
+        }
+
+        let body = {};
         try {
+          body = await readJsonBody(req, loginRateLimiter.maxBodyBytes, 8000);
+          const accLock = loginRateLimiter.checkAccountLock(gate.ip, body.userId);
+          if (!accLock.allowed) {
+            console.warn(
+              `[LOGIN SHIELD] Account locked ip=${gate.ip} retryAfter=${accLock.retryAfterSec}s`
+            );
+            return sendJson(
+              res,
+              accLock.statusCode,
+              {
+                authenticated: false,
+                error: accLock.message,
+                retryAfterSec: accLock.retryAfterSec,
+              },
+              {
+                'Cache-Control': 'no-store',
+                'Retry-After': String(accLock.retryAfterSec),
+                'X-RateLimit-Remaining': '0',
+              },
+              req
+            );
+          }
+
           // Bersihkan sesi lama jika browser sebelumnya masih punya cookie aktif
           sessionManager.logoutRequest(req);
           const session = await sessionManager.login({
             userId: body.userId,
             password: body.password,
           });
+          loginRateLimiter.recordSuccess(gate.ip, body.userId);
           const cookie = buildSessionCookie(session.sid, sessionManager.sessionTtlMs / 1000, {
             secure: isSecureRequest(req),
           });
@@ -1663,18 +1779,53 @@ function createRequestHandler(sessionManager, deps = {}) {
             res,
             200,
             { authenticated: true, user: sessionManager.getPublicUser(session) },
-            { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' },
+            {
+              'Set-Cookie': cookie,
+              'Cache-Control': 'no-store',
+              'X-RateLimit-Remaining': String(gate.remaining),
+            },
             req
           );
         } catch (err) {
           const code = err.statusCode || 401;
+          // Catat kegagalan autentikasi (kecuali payload malformed / timeout sudah ditangani di rate limit)
+          if (code === 401 || code === 403 || code === 400) {
+            const lockSec = loginRateLimiter.recordFailure(gate.ip, body.userId);
+            if (lockSec > 0) {
+              console.warn(
+                `[LOGIN SHIELD] Lockout triggered ip=${gate.ip} duration=${lockSec}s`
+              );
+              return sendJson(
+                res,
+                429,
+                {
+                  authenticated: false,
+                  error: `Terlalu banyak percobaan login gagal. Akses login dikunci sementara selama ${
+                    lockSec >= 60 ? `${Math.ceil(lockSec / 60)} menit` : `${lockSec} detik`
+                  }.`,
+                  retryAfterSec: lockSec,
+                },
+                {
+                  'Cache-Control': 'no-store',
+                  'Retry-After': String(lockSec),
+                  'X-RateLimit-Remaining': '0',
+                },
+                req
+              );
+            }
+          }
           return sendJson(
             res,
             code,
             { authenticated: false, error: err.message || 'Login gagal' },
-            { 'Cache-Control': 'no-store' },
+            {
+              'Cache-Control': 'no-store',
+              'X-RateLimit-Remaining': String(gate.remaining),
+            },
             req
           );
+        } finally {
+          gate.release();
         }
       }
 
@@ -2498,6 +2649,11 @@ function createRequestHandler(sessionManager, deps = {}) {
             'X-Accel-Buffering': 'no',
           })
         );
+        if (typeof res.flushHeaders === 'function') {
+          res.flushHeaders();
+        }
+        // Padding awal 2 KB mencegah buffering proxy mobile / Cloudflare sebelum event pertama dikirim
+        res.write(`:${' '.repeat(2048)}\n\n`);
 
         const writeSse = (eventName, data) => {
           res.write(`event: ${eventName}\n`);
@@ -2518,7 +2674,7 @@ function createRequestHandler(sessionManager, deps = {}) {
         bridge.on('alarm_updated', onAlarmUpdated);
         bridge.on('fleet_update', onFleetUpdate);
 
-        const hb = setInterval(() => res.write(`: hb ${Date.now()}\n\n`), 15000);
+        const hb = setInterval(() => res.write(`: hb ${Date.now()}\n\n`), 10000);
         const client = { res, cleanup: null };
         client.cleanup = () => {
           clearInterval(hb);
@@ -2544,6 +2700,19 @@ function createRequestHandler(sessionManager, deps = {}) {
 function startServer() {
   const workflowDb = new WorkflowDb(DB_PATH);
   const customMapEngine = new CustomMapEngine({ tileCacheDir: CUSTOM_MAP_TILES_DIR });
+  const loginRateLimiter = new LoginRateLimiter({
+    trustProxy: LOGIN_TRUST_PROXY,
+    ipWindowMs: LOGIN_IP_WINDOW_MS,
+    ipMaxRequests: LOGIN_IP_MAX_REQUESTS,
+    globalWindowMs: LOGIN_GLOBAL_WINDOW_MS,
+    globalMaxRequests: LOGIN_GLOBAL_MAX_REQUESTS,
+    maxConcurrentPerIp: LOGIN_MAX_CONCURRENT_PER_IP,
+    maxConcurrentGlobal: LOGIN_MAX_CONCURRENT_GLOBAL,
+    failureWindowMs: LOGIN_FAILURE_WINDOW_MS,
+    maxAccountFailures: LOGIN_MAX_ACCOUNT_FAILURES,
+    maxIpFailures: LOGIN_MAX_IP_FAILURES,
+  });
+  loginRateLimiter.startCleanup();
   const sessionManager = new SessionManager({
     baseUrl: MS06_BASE_URL,
     strictSsl: MS06_STRICT_SSL,
@@ -2560,14 +2729,21 @@ function startServer() {
   });
 
   const server = http.createServer(
-    createRequestHandler(sessionManager, { customMapEngine, customMapsDir: CUSTOM_MAPS_DIR })
+    createRequestHandler(sessionManager, {
+      customMapEngine,
+      customMapsDir: CUSTOM_MAPS_DIR,
+      loginRateLimiter,
+    })
   );
   server.listen(PORT, HOST, () => {
     const ips = getLocalIPv4s();
     console.log('========================================================================');
-    console.log('MDVR Production Dashboard & Reporting (Meitrack MS06 Multi-Account)');
+    console.log('MineSafeDrive — Fleet Safety & Fatigue Monitoring (MS06 Multi-Account)');
     console.log(`MS06 Upstream : ${MS06_BASE_URL}`);
     console.log(`Auth Mode     : Per-Account Login (MS06 OpenAPI /api/Login)`);
+    console.log(
+      `Login Shield  : Anti-DDoS aktif (${LOGIN_IP_MAX_REQUESTS}/menit per IP, ${LOGIN_GLOBAL_MAX_REQUESTS}/menit global, lock ${LOGIN_MAX_ACCOUNT_FAILURES}x gagal)`
+    );
     console.log(`Poll Interval : ${POLL_INTERVAL_MS / 1000}s per active session`);
     if (MEDIA_CACHE_CLEANUP_ENABLED) {
       console.log(`Media Cleanup : [DEV ONLY] Auto-hapus cache > ${MEDIA_CACHE_MAX_AGE_DAYS} hari`);
@@ -2583,6 +2759,7 @@ function startServer() {
   const shutdown = (sig) => {
     console.log(`\n[SHUTDOWN] ${sig}`);
     mediaCleanup.stop();
+    loginRateLimiter.stop();
     sessionManager.stopAll();
     customMapEngine.closeAll().catch(() => {});
     server.close(() => {
@@ -2604,6 +2781,7 @@ if (require.main === module) {
 module.exports = {
   ProductionBridge,
   SessionManager,
+  LoginRateLimiter,
   createRequestHandler,
   buildReportSummary,
   computeFatigueEscalations,

@@ -1,6 +1,7 @@
-# MDVR Production Fleet Dashboard & Safety Reporting — Developer Handover Documentation
+# MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.0 (Handover Tahap Development — UI/UX Redesign, PWA, Custom Loading & Audio Alerts, Audit Hardening)  
+> **Versi Dokumen:** 2.2 (Handover Tahap Development — Rebrand MineSafeDrive, PWA, Custom Pendulum Loader & Audio Alerts, Mobile Realtime Hardening, Anti-DDoS Login Shield)  
+> **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
 > **Target Pembaca:** Backend Engineer, Frontend Engineer, DevOps / GIS Engineer yang melanjutkan pengembangan & deployment aplikasi.
@@ -25,7 +26,7 @@
 
 ## 1. Ringkasan Proyek
 
-**MDVR Production Fleet Dashboard & Safety Reporting** adalah platform web monitoring keselamatan armada (*fatigue & active safety monitoring*) yang terhubung secara realtime ke server **Meitrack MS06 Production** (`https://msd.snctechnologies.com:37495`).
+**MineSafeDrive** (MDVR Production Fleet Dashboard & Safety Reporting) adalah platform web monitoring keselamatan armada (*fatigue & active safety monitoring*) yang terhubung secara realtime ke server **Meitrack MS06 Production** (`https://msd.snctechnologies.com:37495`).
 
 Aplikasi dibangun dengan pola **BFF (Backend-for-Frontend)** menggunakan **Node.js** + **SQLite (built-in `node:sqlite`)** di sisi server, serta **React + TypeScript + Vite + Tailwind CSS v4** di sisi frontend. Server Node.js sekaligus melayani API, realtime event stream (SSE), proxy media MDVR (foto & video transcoding), dynamic XYZ tile server untuk peta drone **GeoTIFF/COG**, dan static production SPA (`web/dist`).
 
@@ -35,7 +36,7 @@ Aplikasi dibangun dengan pola **BFF (Backend-for-Frontend)** menggunakan **Node.
 - Memungkinkan dispatcher melakukan **Validasi Alarm 2 Arah (True Alarm / False Alarm)** langsung dari platform baru (dengan shortcut keyboard `T`/`F` & Auto-Next) dan otomatis tersinkronisasi ke server MS06 Production.
 - Menampilkan **analitik keselamatan mendalam** dengan kalender custom tanggal + jam (Jam Rawan DMS, Shift Siang vs Malam, Escalation Fatigue Berulang, Safety Scorecard, Tren Harian, dan Kecepatan/Overspeed).
 - Menampilkan posisi armada pada **Live Fleet Map** dengan dukungan **Multi-Layer Custom GeoTIFF / COG** (ortofoto drone tambang berukuran ratusan MB) yang otomatis terload sesuai akun aktif.
-- Menyediakan pengalaman visual & notifikasi siap produksi: **Custom Mechanical Pendulum Full-Screen Loader** berlogo MS06, **`react-loading-indicators`** di semua komponen inline, dan **Custom Audio Alerts** (`.mp3`/`.wav`/`.ogg`/`.m4a`) yang dapat diganti tanpa rebuild.
+- Menyediakan pengalaman visual & notifikasi siap produksi: **Custom Mechanical Pendulum Full-Screen Loader** berlogo **MineSafeDrive**, **`react-loading-indicators`** di semua komponen inline, **Custom Audio Alerts** (`.mp3`/`.wav`/`.ogg`/`.m4a`) yang dapat diganti tanpa rebuild, serta popup notifikasi mobile + OS notification bar yang tahan suspend SSE.
 
 ---
 
@@ -84,7 +85,8 @@ mdvr-production-dashboard/
 ├── .env                          # Konfigurasi runtime lokal (JANGAN di-commit ke Git!)
 ├── .env.example                  # Template variabel lingkungan
 ├── package.json                  # Script utama & dependency backend (geotiff, proj4)
-├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini
+├── AGENTS.md                     # Workspace rules & guardrail permanen proyek MineSafeDrive
+├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
 │   └── custom-maps/
@@ -97,6 +99,7 @@ mdvr-production-dashboard/
 │   ├── index.js                  # Entry point HTTP server, BFF API routes, ProductionBridge, SSE, analytics
 │   ├── ms06Client.js             # Klien MS06 OpenAPI + Web API (JWT), normalisasi device/alarm, event map
 │   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, TTL, isolasi bridge)
+│   ├── loginRateLimiter.js       # Multi-layer Anti-DDoS & Anti-Brute-Force Shield khusus POST /api/auth/login
 │   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow & custom_maps
 │   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder
 │   └── devMediaCacheCleanup.js   # [DEV ONLY] Auto-hapus cache media > 1 hari (HAPUS SAAT DEPLOYMENT!)
@@ -104,24 +107,24 @@ mdvr-production-dashboard/
     ├── index.html                # HTML shell (default class="dark", PWA meta tags, Plus Jakarta Sans & JetBrains Mono)
     ├── vite.config.ts            # Vite proxy (/api -> :4000) & manualChunks (charts, map)
     ├── public/
-    │   ├── manifest.webmanifest  # PWA Web App Manifest (standalone, icons, theme)
-    │   ├── sw.js                 # Service Worker PWA (bypass /api/* & /sounds/*, Network-First HTML, Cache-First assets)
-    │   ├── icons/                # Ikon PWA (icon.svg, icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png)
-    │   └── sounds/               # Custom audio notifikasi popup (.mp3/.wav/.ogg/.m4a) — hot-swappable tanpa rebuild + README.txt
+    │   ├── manifest.webmanifest  # PWA Web App Manifest MineSafeDrive (standalone, icons, theme)
+    │   ├── sw.js                 # Service Worker PWA (minesafedrive-shell-v2, bypass /api/* & /sounds/*, notificationclick)
+    │   ├── icons/                # Aset brand MineSafeDrive (logo.png, label-light.png, label-dark.png, favicon-64.png, icon.svg, icon-192/512/maskable, apple-touch-icon)
+    │   └── sounds/               # Custom audio notifikasi per severity (critical.mp3, high.mp3, medium.mp3, low.mp3) + README.txt
     ├── dist/                     # Hasil build production SPA (dilayani oleh server/index.js)
     └── src/
         ├── main.tsx              # Entry point React 19 + registrasi Service Worker PWA
         ├── index.css             # Tailwind v4 + font tokens + modal/drawer animations + Leaflet CSS overrides
         ├── types.ts              # Definisi interface TypeScript (Alarm, FleetDevice, ReportSummary, CustomMap)
         ├── api.ts                # HTTP client + chunked upload GeoTIFF (8 MB/chunk + progress/abort)
-        ├── App.tsx               # Auth gate, SSE subscriber, auto-load custom maps, toasts 60s (pause-on-hover), mobile bottom nav
+        ├── App.tsx               # Auth gate, SSE + polling fallback mobile, visibilitychange reconnect, toasts 60s, OS notification, mobile bottom nav
         ├── utils/
         │   ├── format.ts         # Mapping label 122 event, kategori, jaringan resmi MS06, badge warna, formatter waktu
-        │   └── sound.ts          # Pemutar audio custom (/sounds/manifest.json) per severity + fallback Web Audio API synth
+        │   └── sound.ts          # Pemutar audio custom (/sounds/manifest.json) per severity + mobile audio unlock + fallback Web Audio synth
         └── components/
-            ├── AppLoader.tsx             # Reusable loader (AppLoader, InlineButtonLoader, FullScreenLoader via Portal)
-            ├── BrandPendulumLoader.tsx   # Animasi HTML5 Canvas 3-DOF Triple Pendulum berlogo MS06 (740x740 1:1 HiDPI)
-            ├── LoginPage.tsx             # Split-screen login page per akun MS06 + tombol Install PWA
+            ├── AppLoader.tsx             # Reusable loader (AppLoader, InlineButtonLoader, FullScreenLoader via Portal tanpa kotak pembatas)
+            ├── BrandPendulumLoader.tsx   # Animasi HTML5 Canvas 3-DOF Triple Pendulum berlogo MineSafeDrive (740x740 1:1 HiDPI)
+            ├── LoginPage.tsx             # Split-screen terpisah & proporsional (lg:items-stretch) dengan logo MineSafeDrive + tombol Install PWA
             ├── LiveOperationsView.tsx    # 6 KPI cards sejajar, feed alarm (+100 Load More), escalation banner, bulk ACK/validate, map card
             ├── AlarmDetailDrawer.tsx     # Drawer detail alarm, foto/video, sticky validation footer (T/F), Review Mode + Auto-Next
             ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, legend, multi-layer GeoTIFF
@@ -145,6 +148,14 @@ mdvr-production-dashboard/
 - **Proteksi Lintas Akun (`401` & `403`):**
   - Endpoint `/api/media/download` memverifikasi bahwa `imei` termasuk dalam daftar perangkat milik sesi aktif.
   - Endpoint `/api/custom-maps/*` selalu memfilter query berdasarkan `user_id = session.userId`.
+- **Proteksi Anti-DDoS & Anti-Brute-Force Login (`server/loginRateLimiter.js`):**
+  - Khusus melindungi `POST /api/auth/login` sebelum permintaan diteruskan ke server upstream MS06:
+    1. **Real-IP Extraction:** Membaca `cf-connecting-ip` (Cloudflare Tunnel), `x-real-ip`, `x-forwarded-for`, dengan fallback `socket.remoteAddress` (dapat diatur via `LOGIN_TRUST_PROXY`).
+    2. **Strict Payload & Slowloris Guard:** Membatasi body login maksimal `4 KB` (`413 Payload Too Large`) dengan timeout baca `8 detik` (`408 Request Timeout`).
+    3. **Concurrency Cap:** Maksimal `3` request login paralel per IP (`429`) dan `20` request login paralel secara global (`503`) untuk mencegah kelelahan koneksi ke MS06.
+    4. **Sliding-Window Burst Rate Limit + Global Circuit Breaker:** Maksimal `10` request/menit per IP dan `60` request/menit global lintas IP (anti-botnet DDoS), mengembalikan `429 Too Many Requests` + header `Retry-After` & `X-RateLimit-Remaining`.
+    5. **Progressive Lockout (Anti-Brute-Force & Password Spraying):** Setelah `5×` gagal login pada pasangan `(IP + username)` dalam 15 menit (atau `12×` gagal lintas akun dari 1 IP), akses login dikunci bertahap (`2 menit` → `5 menit` → `15 menit`). Lockout bersifat per `(IP + username)` agar penyerang dari IP lain tidak bisa mengunci akun operator sah, dan langsung di-reset saat login berhasil.
+    6. **Memory-Safe Auto-Pruning:** Pembersihan berkala setiap 60 detik + batas maksimal `10.000` entri Map untuk mencegah serangan OOM (kehabisan RAM).
 
 ### 4.2 Sinkronisasi Armada, Status Online/Offline & Pemetaan Jaringan Resmi MS06
 - Polling berjalan setiap `15 detik` (`POLL_INTERVAL_MS`) per sesi aktif; daftar tracker (`GET /openapi/api/Tracker`) otomatis di-refresh setiap 10 menit (`lastTrackersSyncAt`) sehingga unit baru langsung terbaca tanpa logout.
@@ -182,7 +193,10 @@ mdvr-production-dashboard/
   - **Read-back dari MS06:** Saat sync, `getValidatedAlarmsFromReport()` memanggil `GET /Report/Alarm/Total` (dengan header `X-Imeis`, pencocokan status validasi *case-insensitive*) untuk menarik alarm yang divalidasi dari platform MS06 lama (`Confirmed (Valid)(...)` / `Confirmed (False Alarm)(...)`) dan menyinkronkannya ke SQLite via `syncFromMs06Handlers()`.
   - **Validasi Massal (Bulk Validate):** `POST /api/alarms/bulk-validate` menggunakan concurrency pool 8 worker untuk memvalidasi banyak alarm sekaligus ke MS06.
 - **Sticky Validation Footer, Review Mode & Keyboard Shortcuts:** Di `AlarmDetailDrawer.tsx`, footer validasi selalu menempel di bawah layar saat meninjau foto/video; mendukung shortcut **`T`** (True Alarm), **`F`** (False Alarm), **`Alt + ←/→`** (pindah alarm), toggle **Auto-Next**, dan **`Esc`** untuk menutup, sambil mempertahankan nama operator yang sedang aktif.
-- **Alarm Popup Toast 60 Detik (Pause-on-Hover):** Toast notifikasi alarm realtime di `App.tsx` memiliki progress bar countdown 60 detik yang **otomatis jeda (`PAUSE`)** saat kursor diarahkan ke atas toast.
+- **Alarm Popup Toast 60 Detik (Desktop & Mobile Resilient):**
+  - Pada **Desktop**, popup tampil di sudut kanan bawah (`md:bottom-5 md:right-5 md:w-96`) dengan countdown 60 detik yang **otomatis jeda (`PAUSE`)** saat kursor diarahkan ke atas toast.
+  - Pada **Mobile**, popup tampil sebagai **banner penuh di bagian atas (`top-18 inset-x-3 z-[60]`)** tepat di bawah header (bebas tabrakan dengan bottom nav/address bar), disertai haptic vibration (`navigator.vibrate`) dan dukungan notifikasi sistem OS (`ServiceWorkerRegistration.showNotification` bila izin diberikan).
+  - **Fallback Polling & Auto-Reconnect SSE:** Karena browser mobile/4G sering men-suspend koneksi `EventSource`, `refreshData()` (setiap 15 detik + instan saat event `visibilitychange` & `online`) mendeteksi alarm `open` baru (`<= 5 menit`) yang belum tercatat di `knownAlarmKeysRef` dan tetap memicu popup + suara secara deduplikatif, sekaligus me-reconnect SSE. Di sisi server (`server/index.js`), `/api/stream` mengirim `flushHeaders()`, padding awal 2 KB anti-buffering proxy/Cloudflare, dan heartbeat 10 detik.
 
 ### 4.5 Penanganan Media MDVR Tertunda (Delayed Upload)
 - Perangkat MDVR mengirim paket TCP alarm lebih dulu daripada upload foto/video via FTP (delay 5–60 detik).
@@ -223,22 +237,24 @@ mdvr-production-dashboard/
     - Resampling **Bilinear** + 17×17 projected control grid per tile (cepat ~35–45 ms cold render, ~1 ms dari disk cache `cache/map-tiles/v2/`).
   - User dapat mengaktifkan beberapa layer sekaligus, mengatur **Opacity (10%–100%)**, urutan tumpukan (**▲/▼**), **Zoom ke Layer**, upload via **Drag & Drop**, serta modal konfirmasi hapus custom (tanpa `window.confirm` browser). Semua status tersimpan di SQLite dan otomatis terload saat user tersebut login kembali.
 
-### 4.9 Sistem Loading 2-Tier, UI/UX Modern & Custom Audio Alerts
-- **Desain UI/UX:** Tipografi `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), split-screen `LoginPage.tsx`, navigasi bottom-bar responsif pada layar mobile/tablet, serta toast aksi `sonner`.
+### 4.9 Branding MineSafeDrive, Sistem Loading 2-Tier, UI/UX Modern & Custom Audio Alerts
+- **Identitas Brand `MineSafeDrive`:**
+  - Seluruh aset logo & wordmark berasal dari `minesafedrive_logo.svg` & `minesafedrive_label.svg` yang diekstrak & dioptimasi ke `web/public/icons/` (`logo.png`, `label-light.png` untuk Light Mode, `label-dark.png` untuk Dark Mode agar kontras tajam, `favicon-64.png`, `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`).
+  - Tipografi `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), split-screen terpisah & proporsional (`lg:items-stretch`) pada `LoginPage.tsx`, navigasi bottom-bar responsif mobile/tablet, serta toast aksi `sonner`.
 - **Arsitektur Loading 2-Tier (`AppLoader.tsx` & `BrandPendulumLoader.tsx`):**
-  1. **Full-Screen Loading Overlay (`FullScreenLoader`):** Di-render langsung ke `document.body` via **`ReactDOM.createPortal`** (`position: fixed; inset: 0; z-index: 9999`, tanpa kotak pembatas, mengunci scroll body, durasi tampil minimum `260ms` agar bebas flicker/swallowed frames). Menampilkan **`BrandPendulumLoader.tsx`** — simulasi fisika HTML5 Canvas 3-DOF *Triple Mechanical Pendulum* (adaptasi `iconPlay.ts`) dengan pivot **emblem logo ShieldAlert MS06**, palet warna brand, interaksi *"Click to kick"*, skala HiDPI `devicePixelRatio`, dan canvas persegi **`740×740` (1:1)** agar ayunan 360° tidak pernah terpotong di sisi mana pun.
+  1. **Full-Screen Loading Overlay (`FullScreenLoader`):** Di-render langsung ke `document.body` via **`ReactDOM.createPortal`** (`position: fixed; inset: 0; z-index: 9999`, tanpa kotak pembatas, mengunci scroll body, durasi tampil minimum `260ms` agar bebas flicker/swallowed frames). Menampilkan **`BrandPendulumLoader.tsx`** — simulasi fisika HTML5 Canvas 3-DOF *Triple Mechanical Pendulum* (adaptasi `iconPlay.ts`) dengan pivot **medallion pearl-white berisi logo asli MineSafeDrive (`/icons/logo.png`)**, palet warna **MineSafeDrive** (Ocean Blue `#0b5a96`, Deep Navy `#0f172a`, Safety Coral Red `#ff5353`, Sky Cyan `#38bdf8`), interaksi *"Click to kick"*, skala HiDPI `devicePixelRatio`, dan canvas persegi **`740×740` (1:1)** agar ayunan 360° tidak pernah terpotong di sisi mana pun.
   2. **Inline & Non-Blocking Loaders (`AppLoader` / `InlineButtonLoader`):** Menggunakan **`react-loading-indicators`** (`ThreeDot`, `OrbitProgress`) pada tombol aksi, thumbnail/preview foto (`SnapshotThumbnail.tsx`), dan pill loading tile peta (`FleetMap.tsx`).
 - **Custom Suara Notifikasi Popup (`web/public/sounds/` + `web/src/utils/sound.ts`):**
-  - Operator/admin cukup menaruh file audio `.mp3`, `.wav`, `.ogg`, atau `.m4a` di `web/public/sounds/` — **langsung aktif tanpa `npm run build`**.
+  - Sudah dilengkapi file audio custom bawaan per severity (`critical.mp3`, `high.mp3`, `medium.mp3`, `low.mp3`) dan mendukung penambahan/penggantian `.mp3`/`.wav`/`.ogg`/`.m4a` **langsung tanpa `npm run build`**.
   - Server menyediakan manifest dinamis `GET /sounds/manifest.json` (cache-busted `?v=<mtimeMs>`) dan melayani `/sounds/<file>` langsung dari disk.
   - Prioritas otomatis per severity: `critical.*`, `high.*`, `medium.*`, `low.*` → fallback `alarm.*` / `default.*` → fallback file audio pertama yang ditemukan → fallback Web Audio API synth.
-  - Mengaktifkan tombol speaker di header langsung memainkan preview suara custom terbaru (`previewAlarmSound`).
+  - Dilengkapi **mobile audio unlock** otomatis pada sentuhan pertama user (`pointerdown`/`touchstart`/`keydown`) agar suara alarm berjalan lancar di Android Chrome & iOS Safari, serta preview suara + permintaan izin OS Notification saat tombol speaker diaktifkan.
 
 ### 4.10 Progressive Web App (PWA — Desktop & Mobile Installable)
-- Aplikasi dapat di-install layaknya aplikasi native di **Windows/macOS (Chrome/Edge)**, **Android (Chrome)**, dan **iOS (Safari → Add to Home Screen)** melalui tombol **Install App** (`PwaInstallButton.tsx`) di header maupun halaman login.
+- Aplikasi **MineSafeDrive** dapat di-install layaknya aplikasi native di **Windows/macOS (Chrome/Edge)**, **Android (Chrome)**, dan **iOS (Safari → Add to Home Screen)** melalui tombol **Install App** (`PwaInstallButton.tsx`) di header maupun halaman login.
 - **Konfigurasi PWA:**
-  - `web/public/manifest.webmanifest` (`display: standalone`, ikon standard & maskable `192px` / `512px`, `apple-touch-icon.png`).
-  - `web/public/sw.js` menerapkan **Network-First** untuk HTML navigasi dan **Cache-First** untuk aset hashed `/assets/*` & `/icons/*`, serta **secara ketat tidak pernah meng-intercept `/api/*` maupun `/sounds/*`** agar SSE realtime, autentikasi, media MDVR, tile GeoTIFF, dan custom audio selalu fresh.
+  - `web/public/manifest.webmanifest` (`name: "MineSafeDrive — Fleet Safety Command Center"`, `display: standalone`, ikon standard & maskable `192px` / `512px`, `apple-touch-icon.png`).
+  - `web/public/sw.js` (`minesafedrive-shell-v2`) menerapkan **Network-First** untuk HTML navigasi, **Cache-First** untuk aset hashed `/assets/*` & `/icons/*`, handler `notificationclick` untuk memfokuskan/membuka jendela MineSafeDrive saat notifikasi OS diketuk, serta **secara ketat tidak pernah meng-intercept `/api/*` maupun `/sounds/*`** agar SSE realtime, autentikasi, media MDVR, tile GeoTIFF, dan custom audio selalu fresh.
   - `server/index.js` melayani `.webmanifest` & `sw.js` dengan header `Cache-Control: no-cache, no-store, must-revalidate` agar pembaruan versi PWA langsung terdeteksi browser.
 
 ---
@@ -434,7 +450,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | Method | Endpoint | Deskripsi |
 |---|---|---|
 | `GET` | `/api/auth/me` | Cek status sesi login aktif & profil akun |
-| `POST` | `/api/auth/login` | Login akun MS06 (`{ userId, password }`), set cookie `ms06_sid` |
+| `POST` | `/api/auth/login` | Login akun MS06 (`{ userId, password }`), dilindungi Anti-DDoS & Brute-Force Shield (`429`/`503` + `Retry-After`, batas payload `4 KB`), set cookie `ms06_sid` |
 | `POST` | `/api/auth/logout` | Hapus sesi, hentikan polling bridge akun tersebut, clear cookie |
 | `GET` | `/api/health` | Status kesehatan BFF, waktu sync terakhir, statistik ringkas |
 | `POST` | `/api/sync` | Paksa sinkronisasi segera ke MS06 untuk sesi aktif |
@@ -499,6 +515,16 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `CUSTOM_MAP_TILES_DIR` | `./cache/map-tiles` | Lokasi cache PNG tile GeoTIFF |
 | `CUSTOM_MAP_MAX_FILE_MB` | `2048` | Batas maksimal ukuran per file GeoTIFF (MB) |
 | `CUSTOM_SOUNDS_DIR` | `./web/public/sounds` | Direktori file audio notifikasi popup custom (`.mp3`/`.wav`/`.ogg`/`.m4a`) |
+| `LOGIN_TRUST_PROXY` | `true` | Gunakan header `cf-connecting-ip` / `x-real-ip` / `x-forwarded-for` untuk deteksi IP asli |
+| `LOGIN_IP_WINDOW_MS` | `60000` | Jendela waktu rate limit login per IP (ms) |
+| `LOGIN_IP_MAX_REQUESTS` | `10` | Maksimal percobaan login per IP dalam 1 jendela waktu |
+| `LOGIN_GLOBAL_WINDOW_MS` | `60000` | Jendela waktu circuit breaker global login (ms) |
+| `LOGIN_GLOBAL_MAX_REQUESTS` | `60` | Maksimal total percobaan login global per menit (anti-DDoS botnet) |
+| `LOGIN_MAX_CONCURRENT_PER_IP` | `3` | Maksimal request login serentak per IP |
+| `LOGIN_MAX_CONCURRENT_GLOBAL` | `20` | Maksimal request login serentak global ke MS06 |
+| `LOGIN_FAILURE_WINDOW_MS` | `900000` | Jendela perhitungan gagal login (15 menit) |
+| `LOGIN_MAX_ACCOUNT_FAILURES` | `5` | Jumlah gagal per `(IP + akun)` sebelum progressive lockout (`2m → 5m → 15m`) |
+| `LOGIN_MAX_IP_FAILURES` | `12` | Jumlah gagal lintas akun dari 1 IP sebelum IP lockout (anti password-spraying) |
 | `WEB_DIST_DIR` | `./web/dist` | Direktori static build frontend SPA |
 | `MEDIA_CACHE_CLEANUP_ENABLED` | `true` *(DEV)* | **[DEV ONLY]** Hapus fitur ini saat deployment! |
 | `MEDIA_CACHE_MAX_AGE_DAYS` | `1` *(DEV)* | **[DEV ONLY]** Umur maksimal cache media saat development (1 hari) |

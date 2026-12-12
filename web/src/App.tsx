@@ -105,10 +105,75 @@ export function App() {
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const knownAlarmKeysRef = useRef<Set<string>>(new Set());
+  const hasInitializedAlarmsRef = useRef(false);
+  const [sseReconnectSeq, setSseReconnectSeq] = useState(0);
+
+  const showSystemNotification = useCallback((alarm: AlarmRecord) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    const title = `[${alarm.severity.toUpperCase()}] ${alarm.trackerName}`;
+    const body = `${formatEventLabel(alarm.eventName)} · ${alarm.speedKmh} km/h`;
+    const options: NotificationOptions = {
+      body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/favicon-64.png',
+      tag: alarm.alarmKey,
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.showNotification(title, options))
+        .catch(() => {
+          try {
+            new Notification(title, options);
+          } catch (_) {}
+        });
+    } else {
+      try {
+        new Notification(title, options);
+      } catch (_) {}
+    }
+  }, []);
+
+  const triggerAlarmAlert = useCallback(
+    (alarm: AlarmRecord) => {
+      if (soundRef.current) playAlarmSound(alarm.severity);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          if (alarm.severity === 'critical') navigator.vibrate([200, 80, 200]);
+          else if (alarm.severity === 'high') navigator.vibrate(140);
+        } catch (_) {}
+      }
+
+      setRecentAlarmKeys((prev) => {
+        const next = new Set(prev);
+        next.add(alarm.alarmKey);
+        return next;
+      });
+      setTimeout(() => {
+        setRecentAlarmKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(alarm.alarmKey);
+          return next;
+        });
+      }, 2500);
+
+      setToasts((prev) =>
+        [
+          { key: alarm.alarmKey, alarm, remainingMs: TOAST_TTL_MS },
+          ...prev.filter((t) => t.key !== alarm.alarmKey),
+        ].slice(0, 3)
+      );
+      showSystemNotification(alarm);
+    },
+    [showSystemNotification]
+  );
 
   const resetSessionData = useCallback(() => {
     setSseConnected(false);
     setInitialDataLoading(false);
+    knownAlarmKeysRef.current.clear();
+    hasInitializedAlarmsRef.current = false;
     setHealth(null);
     setDevices([]);
     setEscalations([]);
@@ -235,6 +300,39 @@ export function App() {
       setEscalations(fRes.escalations || []);
       setAlarms(aRes.data);
       setAlarmSummary(aRes.summary);
+
+      // Fallback popup untuk mobile/PWA ketika SSE sempat terputus atau ter-suspend oleh OS mobile
+      if (!hasInitializedAlarmsRef.current) {
+        for (const a of aRes.data) {
+          knownAlarmKeysRef.current.add(a.alarmKey);
+        }
+        hasInitializedAlarmsRef.current = true;
+      } else {
+        const nowMs = Date.now();
+        const missedFresh: AlarmRecord[] = [];
+        for (const a of aRes.data) {
+          if (!knownAlarmKeysRef.current.has(a.alarmKey)) {
+            knownAlarmKeysRef.current.add(a.alarmKey);
+            const occurredMs = new Date(a.occurredAt).getTime();
+            const isRecent = !Number.isNaN(occurredMs) && nowMs - occurredMs <= 5 * 60 * 1000;
+            if (isRecent && a.status === 'open') {
+              missedFresh.push(a);
+            }
+          }
+        }
+        if (knownAlarmKeysRef.current.size > 10000) {
+          const keep = new Set(aRes.data.map((a) => a.alarmKey));
+          knownAlarmKeysRef.current = keep;
+        }
+        if (missedFresh.length > 0) {
+          // Urutkan kronologis dan tampilkan hingga 3 alarm terbaru yang terlewat SSE
+          for (const fresh of missedFresh.slice(0, 3).reverse()) {
+            triggerAlarmAlert(fresh);
+          }
+          setReportRefreshToken((n) => n + 1);
+        }
+      }
+
       // Sinkronkan juga toast & detail drawer yang sedang terbuka jika foto/status alarm baru saja terupdate
       const byKey = new Map(aRes.data.map((a) => [a.alarmKey, a]));
       setToasts((prev) =>
@@ -251,7 +349,7 @@ export function App() {
         console.error('Refresh error:', err);
       }
     }
-  }, [user]);
+  }, [user, triggerAlarmAlert]);
 
   useEffect(() => {
     if (!user) return;
@@ -260,10 +358,22 @@ export function App() {
     refreshData().finally(() => {
       if (active) setInitialDataLoading(false);
     });
-    const timer = setInterval(refreshData, 20000);
+    const timer = setInterval(refreshData, 15000);
+
+    // Saat kembali ke aplikasi di HP (layar nyala / pindah tab) atau sinyal pulih, langsung sync & reconnect SSE
+    const onWake = () => {
+      if (document.visibilityState === 'hidden') return;
+      refreshData();
+      setSseReconnectSeq((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onWake);
+
     return () => {
       active = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('online', onWake);
     };
   }, [user, refreshData]);
 
@@ -281,7 +391,8 @@ export function App() {
     es.addEventListener('alarm', (ev) => {
       try {
         const alarm = JSON.parse(ev.data) as AlarmRecord;
-        if (soundRef.current) playAlarmSound(alarm.severity);
+        const alreadyKnown = knownAlarmKeysRef.current.has(alarm.alarmKey);
+        knownAlarmKeysRef.current.add(alarm.alarmKey);
 
         setAlarms((prev) => {
           const alreadyExists = prev.some((a) => a.alarmKey === alarm.alarmKey);
@@ -302,25 +413,10 @@ export function App() {
           }
           return next;
         });
-        setRecentAlarmKeys((prev) => {
-          const next = new Set(prev);
-          next.add(alarm.alarmKey);
-          return next;
-        });
-        setTimeout(() => {
-          setRecentAlarmKeys((prev) => {
-            const next = new Set(prev);
-            next.delete(alarm.alarmKey);
-            return next;
-          });
-        }, 2500);
 
-        setToasts((prev) =>
-          [
-            { key: alarm.alarmKey, alarm, remainingMs: TOAST_TTL_MS },
-            ...prev.filter((t) => t.key !== alarm.alarmKey),
-          ].slice(0, 3)
-        );
+        if (!alreadyKnown) {
+          triggerAlarmAlert(alarm);
+        }
         setReportRefreshToken((n) => n + 1);
       } catch (_) {}
     });
@@ -344,7 +440,7 @@ export function App() {
     });
 
     return () => es.close();
-  }, [user, refreshData]);
+  }, [user, refreshData, triggerAlarmAlert, sseReconnectSeq]);
 
   const handleLoginSuccess = (loggedInUser: AuthUser) => {
     resetSessionData();
@@ -581,7 +677,7 @@ export function App() {
                   className="h-4 sm:h-[18px] w-auto object-contain"
                 />
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Live ADAS / DMS / BSD &amp; Safety Reporting
+                  Fleet Safety &amp; Fatigue Monitoring
                 </div>
               </div>
             </div>
@@ -671,7 +767,12 @@ export function App() {
               onClick={() =>
                 setSoundEnabled((v) => {
                   const next = !v;
-                  if (next) previewAlarmSound('critical');
+                  if (next) {
+                    previewAlarmSound('critical');
+                    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+                      Notification.requestPermission().catch(() => {});
+                    }
+                  }
                   return next;
                 })
               }
@@ -800,9 +901,9 @@ export function App() {
         onValidateAlarm={handleValidateAlarm}
       />
 
-      {/* Popup Alarm Toast — 1 menit countdown (pause saat cursor di atas toast) */}
+      {/* Popup Alarm Toast — Mobile: banner atas di bawah header (z-60); Desktop: sudut kanan bawah */}
       {toasts.length > 0 && (
-        <div className="no-print fixed bottom-20 md:bottom-5 right-4 md:right-5 z-40 flex flex-col gap-2.5 w-92 max-w-[calc(100vw-2rem)]">
+        <div className="no-print fixed top-18 inset-x-3 md:top-auto md:left-auto md:bottom-5 md:right-5 z-[60] flex flex-col gap-2.5 md:w-96 max-h-[75vh] overflow-y-auto">
           {toasts.map(({ key, alarm, remainingMs }) => {
             const remainSec = Math.ceil(Math.max(0, remainingMs) / 1000);
             const pct = Math.max(0, Math.min(100, (remainingMs / TOAST_TTL_MS) * 100));
