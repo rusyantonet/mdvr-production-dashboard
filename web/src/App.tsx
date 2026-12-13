@@ -34,6 +34,7 @@ import type {
   FatigueEscalation,
   FleetDevice,
   HealthResponse,
+  MapClientConfig,
 } from './types';
 import {
   formatEventLabel,
@@ -57,6 +58,7 @@ export function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [serverUrl, setServerUrl] = useState<string>('');
+  const [cartoDarkUrl, setCartoDarkUrl] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -225,10 +227,12 @@ export function App() {
         if (res.serverUrl) setServerUrl(res.serverUrl);
         if (res.authenticated && res.user) {
           setUser(res.user);
+          setCartoDarkUrl(res.mapConfig?.cartoDarkUrl ?? null);
           if (res.user.serverUrl) setServerUrl(res.user.serverUrl);
           localStorage.setItem('ms06_operator_name', res.user.userId);
         } else {
           setUser(null);
+          setCartoDarkUrl(null);
         }
       })
       .catch(() => {
@@ -247,6 +251,7 @@ export function App() {
     setUnauthorizedHandler(() => {
       resetSessionData();
       setUser(null);
+      setCartoDarkUrl(null);
       setAuthNotice('Sesi login Anda telah berakhir. Silakan masuk kembali.');
     });
     return () => setUnauthorizedHandler(null);
@@ -449,9 +454,10 @@ export function App() {
     return () => es.close();
   }, [user, refreshData, triggerAlarmAlert, sseReconnectSeq]);
 
-  const handleLoginSuccess = (loggedInUser: AuthUser) => {
+  const handleLoginSuccess = (loggedInUser: AuthUser, mapConfig?: MapClientConfig) => {
     resetSessionData();
     setAuthNotice(null);
+    setCartoDarkUrl(mapConfig?.cartoDarkUrl ?? null);
     if (loggedInUser.serverUrl) setServerUrl(loggedInUser.serverUrl);
     localStorage.setItem('ms06_operator_name', loggedInUser.userId);
     setUser(loggedInUser);
@@ -464,6 +470,7 @@ export function App() {
     } finally {
       resetSessionData();
       setAuthNotice(null);
+      setCartoDarkUrl(null);
       setUser(null);
       setLoggingOut(false);
     }
@@ -836,6 +843,7 @@ export function App() {
               alarmSummary={alarmSummary}
               selectedImei={selectedImei}
               darkMode={darkMode}
+              cartoDarkUrl={cartoDarkUrl}
               customMaps={customMaps}
               onCustomMapsChange={setCustomMaps}
               onSelectDevice={setSelectedImei}

@@ -196,6 +196,249 @@ function parseMs06HandleState(str) {
   return { isTrueAlarm, remark };
 }
 
+function parseHmsToSeconds(input) {
+  if (typeof input === 'number' && Number.isFinite(input)) {
+    return Math.max(0, Math.round(input));
+  }
+  const s = String(input || '').trim();
+  if (!s || s === '-') return 0;
+  const parts = s.split(':').map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return 0;
+  if (parts.length === 3) return Math.round(parts[0] * 3600 + parts[1] * 60 + parts[2]);
+  if (parts.length === 2) return Math.round(parts[0] * 60 + parts[1]);
+  if (parts.length === 1) return Math.round(parts[0]);
+  return 0;
+}
+
+function formatSecondsToHms(totalSeconds) {
+  const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return `${String(h).padStart(2, '0')}:${pad2(m)}:${pad2(s)}`;
+}
+
+function toFixedNum(val, digits = 2) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  return Number(n.toFixed(digits));
+}
+
+function parseTripReportPayload(json) {
+  const empty = { sum: null, byDevice: [], detailsByDevice: new Map() };
+  if (!json || !Array.isArray(json.value)) return empty;
+
+  const sumBlock = json.value.find((b) => b?.type === 'Trip.Sum');
+  const sumRow = Array.isArray(sumBlock?.rows) && sumBlock.rows.length > 0 ? sumBlock.rows[0] : null;
+  const sum = sumRow
+    ? (() => {
+        const durSec = parseHmsToSeconds(sumRow.trip_time);
+        return {
+          deviceCount: Math.max(0, Math.round(Number(sumRow.device_num) || 0)),
+          timeInterval: String(sumRow.time_interval || '').trim(),
+          tripCount: Math.max(0, Math.round(Number(sumRow.trip_num) || 0)),
+          totalMileageKm: toFixedNum(sumRow.trip_mileage_sum, 2),
+          drivingDurationSec: durSec,
+          drivingDuration: formatSecondsToHms(durSec),
+          avgSpeedKmh: toFixedNum(sumRow.ave_speed, 2),
+          maxSpeedKmh: toFixedNum(sumRow.max_speed, 1),
+        };
+      })()
+    : null;
+
+  const detailBlock = json.value.find((b) => b?.type === 'Trip.Detail');
+  const detailsByDevice = new Map();
+  if (Array.isArray(detailBlock?.device)) {
+    for (const dev of detailBlock.device) {
+      const name = String(dev?.monitor_object || '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const list = detailsByDevice.get(key) || [];
+      for (const r of Array.isArray(dev.rows) ? dev.rows : []) {
+        const durSec = parseHmsToSeconds(r.trip_time);
+        list.push({
+          startTime: String(r.start_time || '').trim(),
+          endTime: String(r.end_time || '').trim(),
+          tripMileageKm: toFixedNum(r.trip_mileage, 2),
+          odometerKm: r.mileage_total !== undefined && r.mileage_total !== null ? toFixedNum(r.mileage_total, 2) : null,
+          drivingDurationSec: durSec,
+          drivingDuration: formatSecondsToHms(durSec),
+          avgSpeedKmh: toFixedNum(r.ave_speed, 2),
+          maxSpeedKmh: toFixedNum(r.max_speed, 1),
+          startAddress: String(r.start_address || '').trim(),
+          stopAddress: String(r.stop_address || '').trim(),
+        });
+      }
+      detailsByDevice.set(key, list);
+    }
+  }
+
+  const sumDetailBlock = json.value.find((b) => b?.type === 'Trip.SumDetail');
+  const byDevice = [];
+  if (Array.isArray(sumDetailBlock?.rows)) {
+    for (const row of sumDetailBlock.rows) {
+      const monitorObject = String(row?.monitor_object || '').trim();
+      if (!monitorObject) continue;
+      const durSec = parseHmsToSeconds(row.trip_time);
+      byDevice.push({
+        monitorObject,
+        tripCount: Math.max(0, Math.round(Number(row.trip_num) || 0)),
+        totalMileageKm: toFixedNum(row.trip_mileage_sum, 2),
+        drivingDurationSec: durSec,
+        drivingDuration: formatSecondsToHms(durSec),
+        avgSpeedKmh: toFixedNum(row.ave_speed, 2),
+        maxSpeedKmh: toFixedNum(row.max_speed, 1),
+        trips: detailsByDevice.get(monitorObject.toLowerCase()) || [],
+      });
+    }
+  }
+
+  return { sum, byDevice, detailsByDevice };
+}
+
+function mergeTripReportChunks(chunks) {
+  const valid = (Array.isArray(chunks) ? chunks : []).filter(Boolean);
+  if (valid.length === 0) {
+    return {
+      summary: {
+        deviceCount: 0,
+        tripCount: 0,
+        totalMileageKm: 0,
+        drivingDurationSec: 0,
+        drivingDuration: '00:00:00',
+        avgSpeedKmh: 0,
+        maxSpeedKmh: 0,
+      },
+      byDevice: [],
+      chunkCount: 0,
+    };
+  }
+
+  // Untuk rentang tunggal (<= 6 hari), pertahankan persis angka agregasi resmi dari upstream
+  if (valid.length === 1) {
+    const single = valid[0];
+    const byDevice = (single.byDevice || []).map((d) => ({
+      ...d,
+      trips: [...(d.trips || [])].sort((a, b) => b.startTime.localeCompare(a.startTime)),
+    }));
+    const fallbackDurSec = byDevice.reduce((acc, d) => acc + d.drivingDurationSec, 0);
+    const fallbackTrips = byDevice.reduce((acc, d) => acc + d.tripCount, 0);
+    const fallbackMileage = toFixedNum(byDevice.reduce((acc, d) => acc + d.totalMileageKm, 0), 2);
+    const fallbackMax = byDevice.reduce((m, d) => Math.max(m, d.maxSpeedKmh), 0);
+    const summary = single.sum
+      ? {
+          deviceCount: single.sum.deviceCount,
+          tripCount: single.sum.tripCount,
+          totalMileageKm: single.sum.totalMileageKm,
+          drivingDurationSec: single.sum.drivingDurationSec,
+          drivingDuration: single.sum.drivingDuration,
+          avgSpeedKmh: single.sum.avgSpeedKmh,
+          maxSpeedKmh: single.sum.maxSpeedKmh,
+        }
+      : {
+          deviceCount: byDevice.filter((d) => d.tripCount > 0).length,
+          tripCount: fallbackTrips,
+          totalMileageKm: fallbackMileage,
+          drivingDurationSec: fallbackDurSec,
+          drivingDuration: formatSecondsToHms(fallbackDurSec),
+          avgSpeedKmh: 0,
+          maxSpeedKmh: fallbackMax,
+        };
+    return { summary, byDevice, chunkCount: 1 };
+  }
+
+  // Multi-chunk (> 6 hari hingga 31 hari): gabungkan per unit secara akurat + dedup Trip.Detail
+  const mergedMap = new Map();
+  for (const chunk of valid) {
+    for (const dev of chunk.byDevice || []) {
+      const key = dev.monitorObject.toLowerCase();
+      let acc = mergedMap.get(key);
+      if (!acc) {
+        acc = {
+          monitorObject: dev.monitorObject,
+          tripCount: 0,
+          totalMileageKm: 0,
+          drivingDurationSec: 0,
+          maxSpeedKmh: 0,
+          weightedSpeedNum: 0,
+          weightedSpeedDen: 0,
+          tripWeightedSpeedNum: 0,
+          tripWeightedSpeedDen: 0,
+          tripMap: new Map(),
+        };
+        mergedMap.set(key, acc);
+      }
+      acc.tripCount += dev.tripCount;
+      acc.totalMileageKm += dev.totalMileageKm;
+      acc.drivingDurationSec += dev.drivingDurationSec;
+      if (dev.maxSpeedKmh > acc.maxSpeedKmh) acc.maxSpeedKmh = dev.maxSpeedKmh;
+      if (dev.drivingDurationSec > 0 && dev.avgSpeedKmh > 0) {
+        acc.weightedSpeedNum += dev.avgSpeedKmh * dev.drivingDurationSec;
+        acc.weightedSpeedDen += dev.drivingDurationSec;
+      }
+      if (dev.tripCount > 0 && dev.avgSpeedKmh > 0) {
+        acc.tripWeightedSpeedNum += dev.avgSpeedKmh * dev.tripCount;
+        acc.tripWeightedSpeedDen += dev.tripCount;
+      }
+      for (const t of dev.trips || []) {
+        const tKey = `${t.startTime}|${t.endTime}`;
+        if (!acc.tripMap.has(tKey)) acc.tripMap.set(tKey, t);
+      }
+    }
+  }
+
+  const byDevice = Array.from(mergedMap.values()).map((acc) => {
+    const avgSpeedKmh =
+      acc.weightedSpeedDen > 0
+        ? toFixedNum(acc.weightedSpeedNum / acc.weightedSpeedDen, 2)
+        : acc.tripWeightedSpeedDen > 0
+        ? toFixedNum(acc.tripWeightedSpeedNum / acc.tripWeightedSpeedDen, 2)
+        : 0;
+    const trips = Array.from(acc.tripMap.values()).sort((a, b) =>
+      b.startTime.localeCompare(a.startTime)
+    );
+    return {
+      monitorObject: acc.monitorObject,
+      tripCount: acc.tripCount,
+      totalMileageKm: toFixedNum(acc.totalMileageKm, 2),
+      drivingDurationSec: acc.drivingDurationSec,
+      drivingDuration: formatSecondsToHms(acc.drivingDurationSec),
+      avgSpeedKmh,
+      maxSpeedKmh: toFixedNum(acc.maxSpeedKmh, 1),
+      trips,
+    };
+  });
+
+  const totalTripCount = byDevice.reduce((s, d) => s + d.tripCount, 0);
+  const totalMileageKm = toFixedNum(byDevice.reduce((s, d) => s + d.totalMileageKm, 0), 2);
+  const totalDrivingDurationSec = byDevice.reduce((s, d) => s + d.drivingDurationSec, 0);
+  const fleetMaxSpeedKmh = toFixedNum(byDevice.reduce((m, d) => Math.max(m, d.maxSpeedKmh), 0), 1);
+
+  let fleetSpeedNum = 0;
+  let fleetSpeedDen = 0;
+  for (const d of byDevice) {
+    if (d.drivingDurationSec > 0 && d.avgSpeedKmh > 0) {
+      fleetSpeedNum += d.avgSpeedKmh * d.drivingDurationSec;
+      fleetSpeedDen += d.drivingDurationSec;
+    }
+  }
+  const fleetAvgSpeedKmh = fleetSpeedDen > 0 ? toFixedNum(fleetSpeedNum / fleetSpeedDen, 2) : 0;
+
+  return {
+    summary: {
+      deviceCount: byDevice.filter((d) => d.tripCount > 0).length,
+      tripCount: totalTripCount,
+      totalMileageKm,
+      drivingDurationSec: totalDrivingDurationSec,
+      drivingDuration: formatSecondsToHms(totalDrivingDurationSec),
+      avgSpeedKmh: fleetAvgSpeedKmh,
+      maxSpeedKmh: fleetMaxSpeedKmh,
+    },
+    byDevice,
+    chunkCount: valid.length,
+  };
+}
+
 function getAlarmSeverity(code) {
   if ([1, 657, 661, 662, 673].includes(code)) return 'critical';
   if ([19, 648, 650, 653, 655, 663, 670, 671, 672].includes(code)) {
@@ -1217,6 +1460,64 @@ class Ms06Client {
     }
     return result.json.value;
   }
+
+  // Ambil Trip Report resmi dari MS06 Web API (/Report/Base/Trip) dengan auto-chunking <= 6 hari
+  async getTripReport({
+    imeis,
+    beginDate,
+    endDate,
+    chunkDays = 6,
+    concurrency = 2,
+    timeoutMs = 45000,
+  }) {
+    if (!imeis || imeis.length === 0) {
+      return mergeTripReportChunks([]);
+    }
+    const windows = splitDateRange(beginDate, endDate, chunkDays);
+
+    const fetchWindow = async (win) => {
+      const startStr = formatMs06LocalPlus8(win.beginDate);
+      const endStr = formatMs06LocalPlus8(win.endDate);
+      const url =
+        `${this.baseUrl}/Report/Base/Trip` +
+        `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=5000&total=true`;
+
+      const exec = async (forceRefresh) => {
+        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+        const res = await this._request(url, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'x-account': sssid,
+            'X-Imeis': imeis.join(','),
+            Accept: 'application/json, text/plain, */*',
+            language: 'en-us',
+          },
+          timeoutMs,
+        });
+        const text = res.body.toString('utf8');
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new Error(`MS06_TRIP_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+        }
+        return { status: res.status, json };
+      };
+
+      let result = await exec(false);
+      if (result.status === 401) {
+        result = await exec(true);
+      }
+      if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+        throw new Error(`MS06_TRIP_REPORT_FAILED (HTTP ${result.status})`);
+      }
+      return parseTripReportPayload(result.json);
+    };
+
+    const chunkResults = await runWithConcurrency(windows, concurrency, fetchWindow);
+    return mergeTripReportChunks(chunkResults);
+  }
 }
 
 module.exports = {
@@ -1234,6 +1535,10 @@ module.exports = {
   isSevereFatigueCode,
   parseMs06HandleState,
   parseAccountHierarchy,
+  parseHmsToSeconds,
+  formatSecondsToHms,
+  parseTripReportPayload,
+  mergeTripReportChunks,
   getAlarmSeverity,
   formatMs06Utc,
   splitDateRange,

@@ -4,7 +4,25 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.8.1] — 2026-12-13
+## [2.9.0] — 2026-12-13
+### Added
+- **Trip Report Armada (`GET /Report/Base/Trip` → `/api/reports/trips` & `/api/reports/trips/export.csv`):**
+  - Parser resmi `parseHmsToSeconds()`, `formatSecondsToHms()`, `parseTripReportPayload()`, `mergeTripReportChunks()`, serta `Ms06Client.getTripReport()` di `server/ms06Client.js` (auto-chunking ≤ 6 hari hingga 31 hari, concurrency 2, timeout 45s, toleran terhadap quirk `message: "falied"` dan pencocokan unit via `monitor_object`).
+  - `ProductionBridge.fetchTripReportForRange()` di `server/productionBridge.js` dengan validasi maks. 31 hari, in-flight deduplication (`inFlightTripQueries`), bounded `tripQueryCache`, filter `owner`/`imei`, dan pengayaan `imei`/`ownerAccounts`/`primaryOwner`.
+  - `buildTripReportCsv()` di `server/reportsEngine.js` (white-label `minesafedrive-trip-report-*.csv`, UTF-8 BOM).
+  - **Sub-Tab di `Reports & Analytics` (`Safety & Alarm Report` | `Trip Report`):** komponen baru `TripReportCard.tsx` menampilkan **5 Kartu KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), grafik perbandingan *Mileage & Trip Count per Unit*, tabel per unit *sortable* dengan **expandable rincian perjalanan** (`Trip.Detail` + link Google Maps), Export Trip CSV, dan dukungan Print/PDF penuh (`#sec-trip-table`).
+  - Unit test baru `tests/tripReport.test.js` (total **34/34** automated tests lulus across 11 suites).
+- **Dukungan `CARTO_API_KEY` untuk Basemap Dark (`FleetMap.tsx`):**
+  - Konfigurasi `CARTO_API_KEY` di `.env` (diteruskan melalui `/api/auth/me` & `/api/auth/login` khusus sesi terautentikasi) menggunakan CARTO Raster Dark (`rastertiles/dark_all/{z}/{x}/{y}.png?key=...`).
+  - **Auto-Fallback Gratis Tanpa API Key:** Jika `CARTO_API_KEY` kosong, layer Dark otomatis menggunakan **Esri World Dark Gray Canvas** (`World_Dark_Gray_Base` + `World_Dark_Gray_Reference`) sehingga tidak pernah menampilkan watermark `API KEY REQUIRED`.
+- Menambahkan **ADR-013** di `ARCHITECTURE_DECISIONS.md` serta roadmap *Digital Twin 2.5D/3D* & *Monitoring Kuota SIM/GSM* di `DEVELOPER_DOCUMENTATION.md` dan `PRD.md`.
+
+### Changed
+- Memperbarui `DEVELOPER_DOCUMENTATION.md`, `PRD.md`, dan `README.md` ke baseline **v2.9**.
+
+---
+
+## [2.8.1] — 2026-12-13 (`2f9b703`)
 ### Changed
 - **Kalibrasi Pemetaan Severity Alarm (`server/ms06Client.js`):**
   - `#650` (`PEDESTRIAN_COLLISION` / ADAS PCW): `critical` → **`high`**

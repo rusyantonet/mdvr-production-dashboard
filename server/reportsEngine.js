@@ -80,6 +80,40 @@ function buildAlarmsCsv(alarms) {
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
+function buildTripReportCsv(tripReport) {
+  const header = [
+    'Unit',
+    'Akun Pemilik',
+    'IMEI',
+    'Trip Count',
+    'Total Mileage (km)',
+    'Driving Duration',
+    'Average Speed (km/h)',
+    'Max Speed (km/h)',
+  ];
+  const devices = Array.isArray(tripReport?.byDevice) ? tripReport.byDevice : [];
+  const lines = [header.map(csvEscape).join(',')];
+  for (const d of devices) {
+    lines.push(
+      [
+        d.trackerName || '',
+        Array.isArray(d.ownerAccounts) && d.ownerAccounts.length > 0
+          ? d.ownerAccounts.join('; ')
+          : d.primaryOwner || '',
+        d.imei || '',
+        d.tripCount ?? 0,
+        d.totalMileageKm ?? 0,
+        d.drivingDuration || '00:00:00',
+        d.avgSpeedKmh ?? 0,
+        d.maxSpeedKmh ?? 0,
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+  }
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
 function getLocalHour(isoStr, offsetHours = config.TIMEZONE_OFFSET_HOURS) {
   if (!isoStr) return null;
   const ms = new Date(isoStr).getTime();
@@ -672,6 +706,7 @@ function buildReportSummary(alarms, devices, { from, to, imei } = {}, opts = {})
 module.exports = {
   csvEscape,
   buildAlarmsCsv,
+  buildTripReportCsv,
   getLocalHour,
   getLocalDateKey,
   getShiftForHour,

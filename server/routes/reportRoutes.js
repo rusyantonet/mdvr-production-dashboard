@@ -3,6 +3,7 @@
 const { corsHeaders, sendJson } = require('../httpUtils');
 const {
   buildAlarmsCsv,
+  buildTripReportCsv,
   buildReportSummary,
   matchesValidationFilter,
 } = require('../reportsEngine');
@@ -103,6 +104,47 @@ function createReportRoutes() {
         corsHeaders(req, {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': `attachment; filename="minesafedrive-alarm-report-${safeUser}-${tag}.csv"`,
+          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+        })
+      );
+      res.end(csv);
+      return true;
+    }
+
+    // --- TRIP REPORT SUMMARY & PER-DEVICE ---
+    if (req.method === 'GET' && pathname === '/api/reports/trips') {
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      const imei = urlObj.searchParams.get('imei') || null;
+      const owner = urlObj.searchParams.get('owner') || null;
+      if (imei && !bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const data = await bridge.fetchTripReportForRange({ from, to, imei, owner });
+      sendJson(res, 200, { data }, {}, req);
+      return true;
+    }
+
+    // --- TRIP REPORT CSV EXPORT ---
+    if (req.method === 'GET' && pathname === '/api/reports/trips/export.csv') {
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      const imei = urlObj.searchParams.get('imei') || null;
+      const owner = urlObj.searchParams.get('owner') || null;
+      if (imei && !bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const tripReport = await bridge.fetchTripReportForRange({ from, to, imei, owner });
+      const csv = buildTripReportCsv(tripReport);
+      const tag = new Date().toISOString().slice(0, 10);
+      const safeUser = session.userId.replace(/[^0-9A-Za-z_-]/g, '_');
+      res.writeHead(
+        200,
+        corsHeaders(req, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="minesafedrive-trip-report-${safeUser}-${tag}.csv"`,
           ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
         })
       );

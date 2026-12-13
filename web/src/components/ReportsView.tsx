@@ -9,13 +9,14 @@ import type {
   AlarmValidationFilter,
   FleetDevice,
   ReportSummary,
+  TripReportData,
 } from '../types';
 import { formatEventLabel } from '../utils/format';
 import { FullScreenLoader } from './AppLoader';
 import { AlarmDetailTableCard } from './reports/AlarmDetailTableCard';
 import { DailyAlarmTrendCard, type DailyTrendChartRow } from './reports/DailyAlarmTrendCard';
 import { DmsShiftAnalyticsCard } from './reports/DmsShiftAnalyticsCard';
-import { ReportsFilterToolbar } from './reports/ReportsFilterToolbar';
+import { ReportsFilterToolbar, type ReportSubTab } from './reports/ReportsFilterToolbar';
 import { ReportsKpiSection } from './reports/ReportsKpiSection';
 import {
   buildChartTheme,
@@ -29,6 +30,7 @@ import {
 import { SafetyScorecardTable } from './reports/SafetyScorecardTable';
 import { SeverityAndEventCharts } from './reports/SeverityAndEventCharts';
 import { SpeedAnalyticsCard } from './reports/SpeedAnalyticsCard';
+import { TripReportCard } from './reports/TripReportCard';
 
 interface ReportsViewProps {
   devices: FleetDevice[];
@@ -45,6 +47,7 @@ export function ReportsView({
   refreshToken,
   onInspectAlarm,
 }: ReportsViewProps) {
+  const [reportTab, setReportTab] = useState<ReportSubTab>('safety');
   const [preset, setPreset] = useState<RangePreset>('24h');
   const [appliedPreset, setAppliedPreset] = useState<RangePreset>('24h');
   const [customFrom, setCustomFrom] = useState('');
@@ -64,6 +67,8 @@ export function ReportsView({
   const [summary, setSummary] = useState<ReportSummary | null>(null);
   const [eventOptions, setEventOptions] = useState<ReportSummary['byEvent']>([]);
   const [tableData, setTableData] = useState<AlarmListResponse | null>(null);
+  const [tripReport, setTripReport] = useState<TripReportData | null>(null);
+  const [tripError, setTripError] = useState<string | null>(null);
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [activeBlockingCount, setActiveBlockingCount] = useState(0);
   const [activeSilentCount, setActiveSilentCount] = useState(0);
@@ -72,6 +77,7 @@ export function ReportsView({
   const lastRefreshTokenRef = useRef(refreshToken);
   const blockingCountRef = useRef(0);
   const requestSeqRef = useRef(0);
+  const tripRequestSeqRef = useRef(0);
 
   const blockingLoading = activeBlockingCount > 0;
   const loading = blockingLoading || activeSilentCount > 0;
@@ -166,19 +172,70 @@ export function ReportsView({
   const loadReportRef = useRef(loadReport);
   loadReportRef.current = loadReport;
 
-  // Fetch utama (dengan overlay layar penuh) saat user mengganti preset/filter/halaman, klik Refresh, atau menerapkan custom range
-  useEffect(() => {
-    loadReport(false);
-  }, [loadReport]);
+  const loadTripReport = useCallback(async () => {
+    const r = computeRange(appliedPreset, appliedCustomFrom, appliedCustomTo);
+    if (r.invalidOrder) {
+      setRangeError('Tanggal "Dari" tidak boleh lebih besar dari tanggal "Sampai".');
+      return;
+    }
+    if (r.exceedsMaxRange) {
+      setRangeError(
+        `Rentang laporan maksimal adalah ${MAX_REPORT_RANGE_DAYS} hari. Silakan perkecil rentang tanggal.`
+      );
+      return;
+    }
+    setRangeError(null);
+    setTripError(null);
+    const seq = ++tripRequestSeqRef.current;
 
-  // Refresh silent di latar belakang saat ada alarm baru / update SSE (tidak pernah mengganggu / membatalkan loading screen)
+    blockingCountRef.current += 1;
+    setActiveBlockingCount(blockingCountRef.current);
+    try {
+      const res = await api.getTripReport({
+        from: r.from,
+        to: r.to,
+        owner: owner || undefined,
+        imei: imei || undefined,
+      });
+      if (seq !== tripRequestSeqRef.current) return;
+      setTripReport(res.data);
+    } catch (err) {
+      console.error('Trip report load failed:', err);
+      if (seq === tripRequestSeqRef.current) {
+        setTripError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memuat data Trip Report dari server.'
+        );
+      }
+    } finally {
+      blockingCountRef.current = Math.max(0, blockingCountRef.current - 1);
+      setActiveBlockingCount(blockingCountRef.current);
+    }
+  }, [appliedPreset, appliedCustomFrom, appliedCustomTo, manualFetchSeq, owner, imei]);
+
+  // Fetch utama (dengan overlay layar penuh) hanya untuk sub-tab laporan yang sedang aktif
+  useEffect(() => {
+    if (reportTab === 'safety') {
+      loadReport(false);
+    }
+  }, [reportTab, loadReport]);
+
+  useEffect(() => {
+    if (reportTab === 'trip') {
+      loadTripReport();
+    }
+  }, [reportTab, loadTripReport]);
+
+  // Refresh silent di latar belakang saat ada alarm baru / update SSE (khusus Safety & Alarm Report)
   useEffect(() => {
     if (refreshToken === lastRefreshTokenRef.current) return;
     lastRefreshTokenRef.current = refreshToken;
+    if (reportTab !== 'safety') return;
     // Jika user sedang menjalankan blocking load, jangan tumpuk request silent
     if (blockingCountRef.current > 0) return;
     loadReportRef.current(true);
-  }, [refreshToken]);
+  }, [refreshToken, reportTab]);
 
   const range = computeRange(appliedPreset, appliedCustomFrom, appliedCustomTo);
   const exportUrl = api.getCsvExportUrl({
@@ -191,6 +248,12 @@ export function ReportsView({
     validation: validation || undefined,
     eventCode: eventCode || undefined,
     status: status || undefined,
+  });
+  const tripExportUrl = api.getTripCsvExportUrl({
+    from: range.from,
+    to: range.to,
+    owner: owner || undefined,
+    imei: imei || undefined,
   });
 
   const ownerScopedDevices = useMemo(() => {
@@ -205,9 +268,10 @@ export function ReportsView({
   }, [devices, accountGroups, owner]);
 
   const chartTheme = buildChartTheme(darkMode);
-  const hasDimensionFilters = Boolean(
-    owner || imei || category || severity || eventCode || validation || status
-  );
+  const hasDimensionFilters =
+    reportTab === 'trip'
+      ? Boolean(owner || imei)
+      : Boolean(owner || imei || category || severity || eventCode || validation || status);
   const resetDimensionFilters = () => {
     setOwner('');
     setImei('');
@@ -293,6 +357,8 @@ export function ReportsView({
   return (
     <div className="space-y-5">
       <ReportsFilterToolbar
+        reportTab={reportTab}
+        onReportTabChange={setReportTab}
         devices={ownerScopedDevices}
         accountGroups={accountGroups}
         owner={owner}
@@ -310,7 +376,7 @@ export function ReportsView({
         hasDimensionFilters={hasDimensionFilters}
         loading={loading}
         blockingLoading={blockingLoading}
-        exportUrl={exportUrl}
+        exportUrl={reportTab === 'trip' ? tripExportUrl : exportUrl}
         onSelectPreset={(k) => {
           if (k === 'custom') {
             if (!customFrom && !customTo) {
@@ -377,74 +443,98 @@ export function ReportsView({
       <FullScreenLoader
         open={blockingLoading}
         label={
-          summary ? 'Memperbarui laporan & analitik...' : 'Memuat laporan & analitik periode...'
+          reportTab === 'trip'
+            ? tripReport
+              ? 'Memperbarui Trip Report armada...'
+              : 'Memuat Trip Report armada...'
+            : summary
+              ? 'Memperbarui laporan & analitik...'
+              : 'Memuat laporan & analitik periode...'
         }
-        sublabel="Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada"
+        sublabel={
+          reportTab === 'trip'
+            ? 'Menghitung trip count, total mileage (km), durasi berkendara, dan kecepatan armada'
+            : 'Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada'
+        }
       />
 
-      <ReportsKpiSection
-        summary={summary}
-        validation={validation}
-        onToggleValidation={(target) => {
-          setValidation(validation === target ? '' : target);
-          setPage(1);
-        }}
-      />
-
-      {/* Analitik Jam Rawan DMS & Shift Siang vs Malam */}
-      {summary?.shiftAnalytics && summary.hourlyProfile && (
-        <DmsShiftAnalyticsCard
-          shiftAnalytics={summary.shiftAnalytics}
-          hourlyProfile={summary.hourlyProfile}
+      {reportTab === 'trip' ? (
+        <TripReportCard
+          tripReport={tripReport}
+          error={tripError}
+          exportUrl={tripExportUrl}
+          selectedImei={imei}
           chartTheme={chartTheme}
+          onRetry={() => setManualFetchSeq((n) => n + 1)}
+          onSelectImei={(nextImei) => setImei(nextImei)}
         />
+      ) : (
+        <>
+          <ReportsKpiSection
+            summary={summary}
+            validation={validation}
+            onToggleValidation={(target) => {
+              setValidation(validation === target ? '' : target);
+              setPage(1);
+            }}
+          />
+
+          {/* Analitik Jam Rawan DMS & Shift Siang vs Malam */}
+          {summary?.shiftAnalytics && summary.hourlyProfile && (
+            <DmsShiftAnalyticsCard
+              shiftAnalytics={summary.shiftAnalytics}
+              hourlyProfile={summary.hourlyProfile}
+              chartTheme={chartTheme}
+            />
+          )}
+
+          <SeverityAndEventCharts
+            granularity={summary?.range.granularity}
+            timelineData={timelineData}
+            eventData={eventData}
+            chartTheme={chartTheme}
+          />
+
+          <DailyAlarmTrendCard
+            hasSelectedUnit={Boolean(imei)}
+            timezoneLabel={summary?.shiftAnalytics?.timezoneLabel || 'UTC+8'}
+            dailyTrendData={dailyTrendData}
+            dailyAvg={dailyAvg}
+            dailyPeak={dailyPeak}
+            mode={dailyLineMode}
+            onModeChange={setDailyLineMode}
+            chartTheme={chartTheme}
+          />
+
+          {summary?.speedAnalytics && (
+            <SpeedAnalyticsCard
+              speedAnalytics={summary.speedAnalytics}
+              dailySpeedData={dailySpeedData}
+              mode={speedChartMode}
+              onModeChange={setSpeedChartMode}
+              chartTheme={chartTheme}
+            />
+          )}
+
+          <SafetyScorecardTable
+            devices={summary?.byDevice || []}
+            selectedImei={imei}
+            onSelectImei={(nextImei) => {
+              setImei(nextImei);
+              setPage(1);
+            }}
+          />
+
+          <AlarmDetailTableCard
+            tableData={tableData}
+            page={page}
+            exportUrl={exportUrl}
+            onInspectAlarm={onInspectAlarm}
+            onPrevPage={() => setPage((p) => Math.max(1, p - 1))}
+            onNextPage={() => setPage((p) => p + 1)}
+          />
+        </>
       )}
-
-      <SeverityAndEventCharts
-        granularity={summary?.range.granularity}
-        timelineData={timelineData}
-        eventData={eventData}
-        chartTheme={chartTheme}
-      />
-
-      <DailyAlarmTrendCard
-        hasSelectedUnit={Boolean(imei)}
-        timezoneLabel={summary?.shiftAnalytics?.timezoneLabel || 'UTC+8'}
-        dailyTrendData={dailyTrendData}
-        dailyAvg={dailyAvg}
-        dailyPeak={dailyPeak}
-        mode={dailyLineMode}
-        onModeChange={setDailyLineMode}
-        chartTheme={chartTheme}
-      />
-
-      {summary?.speedAnalytics && (
-        <SpeedAnalyticsCard
-          speedAnalytics={summary.speedAnalytics}
-          dailySpeedData={dailySpeedData}
-          mode={speedChartMode}
-          onModeChange={setSpeedChartMode}
-          chartTheme={chartTheme}
-        />
-      )}
-
-      <SafetyScorecardTable
-        devices={summary?.byDevice || []}
-        selectedImei={imei}
-        onSelectImei={(nextImei) => {
-          setImei(nextImei);
-          setPage(1);
-        }}
-      />
-
-      <AlarmDetailTableCard
-        tableData={tableData}
-        page={page}
-        exportUrl={exportUrl}
-        onInspectAlarm={onInspectAlarm}
-        onPrevPage={() => setPage((p) => Math.max(1, p - 1))}
-        onNextPage={() => setPage((p) => p + 1)}
-      />
     </div>
   );
 }

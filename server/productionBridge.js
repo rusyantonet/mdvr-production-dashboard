@@ -50,6 +50,8 @@ class ProductionBridge extends EventEmitter {
     this.lastError = null;
     this.queryCache = new Map(); // key -> { ts, data }
     this.inFlightRangeQueries = new Map(); // cacheKey -> Promise<Alarm[]>
+    this.tripQueryCache = new Map(); // key -> { ts, data }
+    this.inFlightTripQueries = new Map(); // cacheKey -> Promise<TripReport>
     this.pollTimer = null;
     this.polling = false;
   }
@@ -279,6 +281,19 @@ class ProductionBridge extends EventEmitter {
     }
   }
 
+  _pruneTripQueryCache(now = Date.now()) {
+    for (const [k, entry] of this.tripQueryCache.entries()) {
+      if (now - entry.ts >= this.queryCacheTtlMs) {
+        this.tripQueryCache.delete(k);
+      }
+    }
+    while (this.tripQueryCache.size > this.queryCacheMaxEntries) {
+      const oldestKey = this.tripQueryCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.tripQueryCache.delete(oldestKey);
+    }
+  }
+
   attachOwnerMeta(alarm) {
     if (!alarm) return alarm;
     const ownerMeta = this.ownerByImei.get(String(alarm.imei || ''));
@@ -399,6 +414,134 @@ class ProductionBridge extends EventEmitter {
     return this.workflowDb
       .mergeAlarms(normalized)
       .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
+  }
+
+  async fetchTripReportForRange({ from, to, imei, owner } = {}) {
+    const fromDate = from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000);
+    const toDate = to ? new Date(to) : new Date();
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      const err = new Error('Format parameter tanggal from/to tidak valid.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (fromDate.getTime() > toDate.getTime()) {
+      const err = new Error('Tanggal awal (from) tidak boleh lebih besar dari tanggal akhir (to).');
+      err.statusCode = 400;
+      throw err;
+    }
+    const maxRangeMs = this.maxReportRangeDays * 24 * 3600 * 1000 + 60 * 1000;
+    if (toDate.getTime() - fromDate.getTime() > maxRangeMs) {
+      const err = new Error(
+        `Rentang laporan maksimal adalah ${this.maxReportRangeDays} hari. Silakan perkecil rentang tanggal.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const ownerImeis = owner ? this.getImeisForOwner(owner) : null;
+    let targetImeis;
+    if (imei) {
+      if (ownerImeis && !ownerImeis.has(imei)) {
+        targetImeis = [];
+      } else {
+        targetImeis = [imei];
+      }
+    } else if (ownerImeis) {
+      targetImeis = Array.from(ownerImeis);
+    } else {
+      targetImeis = Array.from(this.trackerMap.keys());
+    }
+
+    const rangeMeta = {
+      from: fromDate.toISOString(),
+      to: toDate.toISOString(),
+      chunkCount: 0,
+    };
+
+    if (targetImeis.length === 0) {
+      return {
+        range: rangeMeta,
+        summary: {
+          deviceCount: 0,
+          tripCount: 0,
+          totalMileageKm: 0,
+          drivingDurationSec: 0,
+          drivingDuration: '00:00:00',
+          avgSpeedKmh: 0,
+          maxSpeedKmh: 0,
+        },
+        byDevice: [],
+      };
+    }
+
+    const cacheKey = `${fromDate.toISOString().slice(0, 16)}|${toDate.toISOString().slice(0, 16)}|${owner || 'ALL'}|${imei || 'ALL'}`;
+    const cached = this.tripQueryCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < this.queryCacheTtlMs) {
+      return cached.data;
+    }
+
+    let inflight = this.inFlightTripQueries.get(cacheKey);
+    if (!inflight) {
+      inflight = (async () => {
+        const rawReport = await this.client.getTripReport({
+          imeis: targetImeis,
+          beginDate: fromDate,
+          endDate: toDate,
+          chunkDays: this.historyChunkDays,
+          concurrency: this.historyConcurrency,
+          timeoutMs: this.historyTimeoutMs,
+        });
+
+        // Index perangkat berdasarkan trackerName (case-insensitive) untuk pengayaan IMEI & Akun Pemilik
+        const deviceByName = new Map();
+        for (const d of this.devices) {
+          if (d.trackerName) deviceByName.set(String(d.trackerName).trim().toLowerCase(), d);
+        }
+
+        const byDevice = (rawReport.byDevice || [])
+          .map((row) => {
+            const dev = deviceByName.get(String(row.monitorObject || '').trim().toLowerCase()) || null;
+            const resolvedImei = dev?.imei || '';
+            const ownerMeta = resolvedImei ? this.ownerByImei.get(resolvedImei) : null;
+            return {
+              imei: resolvedImei,
+              trackerName: dev?.trackerName || row.monitorObject,
+              trackerType: dev?.trackerType || 'MD600',
+              online: Boolean(dev?.online),
+              ownerAccounts: dev?.ownerAccounts || (ownerMeta ? ownerMeta.ownerAccounts : []),
+              primaryOwner: dev?.primaryOwner || (ownerMeta ? ownerMeta.primaryOwner : ''),
+              tripCount: row.tripCount,
+              totalMileageKm: row.totalMileageKm,
+              drivingDurationSec: row.drivingDurationSec,
+              drivingDuration: row.drivingDuration,
+              avgSpeedKmh: row.avgSpeedKmh,
+              maxSpeedKmh: row.maxSpeedKmh,
+              trips: row.trips || [],
+            };
+          })
+          .sort((a, b) => b.totalMileageKm - a.totalMileageKm || b.tripCount - a.tripCount);
+
+        const result = {
+          range: {
+            from: fromDate.toISOString(),
+            to: toDate.toISOString(),
+            chunkCount: rawReport.chunkCount || 1,
+          },
+          summary: rawReport.summary,
+          byDevice,
+        };
+
+        this.tripQueryCache.delete(cacheKey);
+        this.tripQueryCache.set(cacheKey, { ts: Date.now(), data: result });
+        this._pruneTripQueryCache();
+        return result;
+      })().finally(() => {
+        this.inFlightTripQueries.delete(cacheKey);
+      });
+      this.inFlightTripQueries.set(cacheKey, inflight);
+    }
+
+    return inflight;
   }
 
   async syncValidationsFromMs06(alarms, { imeis, beginDate, endDate }) {

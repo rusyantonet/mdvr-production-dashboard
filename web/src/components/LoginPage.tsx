@@ -13,7 +13,7 @@ import {
   User,
 } from 'lucide-react';
 import { api } from '../api';
-import type { AuthUser } from '../types';
+import type { AuthUser, MapClientConfig } from '../types';
 import { FullScreenLoader, InlineButtonLoader } from './AppLoader';
 import { PwaInstallButton } from './PwaInstallButton';
 
@@ -22,7 +22,7 @@ interface LoginPageProps {
   initialNotice?: string | null;
   darkMode: boolean;
   onToggleDarkMode: () => void;
-  onLoginSuccess: (user: AuthUser) => void;
+  onLoginSuccess: (user: AuthUser, mapConfig?: MapClientConfig) => void;
 }
 
 const HIGHLIGHTS = [
@@ -76,7 +76,7 @@ export function LoginPage({
     setError(null);
     try {
       const res = await api.login({ userId: cleanUser, password });
-      onLoginSuccess(res.user);
+      onLoginSuccess(res.user, res.mapConfig);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login gagal. Periksa kembali akun Anda.';
       setError(msg);

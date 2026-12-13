@@ -7,6 +7,7 @@ interface LiveMapCardProps {
   focusedAlarm: AlarmRecord | null;
   selectedImei: string | null;
   darkMode: boolean;
+  cartoDarkUrl?: string | null;
   customMaps: CustomMapLayer[];
   activeCustomMapsCount: number;
   focusLayerBounds: { bounds: CustomMapBounds; ts: number } | null;
@@ -22,6 +23,7 @@ export function LiveMapCard({
   focusedAlarm,
   selectedImei,
   darkMode,
+  cartoDarkUrl,
   customMaps,
   activeCustomMapsCount,
   focusLayerBounds,
@@ -72,6 +74,7 @@ export function LiveMapCard({
         focusedAlarm={focusedAlarm}
         selectedImei={selectedImei}
         darkMode={darkMode}
+        cartoDarkUrl={cartoDarkUrl}
         heightClass="h-80 xl:h-[38vh] xl:min-h-[320px] xl:max-h-[540px]"
         customMaps={customMaps}
         focusBounds={focusLayerBounds}

@@ -76,6 +76,7 @@ function createRequestHandler(sessionManager, deps = {}) {
     sessionManager,
     loginRateLimiter,
     logger,
+    cartoApiKey: config.CARTO_API_KEY,
   });
   const handleAlarmRoutes = createAlarmRoutes({
     config,

@@ -25,6 +25,7 @@ Dokumen ini mencatat alasan (*reasoning*), konteks operasional, *trade-off*, ser
 | [ADR-010](#adr-010-isolasi-blocking-load-vs-silent-sse--dual-layer-notifikasi-mobile) | Isolasi *Blocking Load* vs *Silent SSE* & Dual-Layer Notifikasi Mobile | Realtime UX & Mobile | Accepted |
 | [ADR-011](#adr-011-layout-hybrid-fluid-with-guardrail-pdf-scorecard--custom-selectdropdown) | Layout Hybrid *Fluid-with-Guardrail*, PDF Scorecard & Custom `SelectDropdown` | Frontend UI/UX | Accepted |
 | [ADR-012](#adr-012-penyederhanaan-preset-periode-reports-hari-ini-24-jam-custom) | Penyederhanaan Preset Periode Reports (`Hari Ini`, `24 Jam`, `Custom`) | Frontend UI/UX | Accepted |
+| [ADR-013](#adr-013-trip-report-resmi-via-reportbasetrip--sub-tab-terpisah) | Trip Report Resmi via `/Report/Base/Trip` & Sub-Tab Terpisah | Analytics & UX | Accepted |
 
 ---
 
@@ -248,6 +249,24 @@ Menghapus preset `3 Hari`, `7 Hari`, `14 Hari`, dan `30 Hari` dari toolbar Repor
 ### Alasan (*Reasoning*)
 - Mengurangi kepadatan visual toolbar di desktop maupun mobile.
 - Menghindari klik tidak sengaja ke rentang 14/30 hari yang memicu query multi-chunk panjang saat operator sebenarnya hanya ingin memilih rentang tanggal tertentu via kalender Custom.
+
+---
+
+## ADR-013: Trip Report Resmi via `/Report/Base/Trip` & Sub-Tab Terpisah
+
+- **Status:** Accepted *(2026-12-13)*
+- **Modul Terkait:** `server/ms06Client.js`, `server/productionBridge.js`, `server/reportsEngine.js`, `server/routes/reportRoutes.js`, `web/src/components/ReportsView.tsx`, `web/src/components/reports/TripReportCard.tsx`
+
+### Konteks
+Tim operasional membutuhkan laporan **Trip Report** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*). Data alarm (`HistoryAlarm`) tidak dapat dipakai karena kendaraan yang berkendara tanpa pelanggaran tidak muncul pada histori alarm.
+
+### Keputusan
+1. Mengambil data langsung dari endpoint resmi **`GET /Report/Base/Trip`** (headers `X-Imeis` + `x-account`), bukan mengestimasi dari alarm, dengan auto-chunking ≤ 6 hari (maks. 31 hari), in-flight deduplication (`inFlightTripQueries`), dan bounded cache (`tripQueryCache`).
+2. Menempatkan **Trip Report** sebagai **Sub-Tab terpisah** (`Safety & Alarm Report` | `Trip Report`) di halaman **Reports & Analytics**.
+
+### Alasan (*Reasoning*)
+- **Akurasi 100% Identik Server Produksi:** Untuk rentang tunggal (≤ 6 hari), angka agregasi `Trip.Sum` & `Trip.SumDetail` upstream dipertahankan persis; untuk multi-chunk (> 6 hari), durasi & mileage dijumlahkan dan kecepatan rata-rata dihitung berbobot durasi.
+- **Efisiensi Upstream & Print/PDF Bersih:** Pemisahan Sub-Tab memastikan `/api/reports/trips` hanya dipanggil ketika user benar-benar membuka tab *Trip Report*, dan **Print / PDF** mencetak laporan yang sedang aktif secara ringkas tanpa tumpang tindih dengan Safety Scorecard.
 
 ---
 

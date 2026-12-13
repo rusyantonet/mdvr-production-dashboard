@@ -101,10 +101,15 @@ export interface AuthUser {
   deviceCount: number;
 }
 
+export interface MapClientConfig {
+  cartoDarkUrl?: string | null;
+}
+
 export interface AuthMeResponse {
   authenticated: boolean;
   user?: AuthUser;
   serverUrl?: string;
+  mapConfig?: MapClientConfig;
 }
 
 export interface HealthResponse {
@@ -322,6 +327,53 @@ export interface ReportSummary {
     topEvent: string;
     maxSpeedKmh: number;
   }>;
+}
+
+export interface TripDetailItem {
+  startTime: string;
+  endTime: string;
+  tripMileageKm: number;
+  odometerKm: number | null;
+  drivingDurationSec: number;
+  drivingDuration: string;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
+  startAddress: string;
+  stopAddress: string;
+}
+
+export interface TripDeviceRow {
+  imei: string;
+  trackerName: string;
+  trackerType: string;
+  online: boolean;
+  ownerAccounts: string[];
+  primaryOwner: string;
+  tripCount: number;
+  totalMileageKm: number;
+  drivingDurationSec: number;
+  drivingDuration: string;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
+  trips: TripDetailItem[];
+}
+
+export interface TripReportData {
+  range: {
+    from: string;
+    to: string;
+    chunkCount: number;
+  };
+  summary: {
+    deviceCount: number;
+    tripCount: number;
+    totalMileageKm: number;
+    drivingDurationSec: number;
+    drivingDuration: string;
+    avgSpeedKmh: number;
+    maxSpeedKmh: number;
+  };
+  byDevice: TripDeviceRow[];
 }
 
 export interface CustomMapBounds {

@@ -11,7 +11,9 @@ import type {
   FatigueEscalation,
   FleetDevice,
   HealthResponse,
+  MapClientConfig,
   ReportSummary,
+  TripReportData,
 } from './types';
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -87,7 +89,7 @@ export const api = {
   },
 
   login: (payload: { userId: string; password: string }) =>
-    fetchJson<{ authenticated: true; user: AuthUser }>(
+    fetchJson<{ authenticated: true; user: AuthUser; mapConfig?: MapClientConfig }>(
       '/api/auth/login',
       {
         method: 'POST',
@@ -217,6 +219,20 @@ export const api = {
     from?: string;
     to?: string;
   } = {}) => `/api/reports/export.csv${toQuery(params)}`,
+
+  getTripReport: (params: {
+    from?: string;
+    to?: string;
+    imei?: string;
+    owner?: string;
+  } = {}) => fetchJson<{ data: TripReportData }>(`/api/reports/trips${toQuery(params)}`),
+
+  getTripCsvExportUrl: (params: {
+    from?: string;
+    to?: string;
+    imei?: string;
+    owner?: string;
+  } = {}) => `/api/reports/trips/export.csv${toQuery(params)}`,
 
   getCustomMaps: () =>
     fetchJson<{ count: number; data: CustomMapLayer[] }>('/api/custom-maps'),

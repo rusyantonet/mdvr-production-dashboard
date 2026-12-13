@@ -7,7 +7,14 @@ const {
 } = require('../sessionManager');
 const { sendJson, readJsonBody } = require('../httpUtils');
 
-function createAuthRoutes({ sessionManager, loginRateLimiter, logger }) {
+function createAuthRoutes({ sessionManager, loginRateLimiter, logger, cartoApiKey = '' }) {
+  const cleanCartoKey = String(cartoApiKey || '').trim();
+  const buildMapConfig = () => ({
+    cartoDarkUrl: cleanCartoKey
+      ? `https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=${encodeURIComponent(cleanCartoKey)}`
+      : null,
+  });
+
   return async function handleAuthRoutes({ req, res, pathname }) {
     // --- AUTH: CHECK CURRENT SESSION ---
     if (req.method === 'GET' && pathname === '/api/auth/me') {
@@ -25,7 +32,11 @@ function createAuthRoutes({ sessionManager, loginRateLimiter, logger }) {
       sendJson(
         res,
         200,
-        { authenticated: true, user: sessionManager.getPublicUser(session) },
+        {
+          authenticated: true,
+          user: sessionManager.getPublicUser(session),
+          mapConfig: buildMapConfig(),
+        },
         { 'Cache-Control': 'no-store' },
         req
       );
@@ -119,7 +130,11 @@ function createAuthRoutes({ sessionManager, loginRateLimiter, logger }) {
         sendJson(
           res,
           200,
-          { authenticated: true, user: sessionManager.getPublicUser(session) },
+          {
+            authenticated: true,
+            user: sessionManager.getPublicUser(session),
+            mapConfig: buildMapConfig(),
+          },
           {
             'Set-Cookie': cookie,
             'Cache-Control': 'no-store',

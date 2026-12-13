@@ -7,6 +7,8 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Route,
+  ShieldAlert,
   Truck,
 } from 'lucide-react';
 import type {
@@ -61,7 +63,11 @@ const STATUS_OPTIONS: SelectOption[] = [
   { value: 'resolved', label: 'RESOLVED', dotClass: 'bg-emerald-500' },
 ];
 
+export type ReportSubTab = 'safety' | 'trip';
+
 interface ReportsFilterToolbarProps {
+  reportTab: ReportSubTab;
+  onReportTabChange: (next: ReportSubTab) => void;
   devices: FleetDevice[];
   accountGroups: AccountGroup[];
   owner: string;
@@ -94,6 +100,8 @@ interface ReportsFilterToolbarProps {
 }
 
 export function ReportsFilterToolbar({
+  reportTab,
+  onReportTabChange,
   devices,
   accountGroups,
   owner,
@@ -168,6 +176,42 @@ export function ReportsFilterToolbar({
 
   return (
     <div className="no-print rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
+      {/* Baris 0: Sub-Tab Laporan (Safety & Alarm vs Trip Report) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
+        <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
+          <button
+            type="button"
+            onClick={() => onReportTabChange('safety')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
+              reportTab === 'safety'
+                ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            Safety &amp; Alarm Report
+          </button>
+          <button
+            type="button"
+            onClick={() => onReportTabChange('trip')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
+              reportTab === 'trip'
+                ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Route className="w-3.5 h-3.5" />
+            Trip Report
+          </button>
+        </div>
+
+        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+          {reportTab === 'safety'
+            ? 'Analitik alarm keselamatan, validasi AI, kecepatan & safety scorecard'
+            : 'Ringkasan perjalanan armada: trip count, mileage (km), durasi & kecepatan'}
+        </div>
+      </div>
+
       {/* Baris 1: Preset Periode & Aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
@@ -249,55 +293,59 @@ export function ReportsFilterToolbar({
           menuMinWidth={240}
         />
 
-        <SelectDropdown
-          value={category}
-          onChange={onCategoryChange}
-          options={CATEGORY_OPTIONS}
-          ariaLabel="Filter Kategori Alarm"
-          searchable={false}
-          clearable
-          menuMinWidth={185}
-        />
+        {reportTab === 'safety' && (
+          <>
+            <SelectDropdown
+              value={category}
+              onChange={onCategoryChange}
+              options={CATEGORY_OPTIONS}
+              ariaLabel="Filter Kategori Alarm"
+              searchable={false}
+              clearable
+              menuMinWidth={185}
+            />
 
-        <SelectDropdown
-          value={severity}
-          onChange={(val) => onSeverityChange(val as '' | AlarmSeverity)}
-          options={SEVERITY_OPTIONS}
-          ariaLabel="Filter Severity Alarm"
-          searchable={false}
-          clearable
-          menuMinWidth={165}
-        />
+            <SelectDropdown
+              value={severity}
+              onChange={(val) => onSeverityChange(val as '' | AlarmSeverity)}
+              options={SEVERITY_OPTIONS}
+              ariaLabel="Filter Severity Alarm"
+              searchable={false}
+              clearable
+              menuMinWidth={165}
+            />
 
-        <SelectDropdown
-          value={eventCode}
-          onChange={onEventCodeChange}
-          options={eventSelectOptions}
-          ariaLabel="Filter Jenis Alarm"
-          searchPlaceholder="Cari jenis alarm..."
-          clearable
-          menuMinWidth={260}
-        />
+            <SelectDropdown
+              value={eventCode}
+              onChange={onEventCodeChange}
+              options={eventSelectOptions}
+              ariaLabel="Filter Jenis Alarm"
+              searchPlaceholder="Cari jenis alarm..."
+              clearable
+              menuMinWidth={260}
+            />
 
-        <SelectDropdown
-          value={validation}
-          onChange={(val) => onValidationChange(val as AlarmValidationFilter)}
-          options={VALIDATION_OPTIONS}
-          ariaLabel="Filter Validasi Alarm"
-          searchable={false}
-          clearable
-          menuMinWidth={195}
-        />
+            <SelectDropdown
+              value={validation}
+              onChange={(val) => onValidationChange(val as AlarmValidationFilter)}
+              options={VALIDATION_OPTIONS}
+              ariaLabel="Filter Validasi Alarm"
+              searchable={false}
+              clearable
+              menuMinWidth={195}
+            />
 
-        <SelectDropdown
-          value={status}
-          onChange={(val) => onStatusChange(val as '' | AlarmStatus)}
-          options={STATUS_OPTIONS}
-          ariaLabel="Filter Status Alarm"
-          searchable={false}
-          clearable
-          menuMinWidth={160}
-        />
+            <SelectDropdown
+              value={status}
+              onChange={(val) => onStatusChange(val as '' | AlarmStatus)}
+              options={STATUS_OPTIONS}
+              ariaLabel="Filter Status Alarm"
+              searchable={false}
+              clearable
+              menuMinWidth={160}
+            />
+          </>
+        )}
 
         {hasDimensionFilters && (
           <button
@@ -326,27 +374,29 @@ export function ReportsFilterToolbar({
         </div>
       )}
 
-      {/* Section Quick-Jump Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
-        <span className="text-slate-400 font-semibold shrink-0 mr-1">Lompat ke:</span>
-        {[
-          ['#sec-dms-shift', 'Jam Rawan DMS'],
-          ['#sec-charts', 'Severity & Distribusi'],
-          ['#sec-validation-chart', 'True vs False'],
-          ['#sec-daily-trend', 'Tren Harian'],
-          ['#sec-speed', 'Speed & Overspeed'],
-          ['#sec-scorecard', 'Safety Scorecard'],
-          ['#sec-table', 'Tabel Detail'],
-        ].map(([href, label]) => (
-          <a
-            key={href}
-            href={href}
-            className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:text-sky-300 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap transition"
-          >
-            {label}
-          </a>
-        ))}
-      </div>
+      {/* Section Quick-Jump Bar (khusus Safety & Alarm Report) */}
+      {reportTab === 'safety' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+          <span className="text-slate-400 font-semibold shrink-0 mr-1">Lompat ke:</span>
+          {[
+            ['#sec-dms-shift', 'Jam Rawan DMS'],
+            ['#sec-charts', 'Severity & Distribusi'],
+            ['#sec-validation-chart', 'True vs False'],
+            ['#sec-daily-trend', 'Tren Harian'],
+            ['#sec-speed', 'Speed & Overspeed'],
+            ['#sec-scorecard', 'Safety Scorecard'],
+            ['#sec-table', 'Tabel Detail'],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:text-sky-300 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap transition"
+            >
+              {label}
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

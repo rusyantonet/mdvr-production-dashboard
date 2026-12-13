@@ -43,6 +43,7 @@ interface LiveOperationsViewProps {
   };
   selectedImei: string | null;
   darkMode: boolean;
+  cartoDarkUrl?: string | null;
   customMaps: CustomMapLayer[];
   onCustomMapsChange: (next: CustomMapLayer[]) => void;
   onSelectDevice: (imei: string | null) => void;
@@ -77,6 +78,7 @@ export function LiveOperationsView({
   alarmSummary,
   selectedImei,
   darkMode,
+  cartoDarkUrl,
   customMaps,
   onCustomMapsChange,
   onSelectDevice,
@@ -509,6 +511,7 @@ export function LiveOperationsView({
             focusedAlarm={focusedAlarm}
             selectedImei={selectedImei}
             darkMode={darkMode}
+            cartoDarkUrl={cartoDarkUrl}
             customMaps={customMaps}
             activeCustomMapsCount={activeCustomMapsCount}
             focusLayerBounds={focusLayerBounds}

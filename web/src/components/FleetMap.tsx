@@ -10,6 +10,7 @@ interface FleetMapProps {
   focusedAlarm: AlarmRecord | null;
   selectedImei: string | null;
   darkMode: boolean;
+  cartoDarkUrl?: string | null;
   heightClass?: string;
   customMaps?: CustomMapLayer[];
   focusBounds?: { bounds: CustomMapBounds; ts: number } | null;
@@ -51,12 +52,15 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
   dark: {
     id: 'dark',
     label: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+    // Fallback gratis tanpa API Key (otomatis digantikan CARTO Raster Dark bila CARTO_API_KEY diisi di .env)
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    overlayUrl:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
     options: {
-      subdomains: 'abcd',
+      maxNativeZoom: 16,
       maxZoom: 19,
       crossOrigin: true,
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      attribution: 'Tiles &copy; Esri',
     },
   },
   street_alt: {
@@ -158,10 +162,27 @@ export function FleetMap({
   devices,
   focusedAlarm,
   selectedImei,
+  cartoDarkUrl,
   heightClass = 'h-80',
   customMaps = [],
   focusBounds = null,
 }: FleetMapProps) {
+  const basemaps = useMemo<Record<BasemapId, BasemapConfig>>(() => {
+    if (!cartoDarkUrl) return BASEMAPS;
+    return {
+      ...BASEMAPS,
+      dark: {
+        id: 'dark',
+        label: 'Dark',
+        url: cartoDarkUrl,
+        options: {
+          maxZoom: 19,
+          crossOrigin: true,
+          attribution: '&copy; OpenStreetMap &copy; CARTO',
+        },
+      },
+    };
+  }, [cartoDarkUrl]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
@@ -279,7 +300,7 @@ export function FleetMap({
       overlayTileRef.current = null;
     }
 
-    const cfg = BASEMAPS[basemap] || BASEMAPS.osm;
+    const cfg = basemaps[basemap] || basemaps.osm;
     triedFallbacksRef.current.add(cfg.id);
     setTileStatus('loading');
 
@@ -312,6 +333,7 @@ export function FleetMap({
 
     if (cfg.overlayUrl) {
       const overlay = L.tileLayer(cfg.overlayUrl, {
+        maxNativeZoom: cfg.options.maxNativeZoom,
         maxZoom: cfg.options.maxZoom ?? 18,
         crossOrigin: true,
         pane: 'overlayPane',
@@ -321,7 +343,7 @@ export function FleetMap({
     }
 
     map.invalidateSize();
-  }, [mapReady, basemap]);
+  }, [mapReady, basemap, basemaps]);
 
   // 2b. Sync multi-layer per-user Custom GeoTIFF overlays (otomatis terload saat user aktif)
   useEffect(() => {

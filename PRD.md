@@ -1,7 +1,7 @@
 # MineSafeDrive — Product Requirements Document (PRD)
 
 > **Nama Produk:** **MineSafeDrive** — Fleet Safety & Fatigue Monitoring Command Center  
-> **Versi Spesifikasi:** 2.8 (Baseline Produksi Lengkap)  
+> **Versi Spesifikasi:** 2.9 (Baseline Produksi Lengkap)  
 > **Tanggal Pembaruan:** 2026-12-13  
 > **Status:** Implemented & Verified Baseline  
 > **Dokumen Pendamping:** [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) · [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) · [CHANGELOG.md](./CHANGELOG.md)
@@ -155,13 +155,16 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 - **Export CSV & Print/PDF:**
   - Export CSV (`/api/reports/export.csv`): menyertakan kolom `Akun Pemilik` dan `Jaringan / Signal`, bebas teks upstream, nama file `minesafedrive-alarm-report-*.csv`.
   - Print / PDF (`window.print()` + `@media print`): **menyembunyikan Tabel Laporan Alarm Detail (`no-print`)**, mencetak seluruh grafik di atas, dan membuka penuh **seluruh baris Safety Scorecard Armada** tanpa clipping (`max-h-none`, header tabel berulang tiap halaman, `break-inside: avoid` per baris).
+- **Sub-Tab Trip Report Armada (`TripReportCard.tsx`):**
+  - Halaman **Reports & Analytics** menyediakan 2 Sub-Tab: **`Safety & Alarm Report`** dan **`Trip Report`** (lazy fetch per tab aktif agar tidak memboroskan request upstream; Print/PDF hanya mencetak tab aktif).
+  - Mengambil data perjalanan resmi dari `GET /Report/Base/Trip` melalui `/api/reports/trips` (dilindungi auto-chunking ≤ 6 hari hingga 31 hari, in-flight deduplication, & bounded `tripQueryCache`), menampilkan **5 KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), grafik perbandingan *Mileage & Trip Count per Unit*, tabel per unit *sortable* dengan **expandable rincian per perjalanan** (`Trip.Detail` + link Google Maps), serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
 
 ### FR-08: Fleet Devices Inventory
 - Ringkasan status armada (Semua, Online, Offline, Driving, Parking, Expiring Soon/Expired).
 - Filter **Akun Pemilik**, toggle **Grup Akun** (mengelompokkan tampilan per pemilik pada mode **Grid** maupun **Tabel**), pencarian cepat (unit, IMEI, pemilik, firmware, jaringan), kolom/badge **Akun Pemilik**, indikator `SignalBars` + `Jaringan / Signal`, serta status masa berlaku perangkat.
 
 ### FR-09: Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
-- **Peta Interaktif (`FleetMap.tsx`):** Leaflet + basemap switcher persisten (**Peta OSM**, **Satelit Esri + Label**, **Dark CARTO**) dengan auto-fallback CDN, tombol **Fit Semua Unit**, **Fullscreen (`Esc`)**, legend, marker status unit & popup, serta fix CSS `mix-blend-mode: normal !important` untuk Chromium/Windows.
+- **Peta Interaktif (`FleetMap.tsx`):** Leaflet + basemap switcher persisten (**Peta OSM**, **Satelit Esri + Label**, **Dark CARTO Raster via `CARTO_API_KEY` di `.env` dengan auto-fallback Esri World Dark Gray Canvas**) dengan auto-fallback CDN, tombol **Fit Semua Unit**, **Fullscreen (`Esc`)**, legend, marker status unit & popup, serta fix CSS `mix-blend-mode: normal !important` untuk Chromium/Windows.
 - **Manajemen Custom GeoTIFF per User (`CustomMapManagerModal.tsx` & `customMapEngine.js`):**
   - Upload **Chunked 8 MB** (drag-and-drop, support hingga 2 GB, lolos batas body Cloudflare/Nginx), validasi CRS/bounds/overviews sebelum simpan.
   - **Dynamic XYZ Tile Server (`GET /api/custom-maps/:id/tiles/:z/:x/:y.png`):** konversi otomatis CRS (`geotiff-geokeys-to-proj4` + `proj4`), `readRGB()` untuk COG kompresi JPEG/YCbCr, pasangan **1-bit Transparency Mask IFD** agar tepi luar polygon 100% transparan, resampling Bilinear + control grid 17×17, disk cache atomik (`cache/map-tiles/v2/`).
@@ -198,7 +201,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 ### 5.2 Endpoint BFF Wajib (`/api/*` & `/sounds/*`)
 - **Auth:** `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout`
 - **Operasional:** `GET /api/health` (+ blok `diagnostics`), `POST /api/sync`, `GET /api/fleet`, `GET /api/alarms`, `PATCH /api/alarms/item/:alarmKey`, `POST /api/alarms/item/:alarmKey/validate`, `POST /api/alarms/bulk-acknowledge`, `POST /api/alarms/bulk-validate`, `GET /api/stream` (SSE)
-- **Reports:** `GET /api/reports/summary`, `GET /api/reports/export.csv`
+- **Reports:** `GET /api/reports/summary`, `GET /api/reports/export.csv`, `GET /api/reports/trips`, `GET /api/reports/trips/export.csv`
 - **Media & Sounds:** `GET /api/media/download`, `GET /sounds/manifest.json`, `GET /sounds/:filename`
 - **Custom Maps:** `GET /api/custom-maps`, `POST /api/custom-maps/upload/{init,chunk,complete}`, `DELETE /api/custom-maps/upload/:uploadId`, `PATCH /api/custom-maps/:id`, `DELETE /api/custom-maps/:id`, `GET /api/custom-maps/:id/tiles/:z/:x/:y.png`
 
@@ -208,6 +211,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 3. `GET /User/GetSimpleUser?sAccouont=<sssid>`: **wajib memakai ejaan literal `sAccouont` (dua `o`)** + header `Authorization: Bearer` & `x-account`.
 4. Timestamp OpenAPI dalam **UTC**, sedangkan Web API `/Location/GetAllLastLocations` dalam **UTC+8**.
 5. Raw alarm `/openapi/api/HistoryAlarm` menyimpan lokasi pada `rawAlarm.tracker_location` dan event code pada `rawAlarm.meitrackeventid ?? loc.alarm_id`.
+6. `GET /Report/Base/Trip`: wajib header `X-Imeis`, validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`), dan pencocokan unit menggunakan `monitor_object` (karena `imei` di `Trip.Detail` terenkripsi base64).
 
 ---
 
@@ -228,7 +232,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **10 test suite / 30 skenario** lulus 100% mencakup:
+1. **Automated Test Suite (`npm test`):** Minimal **11 test suite / 34 skenario** lulus 100% mencakup:
    - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, & pemetaan severity 21 alarm aktif (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)
@@ -238,6 +242,7 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
    - Structured Logger redaction & `X-Request-Id` (`logger.test.js`)
    - Auto-chunking ≤ 6 hari, cap 31 hari, in-flight dedup, & bounded `queryCache` (`historyRangeGuardrails.test.js`)
    - Hierarki akun pemilik multi-owner & CSV kolom `Akun Pemilik` (`accountHierarchy.test.js`)
+   - Trip Report parser, `HH:MM:SS`, multi-chunk aggregation, in-flight dedup & white-label Trip CSV (`tripReport.test.js`)
    - HTTP integration `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`)
 2. **Type Safety & Production Build:** `npm --prefix web run build` (`tsc --noEmit && vite build`) lulus dengan **0 error**.
 3. **White-Label Audit:** Nol kemunculan teks `MS06` / `Meitrack` atau URL server upstream di seluruh tampilan UI pengguna & output CSV.
@@ -251,10 +256,12 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
 
 ## 8. Out of Scope Saat Ini (Roadmap Fase Berikutnya)
 
-Fitur berikut **sengaja belum termasuk** pada baseline v2.8 dan dicadangkan untuk fase pengembangan lanjutan:
+Fitur berikut **sengaja belum termasuk** pada baseline v2.9 dan dicadangkan untuk fase pengembangan lanjutan:
 1. Migrasi ke multi-node High Availability (PostgreSQL + Redis session + S3/MinIO object storage).
 2. Integrasi webhook notifikasi eksternal (WhatsApp / Telegram / Email) untuk *Fatigue Escalation*.
 3. *Live Video Streaming* kamera MDVR (`rtmp://` / WebSocket DVR stream).
 4. Audit Trail persisten (`audit_logs`) & pemisahan peran RBAC (*Admin Site* vs *Dispatcher*).
 5. Web Push VAPID (notifikasi saat browser tertutup penuh) & pembungkusan native store (Tauri / Capacitor).
 6. Pipeline CI/CD otomatis (GitHub Actions).
+7. **Digital Twin (2.5D / 3D) untuk Live GPS Tracking *(On Hold)*:** Mode toggle opsional `2D Map ↔ 3D Digital Twin` bertahap — mulai dari 2.5D Tactical Twin (MapLibre GL JS, interpolasi gerak halus, rotasi `headingDeg`, *road-snapping* GeoJSON, zona kecepatan) hingga 3D Mine Terrain (CesiumJS + DEM/DSM/3D Tiles drone, model kendaraan 3D `.glb`, & *3D Incident Replay*).
+8. **Monitoring Kuota Data SIM / GSM per MDVR *(Eksplorasi)*:** Integrasi API platform SIM M2M/IoT (`IMEI ↔ ICCID`), atau pemanfaatan *Data Flow* MS06 / tracking paket lokal bila API operator belum tersedia.

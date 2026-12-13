@@ -73,6 +73,7 @@ const config = {
   CUSTOM_MAP_CHUNK_BYTES: 8 * 1024 * 1024, // 8 MB per chunk (aman melewati Cloudflare Tunnel 100MB limit)
   CUSTOM_MAP_TILE_CACHE_MAX_MB: readNum('CUSTOM_MAP_TILE_CACHE_MAX_MB', 1024, 64, 51200),
   CUSTOM_MAP_TILE_CACHE_MAX_FILES: readNum('CUSTOM_MAP_TILE_CACHE_MAX_FILES', 25000, 1000, 500000),
+  CARTO_API_KEY: String(process.env.CARTO_API_KEY || '').trim(),
   WEB_DIST_DIR: path.resolve(process.env.WEB_DIST_DIR || path.join(ROOT_DIR, 'web', 'dist')),
   CUSTOM_SOUNDS_DIR: path.resolve(
     process.env.CUSTOM_SOUNDS_DIR || path.join(ROOT_DIR, 'web', 'public', 'sounds')

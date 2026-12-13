@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.8 (Custom `SelectDropdown`, Kalibrasi Severity Alarm, Info Pemilik Akun di Drawer, Pengelompokan Akun Pemilik, Auto-Chunking Maks. 31 Hari, PRD & ADR Lengkap)  
+> **Versi Dokumen:** 2.9 (Trip Report Armada via `Report/Base/Trip` + Sub-Tab Reports, CARTO Dark Basemap + Esri Fallback, Custom `SelectDropdown`, Kalibrasi Severity, Pengelompokan Akun Pemilik, PRD & ADR Lengkap)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -89,7 +89,7 @@ mdvr-production-dashboard/
 ├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
-├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.8
+├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.9
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
 │   └── custom-maps/
@@ -116,7 +116,7 @@ mdvr-production-dashboard/
 │   └── routes/
 │       ├── authRoutes.js         # /api/auth/me, /api/auth/login (with LoginRateLimiter), /api/auth/logout
 │       ├── alarmRoutes.js        # /api/health (+ diagnostics), /api/sync, /api/fleet, /api/alarms*, bulk ACK & bulk/single validate
-│       ├── reportRoutes.js       # /api/reports/summary, /api/reports/export.csv
+│       ├── reportRoutes.js       # /api/reports/summary, /api/reports/export.csv, /api/reports/trips, /api/reports/trips/export.csv
 │       ├── mediaRoutes.js        # /api/media/download (proxy cache + MediaTranscoder + Range streaming)
 │       ├── customMapRoutes.js    # /api/custom-maps* (CRUD, 8 MB chunked upload, XYZ PNG tiles)
 │       └── streamRoutes.js       # /api/stream (SSE realtime + flushHeaders + 2 KB padding + 10s heartbeat)
@@ -130,6 +130,7 @@ mdvr-production-dashboard/
 │   ├── logger.test.js            # Unit test redaksi field sensitif, X-Request-Id, & format JSON/level filter
 │   ├── historyRangeGuardrails.test.js # Unit test auto-chunking <= 6 hari, max 31 hari, in-flight dedup, & cap RAM queryCache
 │   ├── accountHierarchy.test.js  # Unit test parser hierarki User/GetSimpleUser, dedup IMEI, multi-owner, & CSV Akun Pemilik
+│   ├── tripReport.test.js        # Unit test parser Report/Base/Trip, HH:MM:SS, multi-chunk aggregation, cache/dedup, & Trip CSV
 │   └── httpIntegration.test.js   # Integration test HTTP handler (X-Request-Id header/payload & /api/health diagnostics)
 └── web/
     ├── index.html                # HTML shell (default class="dark", PWA meta tags, Plus Jakarta Sans & JetBrains Mono)
@@ -180,6 +181,7 @@ mdvr-production-dashboard/
             │   ├── SafetyScorecardTable.tsx     # Tabel interaktif Safety Scorecard Armada (badge risiko & klik filter unit)
             │   ├── DailyAlarmTrendCard.tsx      # LineChart Agregat Tren Alarm Harian (Total & Validasi / Per Kategori)
             │   ├── SpeedAnalyticsCard.tsx       # Average Speed Armada & Deteksi Overspeed (Per Unit / Tren Harian)
+            │   ├── TripReportCard.tsx           # Sub-tab Trip Report (5 KPI, grafik Mileage & Trip, tabel sortable + expandable Trip.Detail, Export CSV)
             │   └── AlarmDetailTableCard.tsx     # Tabel detail alarm terpaginasi + link Google Maps + tombol Unduh CSV
             └── FleetView.tsx             # Tabel status detail seluruh armada dengan SignalBars & Jaringan / Signal resmi MS06
 ```
@@ -288,9 +290,13 @@ mdvr-production-dashboard/
 - **Export CSV & Print / Export PDF:**
   - Export CSV (`/api/reports/export.csv`) menyertakan seluruh baris alarm terfilter.
   - Mode **Print / PDF** (`window.print()` + `@media print` di `web/src/index.css`) menyembunyikan **Tabel Laporan Alarm Detail** (`#sec-table` dengan `no-print`) dan membuka penuh seluruh baris unit pada **Safety Scorecard Armada** (`#sec-scorecard` tanpa clipping `max-h-80`, `thead` berulang per halaman dengan `table-header-group`, serta `break-inside: avoid` per baris).
+- **Sub-Tab Trip Report Armada (`TripReportCard.tsx` — `GET /api/reports/trips`):**
+  - Halaman **Reports & Analytics** memiliki Sub-Tab **`Safety & Alarm Report`** | **`Trip Report`** sehingga masing-masing laporan tetap fokus, hemat request upstream (hanya memanggil endpoint tab aktif), dan **Print / PDF** mencetak laporan yang sedang aktif saja.
+  - Mengambil data resmi dari `GET /Report/Base/Trip` (headers `Authorization: Bearer`, `x-account`, `X-Imeis`) dengan **auto-chunking ≤ 6 hari** hingga maksimal 31 hari, in-flight deduplication (`inFlightTripQueries`), dan bounded `tripQueryCache` (TTL 2 menit, maks. 10 entri).
+  - Menampilkan **5 Kartu KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), grafik perbandingan *Mileage & Trip Count per Unit*, tabel per unit yang *sortable* (dilengkapi badge Akun Pemilik & **expandable rincian tiap perjalanan** dari `Trip.Detail` + link Google Maps Start/End), serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
 
 ### 4.8 Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
-- **Basemap Switcher** persisten di `localStorage`: **Peta (OSM)**, **Satelit (Esri World Imagery + Label)**, **Dark (CARTO)** dengan **auto-fallback** jika CDN tile gagal/terblokir, plus tombol **Fit Semua Unit** dan **Fullscreen (`Esc` untuk keluar)**.
+- **Basemap Switcher** persisten di `localStorage`: **Peta (OSM)**, **Satelit (Esri World Imagery + Label)**, **Dark (CARTO Raster Dark via `CARTO_API_KEY` di `.env`, dengan auto-fallback ke Esri World Dark Gray Canvas bila key kosong)** dengan **auto-fallback** jika CDN tile gagal/terblokir, plus tombol **Fit Semua Unit** dan **Fullscreen (`Esc` untuk keluar)**.
 - **Perbaikan CSS Leaflet 1.9.4 + Chromium:** `mix-blend-mode: normal !important` di `web/src/index.css` untuk mengatasi bug washout `plus-lighter` di Chrome/Edge Windows.
 - **Multi-Layer Custom GeoTIFF per User:**
   - Upload **Chunked 8 MB** (`/api/custom-maps/upload/init` → `chunk` → `complete`) agar file ~200 MB+ (hingga 2 GB) lolos tanpa error `413` di Cloudflare Tunnel / reverse proxy.
@@ -541,6 +547,8 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `POST` | `/api/alarms/bulk-validate` | Validasi massal True/False Alarm ke MS06 (8-worker pool) |
 | `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (mendukung filter `from`, `to`, `owner`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` & maks. 31 hari → `400`) |
 | `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV (termasuk kolom `Akun Pemilik` & `Jaringan / Signal` resmi MS06) |
+| `GET` | `/api/reports/trips` | Trip Report resmi armada (`summary`, `byDevice`, & `trips[]` detail) dengan filter `from`, `to`, `owner`, `imei`, auto-chunking ≤ 6 hari (maks. 31 hari), & cache terbatas |
+| `GET` | `/api/reports/trips/export.csv` | Unduh Trip Report per unit dalam format CSV white-label (`minesafedrive-trip-report-*.csv`) |
 | `GET` | `/api/media/download` | Proxy & cache foto/video MDVR (`?imei=...&file=...&playable=1&download=1`), proteksi `403` lintas akun |
 | `GET` | `/api/custom-maps` | Daftar seluruh layer GeoTIFF milik akun aktif |
 | `POST` | `/api/custom-maps/upload/init` | Inisiasi chunked upload GeoTIFF (mengembalikan `uploadId` & `chunkSize`) |
@@ -568,6 +576,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | Web API | `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` | Validasi alarm True (`is_misinformation: false`) / False (`is_misinformation: true`) |
 | Web API | `GET /Report/Alarm/Total?...` | **Wajib header `X-Imeis`** dan koma literal pada `alarmIds` → read-back status validasi dari MS06 |
 | Web API | `GET /User/GetSimpleUser?sAccouont=<sssid>` | Header `Authorization: Bearer` + `x-account: <sssid>` — **perhatikan ejaan resmi `sAccouont` (dua `o`)** → pohon hierarki akun, sub-akun, & kepemilikan device |
+| Web API | `GET /Report/Base/Trip?startTime=...&endTime=...&offset=0&limit=5000&total=true` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** → sumber resmi `Trip.Sum`, `Trip.SumDetail`, & `Trip.Detail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`; matching unit via `monitor_object` karena field `imei` terenkripsi)* |
 
 ---
 
@@ -603,6 +612,7 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `CUSTOM_MAP_MAX_FILE_MB` | `2048` | Batas maksimal ukuran per file GeoTIFF (MB) |
 | `CUSTOM_MAP_TILE_CACHE_MAX_MB` | `1024` | Batas kuota disk LRU cache tile GeoTIFF (MB) sebelum auto-prune ke 90% |
 | `CUSTOM_MAP_TILE_CACHE_MAX_FILES` | `25000` | Batas maksimal jumlah file PNG pada cache tile GeoTIFF |
+| `CARTO_API_KEY` | *(kosong)* | Opsional: API key CARTO untuk basemap Dark (`rastertiles/dark_all`); otomatis fallback ke Esri World Dark Gray Canvas bila kosong |
 | `FFMPEG_MAX_CONCURRENT` | `2` | Batas maksimal proses FFmpeg transcode berjalan serentak (antrean FIFO) |
 | `FFMPEG_TIMEOUT_MS` | `60000` | Timeout maksimal 1 proses FFmpeg sebelum dihentikan paksa (`SIGKILL`) |
 | `LOG_LEVEL` | `info` | Level log minimum (`debug`, `info`, `warn`, `error`) |
@@ -658,7 +668,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 10 berkas uji (30 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 11 berkas uji (34 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/cache/CSV (`tripReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 
@@ -728,3 +738,10 @@ Beberapa peningkatan strategis yang direkomendasikan untuk fase pengembangan ber
    - Otomatiskan eksekusi `npm test` + `npm run build:web` pada GitHub Actions saat setiap pull request/push (seluruh **Fase 1–3** — Stability, Debuggability, dan Maintainability termasuk modularisasi BFF & frontend `live/` + `reports/` — telah selesai 100%).
 6. **PWA Phase 2 (Web Push Notification Background) & Native Wrapper Opsional:**
    - Menambahkan VAPID Web Push API pada Service Worker (`sw.js`) agar notifikasi alarm kritis tetap masuk saat tab/browser tertutup, serta opsi pembungkusan native (Tauri untuk Desktop / Capacitor untuk Android-iOS) bila suatu saat diperlukan distribusi via Store.
+7. **Digital Twin (2.5D / 3D) untuk Live GPS Tracking *(On Hold — Rencana Pengembangan Lanjutan)*:**
+   - Menambahkan mode tampilan opsional (**Toggle `2D Map` ↔ `3D Digital Twin`**) agar peta 2D Leaflet tetap ringan untuk operasional harian sekaligus menyediakan visualisasi 3D untuk layar *Command Center*:
+     - **Tahap 1 (2.5D Tactical Twin — MapLibre GL JS):** Peta WebGL dengan tilt/rotasi 3D, orientasi kendaraan sesuai `headingDeg`, animasi interpolasi gerak halus (mengatasi interval polling 15 detik), *road-snapping* ke jaringan jalan hauling (*GeoJSON* untuk mengatasi *GPS multipath* di pit dalam), zona geofence/kecepatan, serta tetap memanfaatkan multi-layer GeoTIFF COG yang sudah ada.
+     - **Tahap 2 (3D Mine Terrain & 3D Fleet Twin — CesiumJS / Three.js):** Integrasi data elevasi tambang (**DEM/DSM** atau **3D Tiles / 3D Mesh** hasil pemetaan drone), model 3D unit armada (`.glb`) dengan indikator visual alarm realtime (DMS/ADAS/BSD/Overspeed/Fatigue Risk), dan fitur **3D Incident Replay**.
+     - **Tahap 3 (Full Operational Digital Twin):** Stream telemetri berfrekuensi tinggi (1–3 detik via TCP/WebSocket) serta integrasi CAN-Bus/OBD bila perangkat mendukung.
+8. **Monitoring Kuota Data SIM / GSM per MDVR *(Eksplorasi Lanjutan)*:**
+   - Opsi utama: integrasi REST API platform **SIM M2M / IoT Corporate** (berdasarkan pemetaan `IMEI ↔ ICCID/MSISDN`) untuk menampilkan sisa kuota aktual, tanggal reset billing, dan peringatan kuota menipis (`< 15%`). Alternatif sekunder: memanfaatkan statistik *Data Flow/Traffic* MS06 (bila tersedia di server upstream) atau pencatatan paket/estimasi lokal di SQLite.
