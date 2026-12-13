@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronLeft, ChevronRight, Clock, Moon, Sun, X } from 'lucide-react';
+import { SelectDropdown, type SelectOption } from './SelectDropdown';
 
 interface DateTimeRangePickerProps {
   fromValue: string; // YYYY-MM-DDTHH:mm (local)
@@ -28,6 +29,16 @@ const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'S
 const DAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);
+
+const HOUR_OPTIONS: SelectOption[] = HOURS.map((h) => ({
+  value: String(h),
+  label: `${String(h).padStart(2, '0')} jam`,
+}));
+
+const MINUTE_OPTIONS: SelectOption[] = MINUTES.map((m) => ({
+  value: String(m),
+  label: `${String(m).padStart(2, '0')} mnt`,
+}));
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -91,16 +102,21 @@ export function DateTimeRangePicker({
     }
   }, [open, initialDates]);
 
-  // Tutup saat klik di luar atau tekan Esc
+  // Tutup saat klik di luar atau tekan Esc (abaikan klik/Esc saat SelectDropdown portal sedang aktif)
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest('[data-select-dropdown-portal="true"]')) return;
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        if (document.querySelector('[data-select-dropdown-portal="true"]')) return;
+        setOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -410,28 +426,30 @@ export function DateTimeRangePicker({
                     Waktu Mulai ({pad2(draftFrom.getDate())} {SHORT_MONTHS[draftFrom.getMonth()]})
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={draftFrom.getHours()}
-                      onChange={(e) => setFromTime(Number(e.target.value), draftFrom.getMinutes())}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
-                    >
-                      {HOURS.map((h) => (
-                        <option key={h} value={h}>
-                          {pad2(h)} jam
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={draftFrom.getMinutes()}
-                      onChange={(e) => setFromTime(draftFrom.getHours(), Number(e.target.value))}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
-                    >
-                      {MINUTES.map((m) => (
-                        <option key={m} value={m}>
-                          {pad2(m)} mnt
-                        </option>
-                      ))}
-                    </select>
+                    <SelectDropdown
+                      value={String(draftFrom.getHours())}
+                      onChange={(val) => setFromTime(Number(val), draftFrom.getMinutes())}
+                      options={HOUR_OPTIONS}
+                      highlightActive={false}
+                      searchable={false}
+                      variant="surface"
+                      mono
+                      menuMinWidth={112}
+                      ariaLabel="Jam Mulai"
+                      className="w-full"
+                    />
+                    <SelectDropdown
+                      value={String(draftFrom.getMinutes())}
+                      onChange={(val) => setFromTime(draftFrom.getHours(), Number(val))}
+                      options={MINUTE_OPTIONS}
+                      highlightActive={false}
+                      searchable={false}
+                      variant="surface"
+                      mono
+                      menuMinWidth={112}
+                      ariaLabel="Menit Mulai"
+                      className="w-full"
+                    />
                   </div>
                 </div>
 
@@ -441,28 +459,30 @@ export function DateTimeRangePicker({
                     Waktu Selesai ({pad2(draftTo.getDate())} {SHORT_MONTHS[draftTo.getMonth()]})
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={draftTo.getHours()}
-                      onChange={(e) => setToTime(Number(e.target.value), draftTo.getMinutes())}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
-                    >
-                      {HOURS.map((h) => (
-                        <option key={h} value={h}>
-                          {pad2(h)} jam
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={draftTo.getMinutes()}
-                      onChange={(e) => setToTime(draftTo.getHours(), Number(e.target.value))}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
-                    >
-                      {MINUTES.map((m) => (
-                        <option key={m} value={m}>
-                          {pad2(m)} mnt
-                        </option>
-                      ))}
-                    </select>
+                    <SelectDropdown
+                      value={String(draftTo.getHours())}
+                      onChange={(val) => setToTime(Number(val), draftTo.getMinutes())}
+                      options={HOUR_OPTIONS}
+                      highlightActive={false}
+                      searchable={false}
+                      variant="surface"
+                      mono
+                      menuMinWidth={112}
+                      ariaLabel="Jam Selesai"
+                      className="w-full"
+                    />
+                    <SelectDropdown
+                      value={String(draftTo.getMinutes())}
+                      onChange={(val) => setToTime(draftTo.getHours(), Number(val))}
+                      options={MINUTE_OPTIONS}
+                      highlightActive={false}
+                      searchable={false}
+                      variant="surface"
+                      mono
+                      menuMinWidth={112}
+                      ariaLabel="Menit Selesai"
+                      className="w-full"
+                    />
                   </div>
                 </div>
 

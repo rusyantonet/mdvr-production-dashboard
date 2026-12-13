@@ -576,10 +576,14 @@ class ProductionBridge extends EventEmitter {
 
   findAlarmByKey(alarmKey) {
     const found = this.recentAlarms.find((a) => a.alarmKey === alarmKey);
-    if (found) return this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([found])[0]);
+    if (found) {
+      return this.attachOwnerMeta(this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([found])[0]));
+    }
     for (const entry of this.queryCache.values()) {
       const match = entry.data.find((a) => a.alarmKey === alarmKey);
-      if (match) return this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([match])[0]);
+      if (match) {
+        return this.attachOwnerMeta(this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([match])[0]));
+      }
     }
     return null;
   }

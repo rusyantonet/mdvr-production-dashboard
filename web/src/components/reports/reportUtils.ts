@@ -1,4 +1,4 @@
-export type RangePreset = 'today' | '24h' | '3d' | '7d' | '14d' | '30d' | 'custom';
+export type RangePreset = 'today' | '24h' | 'custom';
 
 export const MAX_REPORT_RANGE_DAYS = 31;
 const MAX_REPORT_RANGE_MS = MAX_REPORT_RANGE_DAYS * 24 * 3600 * 1000 + 60 * 1000;
@@ -6,6 +6,18 @@ const MAX_REPORT_RANGE_MS = MAX_REPORT_RANGE_DAYS * 24 * 3600 * 1000 + 60 * 1000
 export interface ChartTheme {
   axisColor: string;
   gridColor: string;
+  cursorFill: string;
+  legendStyle: {
+    fontSize: number;
+    color: string;
+  };
+  tooltipLabelStyle: {
+    color: string;
+    fontWeight: number;
+  };
+  tooltipItemStyle: {
+    color: string;
+  };
   tooltipStyle: {
     backgroundColor: string;
     borderColor: string;
@@ -20,6 +32,18 @@ export function buildChartTheme(darkMode: boolean): ChartTheme {
   return {
     axisColor: darkMode ? '#94a3b8' : '#475569',
     gridColor: darkMode ? '#1e293b' : '#e2e8f0',
+    cursorFill: darkMode ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.18)',
+    legendStyle: {
+      fontSize: 12,
+      color: darkMode ? '#cbd5e1' : '#334155',
+    },
+    tooltipLabelStyle: {
+      color: darkMode ? '#f8fafc' : '#0f172a',
+      fontWeight: 600,
+    },
+    tooltipItemStyle: {
+      color: darkMode ? '#e2e8f0' : '#1e293b',
+    },
     tooltipStyle: {
       backgroundColor: darkMode ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.98)',
       borderColor: darkMode ? '#334155' : '#cbd5e1',
@@ -62,8 +86,7 @@ export function computeRange(preset: RangePreset, customFrom: string, customTo: 
     start.setHours(0, 0, 0, 0);
     return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false, exceedsMaxRange: false };
   }
-  const hoursMap = { '24h': 24, '3d': 72, '7d': 168, '14d': 336, '30d': 720 };
-  const start = new Date(now.getTime() - hoursMap[preset] * 3600 * 1000);
+  const start = new Date(now.getTime() - 24 * 3600 * 1000);
   return { from: start.toISOString(), to: now.toISOString(), invalidOrder: false, exceedsMaxRange: false };
 }
 

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { AccountGroup, FleetDevice } from '../types';
 import { formatDuration, formatNetworkType, formatRelativeTime } from '../utils/format';
+import { SelectDropdown, type SelectOption } from './SelectDropdown';
 import { SignalBars } from './SignalBars';
 
 interface FleetViewProps {
@@ -267,23 +268,31 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
 
         <div className="flex items-center gap-2.5 flex-wrap">
           {accountGroups.length > 0 && (
-            <div className="inline-flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-              <select
-                value={ownerFilter}
-                onChange={(e) => setOwnerFilter(e.target.value)}
-                aria-label="Filter Akun Pemilik"
-                className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-              >
-                <option value="">Semua Akun ({devices.length})</option>
-                {accountGroups.map((g) => (
-                  <option key={g.account} value={g.account}>
-                    {g.depth >= 2 ? '└ ' : ''}
-                    {g.displayLabel} ({g.onlineCount}/{g.deviceCount})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SelectDropdown
+              value={ownerFilter}
+              onChange={setOwnerFilter}
+              options={[
+                {
+                  value: '',
+                  label: 'Semua Akun Pemilik',
+                  badge: `${devices.length} unit`,
+                },
+                ...accountGroups.map<SelectOption>((g) => ({
+                  value: g.account,
+                  label: g.displayLabel,
+                  badge: `${g.onlineCount}/${g.deviceCount}`,
+                  indent: g.depth >= 2 ? 1 : 0,
+                  dotClass: g.onlineCount > 0 ? 'bg-emerald-500' : 'bg-slate-400',
+                  keywords: g.account,
+                })),
+              ]}
+              icon={<Building2 className="w-3.5 h-3.5" />}
+              ariaLabel="Filter Akun Pemilik"
+              searchPlaceholder="Cari akun pemilik..."
+              clearable
+              menuMinWidth={240}
+              className="min-w-[180px]"
+            />
           )}
 
           {accountGroups.length > 0 && !ownerFilter && (

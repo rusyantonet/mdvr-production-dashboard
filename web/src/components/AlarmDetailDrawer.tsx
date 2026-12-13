@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -210,6 +211,12 @@ export function AlarmDetailDrawer({
 
   const hasGps = alarm.latitude !== null && alarm.longitude !== null;
   const mapsUrl = hasGps ? `https://www.google.com/maps?q=${alarm.latitude},${alarm.longitude}` : null;
+  const ownerList =
+    alarm.ownerAccounts && alarm.ownerAccounts.length > 0
+      ? alarm.ownerAccounts
+      : alarm.primaryOwner
+        ? [alarm.primaryOwner]
+        : [];
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/65 backdrop-blur-xs">
@@ -247,6 +254,22 @@ export function AlarmDetailDrawer({
             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
               {alarm.trackerName} · IMEI {alarm.imei} {alarm.ms06Id !== null ? `· ID #${alarm.ms06Id}` : ''}
             </p>
+            {ownerList.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                  Pemilik:
+                </span>
+                {ownerList.map((acc) => (
+                  <span
+                    key={acc}
+                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25"
+                  >
+                    {acc}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <button
             onClick={onClose}

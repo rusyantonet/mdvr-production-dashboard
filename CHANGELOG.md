@@ -4,7 +4,24 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.7.0] — 2026-12-13
+## [2.8.0] — 2026-12-13
+### Added
+- **Custom Modern Dropdown (`SelectDropdown.tsx`):** Mengganti seluruh **16 `<select>` native** di platform (`FleetStatusPanel`, `LiveAlarmFeedPanel`, `ReportsFilterToolbar`, `FleetView`, dan pemilih jam/menit `DateTimeRangePicker`) dengan komponen popover modern berbasis `ReactDOM.createPortal` (`z-[55]`), auto-flip vertikal & clamp horizontal, animasi `.animate-dropdown-in`, *active-state highlight* + tombol quick-clear (`×`), indikator dot warna & pill badge, indentasi hierarki akun pemilik, pencarian otomatis (≥ 8 opsi, ramah perangkat sentuh), serta navigasi keyboard penuh (`↑`/`↓`/`Home`/`End`/`Enter`/`Esc`).
+- **Info Pemilik Akun di `AlarmDetailDrawer.tsx`:** Menampilkan baris `Pemilik:` beserta badge akun pemilik (mendukung unit *multi-owner*) langsung di header drawer agar selalu terlihat selama inspeksi & *Review Mode*.
+- **Dokumen Keputusan Arsitektur (`ARCHITECTURE_DECISIONS.md`):** Catatan resmi ADR-001 s.d. ADR-012 (termasuk reasoning *Rolling 24 Jam* di Live Operation, keamanan, guardrails, dan keputusan UI/UX).
+- **Product Requirements Document (`PRD.md`):** Spesifikasi lengkap produk, aturan bisnis wajib (*domain invariants*), kebutuhan fungsional `FR-01..FR-12`, non-fungsional `NFR-01..NFR-06`, dan *Acceptance Criteria* baseline.
+
+### Changed
+- **Penyederhanaan Preset Periode Reports:** Menghapus preset `3 Hari`, `7 Hari`, `14 Hari`, dan `30 Hari` dari `ReportsFilterToolbar.tsx` & `reportUtils.ts`, menyisakan **`Hari Ini`**, **`24 Jam`**, dan **`Custom`** (tetap mendukung rentang hingga 31 hari via auto-chunking).
+- Memperbarui `DEVELOPER_DOCUMENTATION.md` dengan referensi `SelectDropdown.tsx`, `ARCHITECTURE_DECISIONS.md`, `PRD.md`, dan pembaruan Reports.
+
+### Fixed
+- **Kontras Label Grafik Reports di Mode Gelap:** Menambahkan explicit `fill` pada `<Bar>` ber-`<Cell>` (*Distribusi Jenis Alarm* & *Average Speed Armada Per Unit*), `fill="#ef4444" fillOpacity={0.32}` pada *Kejadian Overspeed*, serta `tooltipLabelStyle`, `tooltipItemStyle`, `legendStyle`, dan `cursorFill` pada `ChartTheme` agar tidak ada label hitam/samar di Dark Mode.
+- **Metadata Pemilik pada `ProductionBridge.findAlarmByKey()`:** Membungkus hasil `findAlarmByKey()` dengan `attachOwnerMeta()` agar badge pemilik akun pada `AlarmDetailDrawer` tetap utuh setelah aksi validasi (True/False) atau update status pada alarm historis dari cache.
+
+---
+
+## [2.7.0] — 2026-12-13 (`8893428`)
 ### Added
 - **Pengelompokan & Filter Device Berdasarkan Akun Pemilik (`GET /User/GetSimpleUser?sAccouont=<sssid>`):**
   - Parser hierarki akun & device `parseAccountHierarchy()` serta klien `getSimpleUserTree()` di `server/ms06Client.js` (dengan deduplikasi IMEI otomatis, dukungan *multi-owner / many-to-many* via `ownerAccounts[]` & `primaryOwner`, pemfilteran akun kosong, dan isolasi unit langsung di root).

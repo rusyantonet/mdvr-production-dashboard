@@ -45,7 +45,7 @@ export function DailyAlarmTrendCard({
   onModeChange,
   chartTheme,
 }: DailyAlarmTrendCardProps) {
-  const { axisColor, gridColor, tooltipStyle } = chartTheme;
+  const { axisColor, gridColor, legendStyle, tooltipLabelStyle, tooltipStyle } = chartTheme;
 
   return (
     <div
@@ -118,6 +118,7 @@ export function DailyAlarmTrendCard({
               <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
               <Tooltip
                 contentStyle={tooltipStyle}
+                labelStyle={tooltipLabelStyle}
                 labelFormatter={(label, payload) => {
                   const row = payload?.[0]?.payload;
                   return row
@@ -125,7 +126,7 @@ export function DailyAlarmTrendCard({
                     : String(label);
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Legend wrapperStyle={legendStyle} />
               <Line
                 type="monotone"
                 dataKey="total"

@@ -38,7 +38,8 @@ export function SpeedAnalyticsCard({
   onModeChange,
   chartTheme,
 }: SpeedAnalyticsCardProps) {
-  const { axisColor, gridColor, tooltipStyle } = chartTheme;
+  const { axisColor, gridColor, cursorFill, legendStyle, tooltipLabelStyle, tooltipStyle } =
+    chartTheme;
   const speedByUnitData = speedAnalytics.byUnit || [];
   const overspeedUnits = speedByUnitData.filter((u) => u.hasOverspeed);
 
@@ -128,6 +129,8 @@ export function SpeedAnalyticsCard({
                 />
                 <Tooltip
                   contentStyle={tooltipStyle}
+                  labelStyle={tooltipLabelStyle}
+                  cursor={{ fill: cursorFill }}
                   labelFormatter={(label, payload) => {
                     const row = payload?.[0]?.payload;
                     if (!row) return String(label);
@@ -136,10 +139,11 @@ export function SpeedAnalyticsCard({
                       : `${row.trackerName} (${row.sampleCount} sampel)`;
                   }}
                 />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Legend wrapperStyle={legendStyle} />
                 <Bar
                   dataKey="avgSpeedKmh"
                   name="Avg Speed (km/h)"
+                  fill="#0ea5e9"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={44}
                 >
@@ -198,17 +202,20 @@ export function SpeedAnalyticsCard({
               />
               <Tooltip
                 contentStyle={tooltipStyle}
+                labelStyle={tooltipLabelStyle}
+                cursor={{ fill: cursorFill }}
                 labelFormatter={(label, payload) => {
                   const row = payload?.[0]?.payload;
                   return row ? `${row.date} (${label})` : String(label);
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Legend wrapperStyle={legendStyle} />
               <Bar
                 yAxisId="right"
                 dataKey="overspeedCount"
                 name="Kejadian Overspeed"
-                fill="rgba(239, 68, 68, 0.30)"
+                fill="#ef4444"
+                fillOpacity={0.32}
                 stroke="#ef4444"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={36}

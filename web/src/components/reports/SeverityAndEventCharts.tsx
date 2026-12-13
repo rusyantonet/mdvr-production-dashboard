@@ -46,7 +46,15 @@ export function SeverityAndEventCharts({
   eventData,
   chartTheme,
 }: SeverityAndEventChartsProps) {
-  const { axisColor, gridColor, tooltipStyle } = chartTheme;
+  const {
+    axisColor,
+    gridColor,
+    cursorFill,
+    legendStyle,
+    tooltipLabelStyle,
+    tooltipItemStyle,
+    tooltipStyle,
+  } = chartTheme;
 
   return (
     <>
@@ -70,8 +78,12 @@ export function SeverityAndEventCharts({
                   <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
                   <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelStyle={tooltipLabelStyle}
+                    cursor={{ fill: cursorFill }}
+                  />
+                  <Legend wrapperStyle={legendStyle} />
                   <Bar dataKey="critical" name="Critical" stackId="a" fill="#ef4444" />
                   <Bar dataKey="high" name="High" stackId="a" fill="#f97316" />
                   <Bar dataKey="medium" name="Medium" stackId="a" fill="#eab308" />
@@ -103,8 +115,13 @@ export function SeverityAndEventCharts({
                     width={165}
                     tick={{ fill: axisColor, fontSize: 11 }}
                   />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey="count" name="Jumlah" radius={[0, 6, 6, 0]}>
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelStyle={tooltipLabelStyle}
+                    itemStyle={tooltipItemStyle}
+                    cursor={{ fill: cursorFill }}
+                  />
+                  <Bar dataKey="count" name="Jumlah" fill="#38bdf8" radius={[0, 6, 6, 0]}>
                     {eventData.map((entry) => (
                       <Cell key={entry.eventCode} fill={BAR_COLORS[entry.severity] || '#38bdf8'} />
                     ))}
@@ -147,8 +164,12 @@ export function SeverityAndEventCharts({
                   width={165}
                   tick={{ fill: axisColor, fontSize: 11 }}
                 />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  labelStyle={tooltipLabelStyle}
+                  cursor={{ fill: cursorFill }}
+                />
+                <Legend wrapperStyle={legendStyle} />
                 <Bar dataKey="trueAlarms" name="True Alarm" stackId="v" fill="#10b981" />
                 <Bar dataKey="falseAlarms" name="False Alarm" stackId="v" fill="#f43f5e" />
                 <Bar

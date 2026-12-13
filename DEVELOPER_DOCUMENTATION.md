@@ -86,8 +86,10 @@ mdvr-production-dashboard/
 ├── .env.example                  # Template variabel lingkungan
 ├── package.json                  # Script utama & dependency backend (geotiff, proj4)
 ├── AGENTS.md                     # Workspace rules & guardrail permanen proyek MineSafeDrive
+├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
+├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.7
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
 │   └── custom-maps/
@@ -160,10 +162,11 @@ mdvr-production-dashboard/
             │   ├── LiveMapCard.tsx              # Kartu FleetMap + tombol Custom Map + quick-toggle multi-layer GeoTIFF
             │   ├── FleetStatusPanel.tsx         # Kartu Status Unit Production (tab Semua/Online/Offline, pencarian, SignalBars)
             │   └── BulkValidateModal.tsx        # Modal validasi massal True/False Alarm (cakupan filter/semua + remark)
-            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm, foto/video, sticky validation footer (T/F), Review Mode + Auto-Next
+            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm (info pemilik akun, foto/video, sticky validation footer T/F, Review Mode + Auto-Next)
             ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, legend, multi-layer GeoTIFF
             ├── CustomMapManagerModal.tsx # Drag-and-drop upload GeoTIFF, toggle multi-layer, opacity, urutan, zoom, custom confirm hapus
-            ├── DateTimeRangePicker.tsx   # Kalender interaktif custom tanggal + jam/menit + preset shift untuk Reports
+            ├── DateTimeRangePicker.tsx   # Kalender interaktif custom tanggal + jam/menit (SelectDropdown) + preset shift untuk Reports
+            ├── SelectDropdown.tsx        # Komponen dropdown popover modern (Portal, auto-flip, searchable, dot/badge warna, keyboard nav)
             ├── PwaInstallButton.tsx      # Tombol Install App (Chrome/Edge/Android) & panduan Add to Home Screen iOS Safari
             ├── SignalBars.tsx            # Visualisasi 4-bar kekuatan sinyal GSM/WiFi/Ethernet
             ├── SnapshotThumbnail.tsx     # Komponen thumbnail anti-broken-icon + auto-retry upload tertunda
@@ -262,10 +265,10 @@ mdvr-production-dashboard/
   - Memicu banner eskalasi & badge **`FATIGUE RISK`** pada unit apabila terjadi **`>= 2` kejadian dalam `30` menit** (`FATIGUE_ESCALATION_THRESHOLD`, `FATIGUE_ESCALATION_WINDOW_MIN`).
 
 ### 4.7 Analitik & Reporting (`ReportsView.tsx`)
-- **Pemilih Rentang Tanggal & Jam Interaktif (`DateTimeRangePicker.tsx`):** Preset *Hari Ini*, *24 Jam*, *3 Hari*, *7 Hari*, *14 Hari*, *30 Hari*, dan **Custom** dengan kalender 2-klik + pemilih jam/menit + shortcut shift (*Seharian*, *Shift Siang*, *Shift Malam*, *Sampai Sekarang*).
+- **Pemilih Rentang Tanggal & Jam Interaktif (`DateTimeRangePicker.tsx`):** Preset *Hari Ini*, *24 Jam*, dan **Custom** (hingga 31 hari) dengan kalender 2-klik + pemilih jam/menit + shortcut shift (*Seharian*, *Shift Siang*, *Shift Malam*, *Sampai Sekarang*).
   - Mengklik tombol **Custom** hanya membuka kalender tanpa memunculkan loading screen; data baru dimuat setelah operator menekan **Terapkan**.
-  - Validasi backend & frontend menolak rentang terbalik (`from > to` → HTTP `400`) serta membatasi **maksimal rentang laporan `31` hari** (`REPORT_MAX_RANGE_DAYS=31`, berlaku untuk preset 14/30 hari maupun Custom Range di `DateTimeRangePicker.tsx` dan `ProductionBridge.fetchAlarmsForRange()`).
-  - **Auto-Chunking Historis > 7 Hari & 4 Guardrail Stabilitas:** Untuk mendukung penuh rentang **14 Hari**, **30 Hari**, dan **Custom hingga 31 Hari** tanpa terblokir batas query harian upstream:
+  - Validasi backend & frontend menolak rentang terbalik (`from > to` → HTTP `400`) serta membatasi **maksimal rentang laporan `31` hari** (`REPORT_MAX_RANGE_DAYS=31`, berlaku di `DateTimeRangePicker.tsx` dan `ProductionBridge.fetchAlarmsForRange()`).
+  - **Auto-Chunking Historis > 7 Hari & 4 Guardrail Stabilitas:** Untuk mendukung penuh rentang **Custom > 7 hari hingga 31 Hari** tanpa terblokir batas query harian upstream:
     1. `getHistoryAlarms()` & `getValidatedAlarmsFromReport()` di `server/ms06Client.js` memecah rentang otomatis per potongan **≤ 6 hari** (`MS06_HISTORY_CHUNK_DAYS=6`) dengan concurrency terbatas (`MS06_HISTORY_CONCURRENCY=2`), timeout historis `45 detik` (`MS06_HISTORY_TIMEOUT_MS=45000`), dan deduplikasi lintas jendela.
     2. **In-Flight Deduplication** (`inFlightRangeQueries` di `server/productionBridge.js`) memastikan panggilan paralel `/api/reports/summary` dan `/api/alarms` untuk rentang yang sama hanya menembak upstream **1×** (menghemat 50% traffic upstream).
     3. **Bounded RAM `queryCache`:** TTL `120 detik` (`QUERY_CACHE_TTL_MS`), batas maks. `10` entri (`QUERY_CACHE_MAX_ENTRIES`), dan batas total `100.000` objek alarm lintas cache (`QUERY_CACHE_MAX_TOTAL_ALARMS`) dengan eviksi otomatis entri tertua agar memori server tetap terkendali.
@@ -275,7 +278,7 @@ mdvr-production-dashboard/
 - **KPI Validasi & AI Accuracy:** Total Alarm, Open/Handled Rate (`handledRatePct: null` saat 0 alarm agar tidak menyesatkan), True vs False Alarm, Akurasi AI (`True / (True + False)`).
 - **Analitik Jam Rawan DMS & Shift Siang vs Malam:** Menggunakan zona waktu operasional WITA (`UTC+8`, `TIMEZONE_OFFSET_HOURS=8`), Shift Siang `06:00–18:00`, Shift Malam `18:00–06:00` *(catatan terminologi: bagian ini menggunakan istilah **DMS**, tidak mencampur istilah "Fatigue/Kantuk" dengan "DMS")*.
 - **Tren Agregat Alarm Harian** (Recharts `LineChart` — catatan teknis Recharts v2: `<Line>` harus menjadi direct child dari `<LineChart>`, jangan dibungkus React Fragment `<>...</>`).
-- **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Tren Harian* sebagai tampilan default & *Per Unit* dengan highlight unit/hari yang mengalami overspeed; periode historis tanpa data kecepatan mengembalikan `maxSpeedKmh: 0`).
+- **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Tren Harian* sebagai tampilan default & *Per Unit* dengan highlight unit/hari yang mengalami overspeed; periode historis tanpa data kecepatan mengembalikan `maxSpeedKmh: 0`). Seluruh grafik Recharts (`ChartTheme` di `reportUtils.ts`) menggunakan explicit `fill` pada `<Bar>` ber-`<Cell>`, `fillOpacity`, `labelStyle`, `legendStyle`, dan `cursorFill` dark-mode-aware agar label Tooltip & Legend selalu terbaca jelas di mode gelap maupun terang.
 - **Safety Scorecard Armada** per unit (ditempatkan tepat setelah *Average Speed Armada & Deteksi Overspeed*, sehingga di tampilan web maupun hasil Export PDF seluruh grafik berada di atas dan daftar lengkap unit Safety Scorecard berada di bagian akhir laporan).
 - **Export CSV & Print / Export PDF:**
   - Export CSV (`/api/reports/export.csv`) menyertakan seluruh baris alarm terfilter.
@@ -299,6 +302,7 @@ mdvr-production-dashboard/
   - Seluruh aset logo & wordmark berasal dari `minesafedrive_logo.svg` & `minesafedrive_label.svg` yang diekstrak & dioptimasi ke `web/public/icons/` (`logo.png`, `label-light.png` untuk Light Mode, `label-dark.png` untuk Dark Mode agar kontras tajam, `favicon-64.png`, `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`).
   - **White-Labeling Antarmuka User (100% Bersih dari Label Upstream):** Seluruh teks yang tampil ke user — termasuk title `MineSafeDrive`, `manifest.webmanifest`, badge header `PLATFORM`, tooltip akun, `LoginPage.tsx` (`Masuk ke Akun MineSafeDrive` / `MSD Auth`, tanpa URL server), `AlarmDetailDrawer.tsx`, `SnapshotThumbnail.tsx`, `LiveOperationsView.tsx`, `ReportsView.tsx`, `FleetView.tsx`, pesan error autentikasi/validasi/media dari backend, hingga nama file & kolom CSV (`minesafedrive-alarm-report-*.csv`, kolom `Synced At`) — 100% bersih dari teks `MS06` / `Meitrack`.
   - Tipografi `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), split-screen terpisah & proporsional (`lg:items-stretch`) pada `LoginPage.tsx`, navigasi bottom-bar responsif mobile/tablet, serta toast aksi `sonner`.
+  - **Custom Modern Dropdown (`SelectDropdown.tsx`):** Seluruh 16 kontrol dropdown di platform (`FleetStatusPanel`, `LiveAlarmFeedPanel`, `ReportsFilterToolbar`, `FleetView`, dan pemilih jam/menit `DateTimeRangePicker`) menggunakan komponen popover modern terpadu tanpa dependency eksternal — dirender via `ReactDOM.createPortal` (`z-[55]`, `data-select-dropdown-portal="true"` agar aman di dalam modal/popover kalender), auto-flip vertikal & clamp horizontal terhadap viewport, animasi `.animate-dropdown-in`, *active-state highlight* + tombol quick-clear (`×`), indikator dot warna (Severity/Kategori/Validasi/Status/Online) & pill badge, indentasi hierarki akun pemilik, *built-in search* otomatis untuk daftar panjang (≥ 8 opsi, tanpa memicu virtual keyboard mendadak di layar sentuh), serta navigasi keyboard penuh (`↑`/`↓`/`Home`/`End`/`Enter`/`Esc`).
 - **Arsitektur Loading 2-Tier (`AppLoader.tsx` & `BrandPendulumLoader.tsx`):**
   1. **Full-Screen Loading Overlay (`FullScreenLoader`):** Di-render langsung ke `document.body` via **`ReactDOM.createPortal`** (`position: fixed; inset: 0; z-index: 9999`, tanpa kotak pembatas, mengunci scroll body, durasi tampil minimum `260ms` agar bebas flicker/swallowed frames). Menampilkan **`BrandPendulumLoader.tsx`** — simulasi fisika HTML5 Canvas 3-DOF *Triple Mechanical Pendulum* (adaptasi `iconPlay.ts`) dengan pivot **medallion pearl-white berisi logo asli MineSafeDrive (`/icons/logo.png`)**, palet warna **MineSafeDrive** (Ocean Blue `#0b5a96`, Deep Navy `#0f172a`, Safety Coral Red `#ff5353`, Sky Cyan `#38bdf8`), interaksi *"Click to kick"*, skala HiDPI `devicePixelRatio`, dan canvas persegi **`740×740` (1:1)** agar ayunan 360° tidak pernah terpotong di sisi mana pun.
   2. **Inline & Non-Blocking Loaders (`AppLoader` / `InlineButtonLoader`):** Menggunakan **`react-loading-indicators`** (`ThreeDot`, `OrbitProgress`) pada tombol aksi, thumbnail/preview foto (`SnapshotThumbnail.tsx`), dan pill loading tile peta (`FleetMap.tsx`).

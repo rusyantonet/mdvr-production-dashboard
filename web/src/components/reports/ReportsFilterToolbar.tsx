@@ -1,10 +1,13 @@
+import { useMemo } from 'react';
 import {
+  Building2,
   Calendar,
   FileSpreadsheet,
   Filter,
   Printer,
   RefreshCw,
   RotateCcw,
+  Truck,
 } from 'lucide-react';
 import type {
   AccountGroup,
@@ -17,7 +20,46 @@ import type {
 import { ALARM_CATEGORIES, formatEventLabel } from '../../utils/format';
 import { AppLoader } from '../AppLoader';
 import { DateTimeRangePicker } from '../DateTimeRangePicker';
+import { SelectDropdown, type SelectOption } from '../SelectDropdown';
 import { MAX_REPORT_RANGE_DAYS, type RangePreset } from './reportUtils';
+
+const CATEGORY_DOT_CLASS: Record<string, string> = {
+  DMS: 'bg-violet-500',
+  ADAS: 'bg-sky-500',
+  BSD: 'bg-amber-500',
+  OVERSPEED: 'bg-rose-500',
+};
+
+const CATEGORY_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Semua Kategori' },
+  ...ALARM_CATEGORIES.map((c) => ({
+    value: c.value,
+    label: c.label,
+    dotClass: CATEGORY_DOT_CLASS[c.value] ?? 'bg-slate-400',
+  })),
+];
+
+const SEVERITY_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Semua Severity' },
+  { value: 'critical', label: 'Critical', dotClass: 'bg-rose-500' },
+  { value: 'high', label: 'High', dotClass: 'bg-orange-500' },
+  { value: 'medium', label: 'Medium', dotClass: 'bg-amber-400' },
+  { value: 'low', label: 'Low', dotClass: 'bg-sky-500' },
+];
+
+const VALIDATION_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Semua Validasi' },
+  { value: 'true_alarm', label: 'True Alarm (Valid)', dotClass: 'bg-emerald-500' },
+  { value: 'false_alarm', label: 'False Alarm', dotClass: 'bg-slate-400' },
+  { value: 'unvalidated', label: 'Belum Divalidasi', dotClass: 'bg-amber-400' },
+];
+
+const STATUS_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Semua Status' },
+  { value: 'open', label: 'OPEN', dotClass: 'bg-rose-500' },
+  { value: 'acknowledged', label: 'ACK', dotClass: 'bg-amber-400' },
+  { value: 'resolved', label: 'RESOLVED', dotClass: 'bg-emerald-500' },
+];
 
 interface ReportsFilterToolbarProps {
   devices: FleetDevice[];
@@ -82,6 +124,48 @@ export function ReportsFilterToolbar({
   onStatusChange,
   onResetDimensionFilters,
 }: ReportsFilterToolbarProps) {
+  const ownerOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'Semua Akun Pemilik' },
+      ...accountGroups.map((g) => ({
+        value: g.account,
+        label: g.displayLabel,
+        badge: `${g.deviceCount} unit`,
+        indent: g.depth >= 2 ? 1 : 0,
+        dotClass: g.onlineCount > 0 ? 'bg-emerald-500' : 'bg-slate-400',
+        keywords: g.account,
+      })),
+    ],
+    [accountGroups]
+  );
+
+  const deviceOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: `Semua Unit (${devices.length})` },
+      ...devices.map((d) => ({
+        value: d.imei,
+        label: d.trackerName,
+        description: `IMEI ···${d.imei.slice(-6)}`,
+        dotClass: d.online ? 'bg-emerald-500' : 'bg-slate-400',
+        keywords: d.imei,
+      })),
+    ],
+    [devices]
+  );
+
+  const eventSelectOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'Semua Jenis Alarm' },
+      ...eventOptions.map((e) => ({
+        value: String(e.eventCode),
+        label: formatEventLabel(e.eventName),
+        badge: String(e.count),
+        keywords: `${e.eventCode} ${e.eventName}`,
+      })),
+    ],
+    [eventOptions]
+  );
+
   return (
     <div className="no-print rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
       {/* Baris 1: Preset Periode & Aksi */}
@@ -92,10 +176,6 @@ export function ReportsFilterToolbar({
             [
               ['today', 'Hari Ini'],
               ['24h', '24 Jam'],
-              ['3d', '3 Hari'],
-              ['7d', '7 Hari'],
-              ['14d', '14 Hari'],
-              ['30d', '30 Hari'],
               ['custom', 'Custom'],
             ] as const
           ).map(([k, label]) => (
@@ -146,94 +226,78 @@ export function ReportsFilterToolbar({
       <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800/80">
         <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
         {accountGroups.length > 0 && (
-          <select
+          <SelectDropdown
             value={owner}
-            onChange={(e) => onOwnerChange(e.target.value)}
-            aria-label="Filter Akun Pemilik"
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-          >
-            <option value="">Semua Akun Pemilik</option>
-            {accountGroups.map((g) => (
-              <option key={g.account} value={g.account}>
-                {g.depth >= 2 ? '└ ' : ''}
-                {g.displayLabel} ({g.deviceCount} unit)
-              </option>
-            ))}
-          </select>
+            onChange={onOwnerChange}
+            options={ownerOptions}
+            icon={<Building2 className="w-3.5 h-3.5" />}
+            ariaLabel="Filter Akun Pemilik"
+            searchPlaceholder="Cari akun pemilik..."
+            clearable
+            menuMinWidth={240}
+          />
         )}
 
-        <select
+        <SelectDropdown
           value={imei}
-          onChange={(e) => onImeiChange(e.target.value)}
-          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-        >
-          <option value="">Semua Unit ({devices.length})</option>
-          {devices.map((d) => (
-            <option key={d.imei} value={d.imei}>
-              {d.trackerName} ({d.imei.slice(-6)})
-            </option>
-          ))}
-        </select>
+          onChange={onImeiChange}
+          options={deviceOptions}
+          icon={<Truck className="w-3.5 h-3.5" />}
+          ariaLabel="Filter Unit"
+          searchPlaceholder="Cari nama unit / IMEI..."
+          clearable
+          menuMinWidth={240}
+        />
 
-        <select
+        <SelectDropdown
           value={category}
-          onChange={(e) => onCategoryChange(e.target.value)}
-          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-        >
-          <option value="">Semua Kategori</option>
-          {ALARM_CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </select>
+          onChange={onCategoryChange}
+          options={CATEGORY_OPTIONS}
+          ariaLabel="Filter Kategori Alarm"
+          searchable={false}
+          clearable
+          menuMinWidth={185}
+        />
 
-        <select
+        <SelectDropdown
           value={severity}
-          onChange={(e) => onSeverityChange(e.target.value as '' | AlarmSeverity)}
-          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-        >
-          <option value="">Semua Severity</option>
-          <option value="critical">Critical</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
+          onChange={(val) => onSeverityChange(val as '' | AlarmSeverity)}
+          options={SEVERITY_OPTIONS}
+          ariaLabel="Filter Severity Alarm"
+          searchable={false}
+          clearable
+          menuMinWidth={165}
+        />
 
-        <select
+        <SelectDropdown
           value={eventCode}
-          onChange={(e) => onEventCodeChange(e.target.value)}
-          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-        >
-          <option value="">Semua Jenis Alarm</option>
-          {eventOptions.map((e) => (
-            <option key={e.eventCode} value={e.eventCode}>
-              {formatEventLabel(e.eventName)} ({e.count})
-            </option>
-          ))}
-        </select>
+          onChange={onEventCodeChange}
+          options={eventSelectOptions}
+          ariaLabel="Filter Jenis Alarm"
+          searchPlaceholder="Cari jenis alarm..."
+          clearable
+          menuMinWidth={260}
+        />
 
-        <select
+        <SelectDropdown
           value={validation}
-          onChange={(e) => onValidationChange(e.target.value as AlarmValidationFilter)}
-          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-        >
-          <option value="">Semua Validasi</option>
-          <option value="true_alarm">True Alarm (Valid)</option>
-          <option value="false_alarm">False Alarm</option>
-          <option value="unvalidated">Belum Divalidasi</option>
-        </select>
+          onChange={(val) => onValidationChange(val as AlarmValidationFilter)}
+          options={VALIDATION_OPTIONS}
+          ariaLabel="Filter Validasi Alarm"
+          searchable={false}
+          clearable
+          menuMinWidth={195}
+        />
 
-        <select
+        <SelectDropdown
           value={status}
-          onChange={(e) => onStatusChange(e.target.value as '' | AlarmStatus)}
-          className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-        >
-          <option value="">Semua Status</option>
-          <option value="open">OPEN</option>
-          <option value="acknowledged">ACK</option>
-          <option value="resolved">RESOLVED</option>
-        </select>
+          onChange={(val) => onStatusChange(val as '' | AlarmStatus)}
+          options={STATUS_OPTIONS}
+          ariaLabel="Filter Status Alarm"
+          searchable={false}
+          clearable
+          menuMinWidth={160}
+        />
 
         {hasDimensionFilters && (
           <button

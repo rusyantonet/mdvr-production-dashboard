@@ -23,7 +23,8 @@ export function DmsShiftAnalyticsCard({
   hourlyProfile,
   chartTheme,
 }: DmsShiftAnalyticsCardProps) {
-  const { axisColor, gridColor, tooltipStyle } = chartTheme;
+  const { axisColor, gridColor, cursorFill, legendStyle, tooltipLabelStyle, tooltipStyle } =
+    chartTheme;
 
   return (
     <div
@@ -187,8 +188,12 @@ export function DmsShiftAnalyticsCard({
             <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
             <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 10 }} interval={1} />
             <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
-            <Tooltip contentStyle={tooltipStyle} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              labelStyle={tooltipLabelStyle}
+              cursor={{ fill: cursorFill }}
+            />
+            <Legend wrapperStyle={legendStyle} />
             <Bar dataKey="fatigueCount" name="DMS" stackId="h" fill="#ef4444" />
             <Bar dataKey="adasBsdCount" name="ADAS / BSD" stackId="h" fill="#f97316" />
             <Bar

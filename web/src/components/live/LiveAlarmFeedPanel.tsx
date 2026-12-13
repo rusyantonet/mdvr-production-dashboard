@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -23,7 +24,32 @@ import {
   validationLabel,
 } from '../../utils/format';
 import { InlineButtonLoader } from '../AppLoader';
+import { SelectDropdown, type SelectOption } from '../SelectDropdown';
 import { SnapshotThumbnail } from '../SnapshotThumbnail';
+
+const CATEGORY_DOT_CLASS: Record<string, string> = {
+  DMS: 'bg-violet-500',
+  ADAS: 'bg-sky-500',
+  BSD: 'bg-amber-500',
+  OVERSPEED: 'bg-rose-500',
+};
+
+const SEVERITY_OPTIONS: SelectOption[] = [
+  { value: 'all', label: 'Semua Severity' },
+  { value: 'critical', label: 'Critical', dotClass: 'bg-rose-500' },
+  { value: 'high', label: 'High', dotClass: 'bg-orange-500' },
+  { value: 'medium', label: 'Medium', dotClass: 'bg-amber-400' },
+  { value: 'low', label: 'Low', dotClass: 'bg-sky-500' },
+];
+
+const CATEGORY_OPTIONS: SelectOption[] = [
+  { value: 'all', label: 'Semua Kategori' },
+  ...ALARM_CATEGORIES.map((c) => ({
+    value: c.value,
+    label: c.label,
+    dotClass: CATEGORY_DOT_CLASS[c.value] ?? 'bg-slate-400',
+  })),
+];
 
 interface LiveAlarmFeedPanelProps {
   filteredAlarms: AlarmRecord[];
@@ -96,6 +122,31 @@ export function LiveAlarmFeedPanel({
   onLoadMore,
   onShowAll,
 }: LiveAlarmFeedPanelProps) {
+  const validationOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: 'all', label: 'Semua Validasi' },
+      {
+        value: 'unvalidated',
+        label: 'Belum Divalidasi',
+        dotClass: 'bg-amber-400',
+        badge: String(unvalidatedCount),
+      },
+      {
+        value: 'true_alarm',
+        label: 'True Alarm',
+        dotClass: 'bg-emerald-500',
+        badge: String(trueCount),
+      },
+      {
+        value: 'false_alarm',
+        label: 'False Alarm',
+        dotClass: 'bg-slate-400',
+        badge: String(falseCount),
+      },
+    ],
+    [unvalidatedCount, trueCount, falseCount]
+  );
+
   return (
     <section className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs flex flex-col xl:h-[calc(100vh-225px)] xl:min-h-[760px]">
       <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
@@ -177,45 +228,42 @@ export function LiveAlarmFeedPanel({
             ))}
           </div>
 
-          <select
+          <SelectDropdown
             value={validationFilter}
-            onChange={(e) =>
+            onChange={(val) =>
               onValidationFilterChange(
-                e.target.value as 'all' | 'unvalidated' | 'true_alarm' | 'false_alarm'
+                val as 'all' | 'unvalidated' | 'true_alarm' | 'false_alarm'
               )
             }
-            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-          >
-            <option value="all">Semua Validasi</option>
-            <option value="unvalidated">Belum Divalidasi ({unvalidatedCount})</option>
-            <option value="true_alarm">True Alarm ({trueCount})</option>
-            <option value="false_alarm">False Alarm ({falseCount})</option>
-          </select>
+            options={validationOptions}
+            defaultValue="all"
+            clearable
+            searchable={false}
+            ariaLabel="Filter Validasi Alarm"
+            menuMinWidth={205}
+          />
 
-          <select
+          <SelectDropdown
             value={categoryFilter}
-            onChange={(e) => onCategoryFilterChange(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-          >
-            <option value="all">Semua Kategori</option>
-            {ALARM_CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+            onChange={onCategoryFilterChange}
+            options={CATEGORY_OPTIONS}
+            defaultValue="all"
+            clearable
+            searchable={false}
+            ariaLabel="Filter Kategori Alarm"
+            menuMinWidth={185}
+          />
 
-          <select
+          <SelectDropdown
             value={severityFilter}
-            onChange={(e) => onSeverityFilterChange(e.target.value as 'all' | AlarmSeverity)}
-            className="px-2.5 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-          >
-            <option value="all">Semua Severity</option>
-            <option value="critical">Critical</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
+            onChange={(val) => onSeverityFilterChange(val as 'all' | AlarmSeverity)}
+            options={SEVERITY_OPTIONS}
+            defaultValue="all"
+            clearable
+            searchable={false}
+            ariaLabel="Filter Severity Alarm"
+            menuMinWidth={165}
+          />
 
           <div className="relative flex-1 min-w-[160px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />

@@ -1,6 +1,8 @@
+import { useMemo } from 'react';
 import { Building2, Search, Truck } from 'lucide-react';
 import type { AccountGroup, FleetDevice } from '../../types';
 import { formatNetworkType, formatRelativeTime } from '../../utils/format';
+import { SelectDropdown, type SelectOption } from '../SelectDropdown';
 import { SignalBars } from '../SignalBars';
 
 interface FleetStatusPanelProps {
@@ -34,6 +36,25 @@ export function FleetStatusPanel({
   onUnitSearchChange,
   onSelectDevice,
 }: FleetStatusPanelProps) {
+  const ownerOptions = useMemo<SelectOption[]>(
+    () => [
+      {
+        value: '',
+        label: 'Semua Akun Pemilik',
+        badge: `${onlineDevices}/${devicesCount}`,
+      },
+      ...accountGroups.map((g) => ({
+        value: g.account,
+        label: g.displayLabel,
+        badge: `${g.onlineCount}/${g.deviceCount} online`,
+        indent: g.depth >= 2 ? 1 : 0,
+        dotClass: g.onlineCount > 0 ? 'bg-emerald-500' : 'bg-slate-400',
+        keywords: g.account,
+      })),
+    ],
+    [accountGroups, devicesCount, onlineDevices]
+  );
+
   return (
     <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs flex-1 min-h-0 flex flex-col">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -56,23 +77,17 @@ export function FleetStatusPanel({
 
       {/* Filter Akun Pemilik (tampil otomatis bila akun memiliki sub-akun ber-device) */}
       {accountGroups.length > 0 && (
-        <div className="flex items-center gap-2">
-          <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-          <select
-            value={ownerFilter}
-            onChange={(e) => onOwnerFilterChange(e.target.value)}
-            aria-label="Filter Akun Pemilik"
-            className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200"
-          >
-            <option value="">Semua Akun Pemilik</option>
-            {accountGroups.map((g) => (
-              <option key={g.account} value={g.account}>
-                {g.depth >= 2 ? '└ ' : ''}
-                {g.displayLabel} ({g.onlineCount}/{g.deviceCount} online)
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectDropdown
+          value={ownerFilter}
+          onChange={onOwnerFilterChange}
+          options={ownerOptions}
+          icon={<Building2 className="w-3.5 h-3.5" />}
+          ariaLabel="Filter Akun Pemilik"
+          searchPlaceholder="Cari akun pemilik..."
+          clearable
+          menuMinWidth={240}
+          className="w-full"
+        />
       )}
 
       {/* Quick Unit Search + Online/Offline Filter Tabs */}
