@@ -362,6 +362,67 @@ export interface TripReportData {
   byDevice: TripDeviceRow[];
 }
 
+export interface GeofenceAreaSummary {
+  areaName: string;
+  areaType: string;
+  entryExitCount: number;
+  deviceCount: number;
+  stopDurationSec: number;
+  stopDuration: string;
+}
+
+export interface GeofenceDeviceAreaRow {
+  imei: string;
+  trackerName: string;
+  online: boolean;
+  ownerAccounts: string[];
+  primaryOwner: string;
+  areaName: string;
+  areaType: string;
+  entryExitCount: number;
+  stopDurationSec: number;
+  stopDuration: string;
+}
+
+export interface GeofenceEventItem {
+  imei: string;
+  trackerName: string;
+  online: boolean;
+  ownerAccounts: string[];
+  primaryOwner: string;
+  areaName: string;
+  areaType: string;
+  inTime: string;
+  outTime: string;
+  stopDurationSec: number;
+  stopDuration: string;
+  startAddress: string;
+  stopAddress: string;
+}
+
+export interface GeofenceReportData {
+  range: {
+    from: string;
+    to: string;
+    chunkCount: number;
+  };
+  summary: {
+    activeDeviceCount: number;
+    areaCount: number;
+    totalEntriesExits: number;
+    totalStopDurationSec: number;
+    totalStopDuration: string;
+  };
+  areaOptions: Array<{
+    areaName: string;
+    areaType: string;
+    entryExitCount: number;
+  }>;
+  byArea: GeofenceAreaSummary[];
+  byDeviceArea: GeofenceDeviceAreaRow[];
+  events: GeofenceEventItem[];
+}
+
 export interface CustomMapBounds {
   south: number;
   west: number;

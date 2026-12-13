@@ -10,6 +10,7 @@ import type {
   CustomMapLayer,
   FatigueEscalation,
   FleetDevice,
+  GeofenceReportData,
   HealthResponse,
   MapClientConfig,
   ReportSummary,
@@ -233,6 +234,22 @@ export const api = {
     imei?: string;
     owner?: string;
   } = {}) => `/api/reports/trips/export.csv${toQuery(params)}`,
+
+  getGeofenceReport: (params: {
+    from?: string;
+    to?: string;
+    imei?: string;
+    owner?: string;
+    areaName?: string;
+  } = {}) => fetchJson<{ data: GeofenceReportData }>(`/api/reports/geofence${toQuery(params)}`),
+
+  getGeofenceCsvExportUrl: (params: {
+    from?: string;
+    to?: string;
+    imei?: string;
+    owner?: string;
+    areaName?: string;
+  } = {}) => `/api/reports/geofence/export.csv${toQuery(params)}`,
 
   getCustomMaps: () =>
     fetchJson<{ count: number; data: CustomMapLayer[] }>('/api/custom-maps'),

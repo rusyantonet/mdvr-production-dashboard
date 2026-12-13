@@ -409,6 +409,187 @@ function mergeTripReportChunks(chunks) {
   };
 }
 
+function parseGeofenceReportPayload(json) {
+  const empty = { sum: null, byDeviceArea: [], events: [] };
+  if (!json || !Array.isArray(json.value)) return empty;
+
+  const sumBlock = json.value.find((b) => b?.type === 'InOutArea.Sum');
+  const sumRow = Array.isArray(sumBlock?.rows) && sumBlock.rows.length > 0 ? sumBlock.rows[0] : null;
+  const sum = sumRow
+    ? (() => {
+        const stopSec = parseHmsToSeconds(sumRow.stop_times);
+        return {
+          queriedDeviceCount: Math.max(0, Math.round(Number(sumRow.device_num) || 0)),
+          timeInterval: String(sumRow.time_interval || '').trim(),
+          totalEntriesExits: Math.max(0, Math.round(Number(sumRow.in_out_area_sum) || 0)),
+          totalStopDurationSec: stopSec,
+          totalStopDuration: formatSecondsToHms(stopSec),
+        };
+      })()
+    : null;
+
+  const sumDetailBlock = json.value.find((b) => b?.type === 'InOutArea.SumDetail');
+  const byDeviceArea = [];
+  if (Array.isArray(sumDetailBlock?.rows)) {
+    for (const row of sumDetailBlock.rows) {
+      const monitorObject = String(row?.monitor_object || '').trim();
+      const areaName = String(row?.area_name || '').trim();
+      if (!monitorObject || !areaName) continue;
+      const stopSec = parseHmsToSeconds(row.stop_times);
+      byDeviceArea.push({
+        monitorObject,
+        areaName,
+        areaType: String(row?.area_type || '').trim() || 'Polygon',
+        entryExitCount: Math.max(0, Math.round(Number(row.in_out_area_num) || 0)),
+        stopDurationSec: stopSec,
+        stopDuration: formatSecondsToHms(stopSec),
+      });
+    }
+  }
+
+  const detailBlock = json.value.find((b) => b?.type === 'InOutArea.Detail');
+  const events = [];
+  if (Array.isArray(detailBlock?.device)) {
+    for (const dev of detailBlock.device) {
+      const devName = String(dev?.monitor_object || '').trim();
+      for (const r of Array.isArray(dev?.rows) ? dev.rows : []) {
+        const monitorObject = String(r?.monitor_object || devName || '').trim();
+        const areaName = String(r?.area_name || '').trim();
+        if (!monitorObject || !areaName) continue;
+        const stopSec = parseHmsToSeconds(r.stop_times);
+        events.push({
+          monitorObject,
+          areaName,
+          areaType: String(r?.area_type || '').trim() || 'Polygon',
+          inTime: String(r?.in_time || '').trim(),
+          outTime: String(r?.out_time || '').trim(),
+          stopDurationSec: stopSec,
+          stopDuration: formatSecondsToHms(stopSec),
+          startAddress: String(r?.start_address || '').trim(),
+          stopAddress: String(r?.stop_address || '').trim(),
+        });
+      }
+    }
+  }
+
+  return { sum, byDeviceArea, events };
+}
+
+function mergeGeofenceReportChunks(chunks) {
+  const valid = (Array.isArray(chunks) ? chunks : []).filter(Boolean);
+  if (valid.length === 0) {
+    return {
+      summary: {
+        activeDeviceCount: 0,
+        areaCount: 0,
+        totalEntriesExits: 0,
+        totalStopDurationSec: 0,
+        totalStopDuration: '00:00:00',
+      },
+      byArea: [],
+      byDeviceArea: [],
+      events: [],
+      chunkCount: 0,
+    };
+  }
+
+  const deviceAreaMap = new Map();
+  const eventMap = new Map();
+
+  for (const chunk of valid) {
+    for (const row of chunk.byDeviceArea || []) {
+      const key = `${row.monitorObject.toLowerCase()}|${row.areaName.toLowerCase()}`;
+      let acc = deviceAreaMap.get(key);
+      if (!acc) {
+        acc = {
+          monitorObject: row.monitorObject,
+          areaName: row.areaName,
+          areaType: row.areaType || 'Polygon',
+          entryExitCount: 0,
+          stopDurationSec: 0,
+        };
+        deviceAreaMap.set(key, acc);
+      }
+      acc.entryExitCount += row.entryExitCount;
+      acc.stopDurationSec += row.stopDurationSec;
+    }
+
+    for (const ev of chunk.events || []) {
+      const eKey = `${ev.monitorObject.toLowerCase()}|${ev.areaName.toLowerCase()}|${ev.inTime}|${ev.outTime}`;
+      if (!eventMap.has(eKey)) {
+        eventMap.set(eKey, ev);
+      }
+    }
+  }
+
+  const byDeviceArea = Array.from(deviceAreaMap.values())
+    .map((acc) => ({
+      ...acc,
+      stopDuration: formatSecondsToHms(acc.stopDurationSec),
+    }))
+    .sort((a, b) => b.entryExitCount - a.entryExitCount || b.stopDurationSec - a.stopDurationSec);
+
+  const events = Array.from(eventMap.values()).sort((a, b) => {
+    const cmp = (b.inTime || b.outTime).localeCompare(a.inTime || a.outTime);
+    if (cmp !== 0) return cmp;
+    return (b.outTime || '').localeCompare(a.outTime || '');
+  });
+
+  const areaMap = new Map();
+  const activeDevices = new Set();
+  let totalEntriesExits = 0;
+  let totalStopDurationSec = 0;
+
+  for (const row of byDeviceArea) {
+    if (row.entryExitCount > 0) {
+      activeDevices.add(row.monitorObject.toLowerCase());
+    }
+    totalEntriesExits += row.entryExitCount;
+    totalStopDurationSec += row.stopDurationSec;
+
+    const aKey = row.areaName.toLowerCase();
+    let area = areaMap.get(aKey);
+    if (!area) {
+      area = {
+        areaName: row.areaName,
+        areaType: row.areaType,
+        entryExitCount: 0,
+        stopDurationSec: 0,
+        deviceSet: new Set(),
+      };
+      areaMap.set(aKey, area);
+    }
+    area.entryExitCount += row.entryExitCount;
+    area.stopDurationSec += row.stopDurationSec;
+    if (row.entryExitCount > 0) area.deviceSet.add(row.monitorObject.toLowerCase());
+  }
+
+  const byArea = Array.from(areaMap.values())
+    .map((a) => ({
+      areaName: a.areaName,
+      areaType: a.areaType,
+      entryExitCount: a.entryExitCount,
+      deviceCount: a.deviceSet.size,
+      stopDurationSec: a.stopDurationSec,
+      stopDuration: formatSecondsToHms(a.stopDurationSec),
+    }))
+    .sort((a, b) => b.entryExitCount - a.entryExitCount || b.stopDurationSec - a.stopDurationSec);
+
+  return {
+    summary: {
+      activeDeviceCount: activeDevices.size,
+      areaCount: byArea.length,
+      totalEntriesExits,
+      totalStopDurationSec,
+      totalStopDuration: formatSecondsToHms(totalStopDurationSec),
+    },
+    byArea,
+    byDeviceArea,
+    events,
+    chunkCount: valid.length,
+  };
+}
+
 function getAlarmSeverity(code) {
   if ([1, 657, 661, 662, 673].includes(code)) return 'critical';
   if ([19, 648, 650, 653, 655, 663, 670, 671, 672].includes(code)) {
@@ -1527,6 +1708,106 @@ class Ms06Client {
     const flatChunks = nestedChunks.flat();
     return mergeTripReportChunks(flatChunks);
   }
+
+  // Ambil GeoFence In/Out Area Report resmi dari MS06 Web API (/Report/Geofence/InOutArea)
+  // Mendukung IMEI batching (skala 100+ unit), auto-chunking <= 6 hari, & adaptive split saat timeout
+  async getGeofenceReport({
+    imeis,
+    beginDate,
+    endDate,
+    account,
+    chunkDays = 6,
+    concurrency = 2,
+    timeoutMs = 45000,
+    detailLimit = 500,
+    imeiBatchSize = 30,
+  }) {
+    if (!imeis || imeis.length === 0) {
+      return mergeGeofenceReportChunks([]);
+    }
+    const safeLimit = Math.max(20, Math.min(5000, Number(detailLimit) || 500));
+    const safeBatchSize = Math.max(5, Math.min(100, Number(imeiBatchSize) || 30));
+    const effectiveAccount = String(account || this.userId || '').trim();
+    const imeiBatches = [];
+    for (let i = 0; i < imeis.length; i += safeBatchSize) {
+      imeiBatches.push(imeis.slice(i, i + safeBatchSize));
+    }
+    const windows = splitDateRange(beginDate, endDate, chunkDays);
+    const MIN_ADAPTIVE_SPAN_MS = 12 * 3600 * 1000;
+    const MAX_ADAPTIVE_DEPTH = 3;
+
+    const tasks = [];
+    for (const win of windows) {
+      for (const batchImeis of imeiBatches) {
+        tasks.push({ win, batchImeis });
+      }
+    }
+
+    const fetchSingleWindow = async (win, batchImeis) => {
+      const startStr = formatMs06LocalPlus8(win.beginDate);
+      const endStr = formatMs06LocalPlus8(win.endDate);
+      const url =
+        `${this.baseUrl}/Report/Geofence/InOutArea` +
+        `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=${safeLimit}&total=true` +
+        `&account=${encodeURIComponent(effectiveAccount)}`;
+
+      const exec = async (forceRefresh) => {
+        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+        const res = await this._request(url, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'x-account': sssid,
+            'X-Imeis': batchImeis.join(','),
+            Accept: 'application/json, text/plain, */*',
+            language: 'en-us',
+          },
+          timeoutMs,
+        });
+        const text = res.body.toString('utf8');
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new Error(`MS06_GEOFENCE_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+        }
+        return { status: res.status, json };
+      };
+
+      let result = await exec(false);
+      if (result.status === 401) {
+        result = await exec(true);
+      }
+      if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+        throw new Error(`MS06_GEOFENCE_REPORT_FAILED (HTTP ${result.status})`);
+      }
+      return parseGeofenceReportPayload(result.json);
+    };
+
+    const fetchWindowAdaptive = async (win, batchImeis, depth = 0) => {
+      try {
+        return [await fetchSingleWindow(win, batchImeis)];
+      } catch (err) {
+        const isTimeout = /MS06_TIMEOUT|ETIMEDOUT|timeout/i.test(String(err?.message || ''));
+        const spanMs = win.endDate.getTime() - win.beginDate.getTime();
+        if (isTimeout && depth < MAX_ADAPTIVE_DEPTH && spanMs > MIN_ADAPTIVE_SPAN_MS) {
+          const midMs = Math.floor((win.beginDate.getTime() + win.endDate.getTime()) / 2);
+          const firstHalf = { beginDate: win.beginDate, endDate: new Date(midMs) };
+          const secondHalf = { beginDate: new Date(midMs + 1000), endDate: win.endDate };
+          const leftChunks = await fetchWindowAdaptive(firstHalf, batchImeis, depth + 1);
+          const rightChunks = await fetchWindowAdaptive(secondHalf, batchImeis, depth + 1);
+          return [...leftChunks, ...rightChunks];
+        }
+        throw err;
+      }
+    };
+
+    const nestedChunks = await runWithConcurrency(tasks, concurrency, (t) =>
+      fetchWindowAdaptive(t.win, t.batchImeis, 0)
+    );
+    const flatChunks = nestedChunks.flat();
+    return mergeGeofenceReportChunks(flatChunks);
+  }
 }
 
 module.exports = {
@@ -1548,6 +1829,8 @@ module.exports = {
   formatSecondsToHms,
   parseTripReportPayload,
   mergeTripReportChunks,
+  parseGeofenceReportPayload,
+  mergeGeofenceReportChunks,
   getAlarmSeverity,
   formatMs06Utc,
   splitDateRange,

@@ -125,21 +125,29 @@ html:not(.dark) .leaflet-container {
     color: #0f172a !important;
   }
   #sec-scorecard,
-  #sec-trip-table {
+  #sec-trip-table,
+  #sec-geofence-summary,
+  #sec-geofence-events {
     overflow: visible !important;
   }
   #sec-scorecard > div,
-  #sec-trip-table > div {
+  #sec-trip-table > div,
+  #sec-geofence-summary > div,
+  #sec-geofence-events > div {
     max-height: none !important;
     overflow: visible !important;
   }
   #sec-scorecard thead,
-  #sec-trip-table thead {
+  #sec-trip-table thead,
+  #sec-geofence-summary thead,
+  #sec-geofence-events thead {
     display: table-header-group;
     position: static !important;
   }
   #sec-scorecard tr,
-  #sec-trip-table tr {
+  #sec-trip-table tr,
+  #sec-geofence-summary tr,
+  #sec-geofence-events tr {
     break-inside: avoid;
     page-break-inside: avoid;
   }

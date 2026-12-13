@@ -4,7 +4,19 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.9.1] — 2026-12-13
+## [2.10.0] — 2026-12-13
+### Added
+- **GeoFence In/Out Area Report (`GET /Report/Geofence/InOutArea` → `/api/reports/geofence` & `/api/reports/geofence/export.csv`):**
+  - Parser & merger resmi `parseGeofenceReportPayload()`, `mergeGeofenceReportChunks()`, dan `Ms06Client.getGeofenceReport()` di `server/ms06Client.js` (wajib query `account=<userId>`, IMEI batching `30`, auto-chunking ≤ 6 hari hingga 31 hari, *adaptive split-on-timeout* hingga 12 jam, toleran quirk `message: "falied"` dan `in_out_area_sum` bertipe string).
+  - `ProductionBridge.fetchGeofenceReportForRange()` di `server/productionBridge.js` dengan hard cap 31 hari, in-flight deduplication (`inFlightGeofenceQueries`), bounded `geofenceQueryCache`, filter `owner`/`imei`, serta filter `areaName` instan dari cache tanpa memanggil ulang upstream (tetap mempertahankan `areaOptions` lengkap).
+  - `buildGeofenceReportCsv()` di `server/reportsEngine.js` (UTF-8 BOM, 100% white-label `minesafedrive-geofence-report-*.csv`, lengkap dengan link Google Maps lokasi masuk/keluar).
+  - **Sub-Tab ke-3 di `Reports & Analytics` (`Safety & Alarm Report` | `Trip Report` | `GeoFence Report`):** komponen baru `GeofenceReportCard.tsx` menampilkan **4 Kartu KPI** (*Total Masuk / Keluar*, *Unit Aktif GeoFence*, *Area Terpantau*, *Total Durasi di Area*), grafik horizontal **Aktivitas per Area GeoFence** (klik-untuk-filter area), tabel *sortable* **Ringkasan Unit × Area**, tabel kronologis **Riwayat Masuk / Keluar** (terpaginasi 50/halaman + link Google Maps), dropdown filter **Semua Area GeoFence** di `ReportsFilterToolbar.tsx`, Export GeoFence CSV, dan dukungan Print/PDF penuh (`#sec-geofence-summary` & `#sec-geofence-events`).
+  - Konfigurasi `.env` baru (`MS06_GEOFENCE_CHUNK_DAYS`, `MS06_GEOFENCE_CONCURRENCY`, `MS06_GEOFENCE_TIMEOUT_MS`, `MS06_GEOFENCE_DETAIL_LIMIT`, `MS06_GEOFENCE_IMEI_BATCH_SIZE`) dan 4 skenario uji baru di `tests/geofenceReport.test.js` (total **41/41** automated tests lulus across 12 suites).
+- Menambahkan **ADR-014** di `ARCHITECTURE_DECISIONS.md` serta menyelaraskan `DEVELOPER_DOCUMENTATION.md`, `PRD.md`, dan `README.md` ke baseline **v2.10**.
+
+---
+
+## [2.9.1] — 2026-12-13 (`2c16745`)
 ### Added
 - **Scatter Plot / Bubble Chart Keselamatan Kecepatan Armada (`TripReportCard.tsx`) Siap Skala 100+ Unit:**
   - Mengganti bar chart Trip Report menjadi **Scatter / Bubble Chart** (*Sumbu X: Durasi Mengemudi jam*, *Sumbu Y: Total Jarak km*, *Ukuran bubble: Jumlah Trip*, *Warna: Akun Pemilik / Jenis Armada*).

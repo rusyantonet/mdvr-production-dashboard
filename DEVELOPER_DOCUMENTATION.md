@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.9 (Trip Report Armada via `Report/Base/Trip` + Sub-Tab Reports, CARTO Dark Basemap + Esri Fallback, Custom `SelectDropdown`, Kalibrasi Severity, Pengelompokan Akun Pemilik, PRD & ADR Lengkap)  
+> **Versi Dokumen:** 2.10 (GeoFence In/Out Area Report via `Report/Geofence/InOutArea` + 3rd Sub-Tab Reports, Trip Report Scatter/Bubble 100+ Unit + SQLite Completed-Day Cache, CARTO Dark Basemap + Esri Fallback, Custom `SelectDropdown`, Kalibrasi Severity, Pengelompokan Akun Pemilik, PRD & ADR Lengkap)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -89,7 +89,7 @@ mdvr-production-dashboard/
 ├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
-├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.9
+├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.10
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
 │   └── custom-maps/
@@ -116,7 +116,7 @@ mdvr-production-dashboard/
 │   └── routes/
 │       ├── authRoutes.js         # /api/auth/me, /api/auth/login (with LoginRateLimiter), /api/auth/logout
 │       ├── alarmRoutes.js        # /api/health (+ diagnostics), /api/sync, /api/fleet, /api/alarms*, bulk ACK & bulk/single validate
-│       ├── reportRoutes.js       # /api/reports/summary, /api/reports/export.csv, /api/reports/trips, /api/reports/trips/export.csv
+│       ├── reportRoutes.js       # /api/reports/summary, /export.csv, /trips*, /geofence* (In/Out Area + CSV)
 │       ├── mediaRoutes.js        # /api/media/download (proxy cache + MediaTranscoder + Range streaming)
 │       ├── customMapRoutes.js    # /api/custom-maps* (CRUD, 8 MB chunked upload, XYZ PNG tiles)
 │       └── streamRoutes.js       # /api/stream (SSE realtime + flushHeaders + 2 KB padding + 10s heartbeat)
@@ -131,6 +131,7 @@ mdvr-production-dashboard/
 │   ├── historyRangeGuardrails.test.js # Unit test auto-chunking <= 6 hari, max 31 hari, in-flight dedup, & cap RAM queryCache
 │   ├── accountHierarchy.test.js  # Unit test parser hierarki User/GetSimpleUser, dedup IMEI, multi-owner, & CSV Akun Pemilik
 │   ├── tripReport.test.js        # Unit test parser Report/Base/Trip, HH:MM:SS, multi-chunk aggregation, cache/dedup, & Trip CSV
+│   ├── geofenceReport.test.js    # Unit test parser Report/Geofence/InOutArea, multi-chunk merge, account param, areaName filter & GeoFence CSV
 │   └── httpIntegration.test.js   # Integration test HTTP handler (X-Request-Id header/payload & /api/health diagnostics)
 └── web/
     ├── index.html                # HTML shell (default class="dark", PWA meta tags, Plus Jakarta Sans & JetBrains Mono)
@@ -182,6 +183,7 @@ mdvr-production-dashboard/
             │   ├── DailyAlarmTrendCard.tsx      # LineChart Agregat Tren Alarm Harian (Total & Validasi / Per Kategori)
             │   ├── SpeedAnalyticsCard.tsx       # Average Speed Armada & Deteksi Overspeed (Per Unit / Tren Harian)
             │   ├── TripReportCard.tsx           # Sub-tab Trip Report (5 KPI, Scatter/Bubble Chart Jarak vs Durasi + garis batas 35/50 km/h, tabel sortable, Export CSV)
+            │   ├── GeofenceReportCard.tsx       # Sub-tab GeoFence Report (4 KPI, BarChart aktivitas per area, tabel Unit x Area sortable, riwayat Masuk/Keluar + Google Maps, Export CSV)
             │   └── AlarmDetailTableCard.tsx     # Tabel detail alarm terpaginasi + link Google Maps + tombol Unduh CSV
             └── FleetView.tsx             # Tabel status detail seluruh armada dengan SignalBars & Jaringan / Signal resmi MS06
 ```
@@ -291,9 +293,12 @@ mdvr-production-dashboard/
   - Export CSV (`/api/reports/export.csv`) menyertakan seluruh baris alarm terfilter.
   - Mode **Print / PDF** (`window.print()` + `@media print` di `web/src/index.css`) menyembunyikan **Tabel Laporan Alarm Detail** (`#sec-table` dengan `no-print`) dan membuka penuh seluruh baris unit pada **Safety Scorecard Armada** (`#sec-scorecard` tanpa clipping `max-h-80`, `thead` berulang per halaman dengan `table-header-group`, serta `break-inside: avoid` per baris).
 - **Sub-Tab Trip Report Armada (`TripReportCard.tsx` — `GET /api/reports/trips`):**
-  - Halaman **Reports & Analytics** memiliki Sub-Tab **`Safety & Alarm Report`** | **`Trip Report`** sehingga masing-masing laporan tetap fokus, hemat request upstream (hanya memanggil endpoint tab aktif), dan **Print / PDF** mencetak laporan yang sedang aktif saja.
+  - Halaman **Reports & Analytics** memiliki 3 Sub-Tab: **`Safety & Alarm Report`** | **`Trip Report`** | **`GeoFence Report`** sehingga masing-masing laporan tetap fokus, hemat request upstream (hanya memanggil endpoint tab aktif), dan **Print / PDF** mencetak laporan yang sedang aktif saja.
   - Mengambil data resmi dari `GET /Report/Base/Trip` (headers `Authorization: Bearer`, `x-account`, `X-Imeis`) dengan **IMEI Batching** (`MS06_TRIP_IMEI_BATCH_SIZE=30`, siap skala 100+ unit), **Completed-Day SQLite Cache** (`trip_daily_cache` di `workflow.db`, retensi 45 hari + *negative caching* unit 0-trip agar hari lampau dimuat instan < 10 ms), chunk ringan 2 hari (`MS06_TRIP_CHUNK_DAYS=2`), `limit=1` (`MS06_TRIP_DETAIL_LIMIT=1`), timeout `60 detik` (`MS06_TRIP_TIMEOUT_MS=60000`), **adaptive split-on-timeout**, in-flight deduplication (`inFlightTripQueries`), dan bounded `tripQueryCache`.
   - Menampilkan **5 Kartu KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), **Scatter Plot / Bubble Chart Skala 100+ Unit** (*Perbandingan Jarak Tempuh km vs Durasi Mengemudi jam*, ukuran bubble = jumlah trip, warna = akun pemilik/armada, garis diagonal batas keselamatan tambang `35 km/h` & `50 km/h`, **3 Pill Zona Kecepatan Keselamatan interaktif**: *Safe Driving ≤35 km/h*, *Normal 35–50 km/h*, *High Speed ≥50 km/h*, mode `Semua / High Speed ≥50 / Top 25`, anti-overlap bubble adaptif, & toggle *Fokus Armada Normal* anti-distorsi outlier), tabel per unit yang *sortable*, serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
+- **Sub-Tab GeoFence Report (`GeofenceReportCard.tsx` — `GET /api/reports/geofence`):**
+  - Mengambil data resmi dari `GET /Report/Geofence/InOutArea` (parameter query `account=<userId>` + headers `Authorization: Bearer`, `x-account`, `X-Imeis`) dengan **IMEI Batching** (`MS06_GEOFENCE_IMEI_BATCH_SIZE=30`), auto-chunking ≤ 6 hari hingga 31 hari (`MS06_GEOFENCE_CHUNK_DAYS=6`), **adaptive split-on-timeout** hingga jendela 12 jam, in-flight deduplication (`inFlightGeofenceQueries`), dan bounded `geofenceQueryCache` (filter `areaName` instan dari cache tanpa memanggil ulang upstream, sembari tetap mempertahankan daftar lengkap `areaOptions` pada dropdown filter).
+  - Menampilkan **4 Kartu KPI** (*Total Masuk / Keluar*, *Unit Aktif GeoFence*, *Area Terpantau*, *Total Durasi di Area*), **Grafik Aktivitas per Area GeoFence** (horizontal BarChart interaktif klik untuk memfilter area), **Tabel Ringkasan Unit × Area** *sortable* (unit, akun pemilik, nama & tipe area, jumlah masuk/keluar, total durasi), **Tabel Riwayat Masuk / Keluar Kronologis** (waktu masuk, waktu keluar, durasi di area `HH:MM:SS`, lokasi koordinat + link Google Maps, paginasi 50/halaman), filter dropdown **Semua Area GeoFence**, **Export GeoFence CSV** (`/api/reports/geofence/export.csv` → `minesafedrive-geofence-report-*.csv`), dan dukungan **Print / PDF** penuh (`#sec-geofence-summary` & `#sec-geofence-events`).
 
 ### 4.8 Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
 - **Basemap Switcher** persisten di `localStorage`: **Peta (OSM)**, **Satelit (Esri World Imagery + Label)**, **Dark (CARTO Raster Dark via `CARTO_API_KEY` di `.env`, dengan auto-fallback ke Esri World Dark Gray Canvas bila key kosong)** dengan **auto-fallback** jika CDN tile gagal/terblokir, plus tombol **Fit Semua Unit** dan **Fullscreen (`Esc` untuk keluar)**.
@@ -547,8 +552,10 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `POST` | `/api/alarms/bulk-validate` | Validasi massal True/False Alarm ke MS06 (8-worker pool) |
 | `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (mendukung filter `from`, `to`, `owner`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` & maks. 31 hari → `400`) |
 | `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV (termasuk kolom `Akun Pemilik` & `Jaringan / Signal` resmi MS06) |
-| `GET` | `/api/reports/trips` | Trip Report resmi armada (`summary`, `byDevice`, & `trips[]` detail) dengan filter `from`, `to`, `owner`, `imei`, auto-chunking ≤ 6 hari (maks. 31 hari), & cache terbatas |
+| `GET` | `/api/reports/trips` | Trip Report resmi armada (`summary` & `byDevice`) dengan filter `from`, `to`, `owner`, `imei`, IMEI batching, SQLite Completed-Day cache, auto-chunking (maks. 31 hari), & cache terbatas |
 | `GET` | `/api/reports/trips/export.csv` | Unduh Trip Report per unit dalam format CSV white-label (`minesafedrive-trip-report-*.csv`) |
+| `GET` | `/api/reports/geofence` | GeoFence Report resmi armada (`summary`, `byArea`, `byDeviceArea`, `events[]`, & `areaOptions[]`) dengan filter `from`, `to`, `owner`, `imei`, `areaName`, IMEI batching, auto-chunking ≤ 6 hari (maks. 31 hari), & cache terbatas |
+| `GET` | `/api/reports/geofence/export.csv` | Unduh riwayat masuk/keluar GeoFence terfilter dalam format CSV white-label (`minesafedrive-geofence-report-*.csv`) |
 | `GET` | `/api/media/download` | Proxy & cache foto/video MDVR (`?imei=...&file=...&playable=1&download=1`), proteksi `403` lintas akun |
 | `GET` | `/api/custom-maps` | Daftar seluruh layer GeoTIFF milik akun aktif |
 | `POST` | `/api/custom-maps/upload/init` | Inisiasi chunked upload GeoTIFF (mengembalikan `uploadId` & `chunkSize`) |
@@ -576,7 +583,8 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | Web API | `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` | Validasi alarm True (`is_misinformation: false`) / False (`is_misinformation: true`) |
 | Web API | `GET /Report/Alarm/Total?...` | **Wajib header `X-Imeis`** dan koma literal pada `alarmIds` → read-back status validasi dari MS06 |
 | Web API | `GET /User/GetSimpleUser?sAccouont=<sssid>` | Header `Authorization: Bearer` + `x-account: <sssid>` — **perhatikan ejaan resmi `sAccouont` (dua `o`)** → pohon hierarki akun, sub-akun, & kepemilikan device |
-| Web API | `GET /Report/Base/Trip?startTime=...&endTime=...&offset=0&limit=5000&total=true` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** → sumber resmi `Trip.Sum`, `Trip.SumDetail`, & `Trip.Detail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`; matching unit via `monitor_object` karena field `imei` terenkripsi)* |
+| Web API | `GET /Report/Base/Trip?startTime=...&endTime=...&offset=0&limit=1&total=true` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** (batched 30) → sumber resmi `Trip.Sum` & `Trip.SumDetail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`; matching unit via `monitor_object`)* |
+| Web API | `GET /Report/Geofence/InOutArea?startTime=...&endTime=...&offset=0&limit=500&total=true&account=<userId>` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** (batched 30) + **wajib parameter query `account=<userId>` (plain)** → sumber resmi `InOutArea.Sum` (`in_out_area_sum` berupa string!), `InOutArea.SumDetail`, & `InOutArea.Detail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`)* |
 
 ---
 
@@ -608,6 +616,11 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `MS06_TRIP_DETAIL_LIMIT` | `1` | Batas minimal `Trip.Detail` (default `1` karena hanya `Trip.Sum` & `Trip.SumDetail` yang dipakai agar query cepat) |
 | `MS06_TRIP_IMEI_BATCH_SIZE` | `30` | Jumlah maksimal IMEI per request header `X-Imeis` untuk Trip Report (siap skala 100+ unit) |
 | `TRIP_DAILY_CACHE_RETENTION_DAYS` | `45` | Lama retensi cache harian `trip_daily_cache` di SQLite sebelum auto-prune (hari) |
+| `MS06_GEOFENCE_CHUNK_DAYS` | `6` | Ukuran potongan jendela harian GeoFence Report (`/Report/Geofence/InOutArea`) |
+| `MS06_GEOFENCE_CONCURRENCY` | `2` | Maksimal jumlah potongan GeoFence Report paralel ke MS06 |
+| `MS06_GEOFENCE_TIMEOUT_MS` | `45000` | Timeout per potongan GeoFence Report sebelum memicu *adaptive split-on-timeout* (ms) |
+| `MS06_GEOFENCE_DETAIL_LIMIT` | `500` | Batas maksimal baris detail masuk/keluar per request potongan GeoFence |
+| `MS06_GEOFENCE_IMEI_BATCH_SIZE` | `30` | Jumlah maksimal IMEI per request header `X-Imeis` untuk GeoFence Report |
 | `QUERY_CACHE_TTL_MS` | `120000` | Lama simpan cache query historis laporan di BFF (2 menit) |
 | `QUERY_CACHE_MAX_ENTRIES` | `10` | Jumlah maksimal entri rentang tanggal di `queryCache` per bridge |
 | `QUERY_CACHE_MAX_TOTAL_ALARMS` | `100000` | Batas total objek alarm di `queryCache` (eviksi FIFO otomatis untuk proteksi RAM) |
@@ -674,7 +687,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 11 berkas uji (37 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/cache/CSV (`tripReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 12 berkas uji (41 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 

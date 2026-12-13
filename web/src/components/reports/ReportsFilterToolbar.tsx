@@ -4,6 +4,7 @@ import {
   Calendar,
   FileSpreadsheet,
   Filter,
+  MapPinned,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -17,6 +18,7 @@ import type {
   AlarmStatus,
   AlarmValidationFilter,
   FleetDevice,
+  GeofenceReportData,
   ReportSummary,
 } from '../../types';
 import { ALARM_CATEGORIES, formatEventLabel } from '../../utils/format';
@@ -63,7 +65,7 @@ const STATUS_OPTIONS: SelectOption[] = [
   { value: 'resolved', label: 'RESOLVED', dotClass: 'bg-emerald-500' },
 ];
 
-export type ReportSubTab = 'safety' | 'trip';
+export type ReportSubTab = 'safety' | 'trip' | 'geofence';
 
 interface ReportsFilterToolbarProps {
   reportTab: ReportSubTab;
@@ -76,6 +78,8 @@ interface ReportsFilterToolbarProps {
   customTo: string;
   rangeError: string | null;
   imei: string;
+  areaName: string;
+  areaOptions: GeofenceReportData['areaOptions'];
   category: string;
   severity: '' | AlarmSeverity;
   eventCode: string;
@@ -91,6 +95,7 @@ interface ReportsFilterToolbarProps {
   onRefresh: () => void;
   onOwnerChange: (next: string) => void;
   onImeiChange: (next: string) => void;
+  onAreaNameChange: (next: string) => void;
   onCategoryChange: (next: string) => void;
   onSeverityChange: (next: '' | AlarmSeverity) => void;
   onEventCodeChange: (next: string) => void;
@@ -110,6 +115,8 @@ export function ReportsFilterToolbar({
   customTo,
   rangeError,
   imei,
+  areaName,
+  areaOptions,
   category,
   severity,
   eventCode,
@@ -125,6 +132,7 @@ export function ReportsFilterToolbar({
   onRefresh,
   onOwnerChange,
   onImeiChange,
+  onAreaNameChange,
   onCategoryChange,
   onSeverityChange,
   onEventCodeChange,
@@ -174,11 +182,26 @@ export function ReportsFilterToolbar({
     [eventOptions]
   );
 
+  const areaSelectOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: `Semua Area GeoFence (${areaOptions.length})` },
+      ...areaOptions.map((a) => ({
+        value: a.areaName,
+        label: a.areaName,
+        description: a.areaType || 'GeoFence',
+        badge: `${a.entryExitCount}x`,
+        dotClass: 'bg-violet-500',
+        keywords: `${a.areaName} ${a.areaType}`,
+      })),
+    ],
+    [areaOptions]
+  );
+
   return (
     <div className="no-print rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
-      {/* Baris 0: Sub-Tab Laporan (Safety & Alarm vs Trip Report) */}
+      {/* Baris 0: Sub-Tab Laporan (Safety & Alarm vs Trip Report vs GeoFence Report) */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
-        <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
           <button
             type="button"
             onClick={() => onReportTabChange('safety')}
@@ -203,12 +226,26 @@ export function ReportsFilterToolbar({
             <Route className="w-3.5 h-3.5" />
             Trip Report
           </button>
+          <button
+            type="button"
+            onClick={() => onReportTabChange('geofence')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
+              reportTab === 'geofence'
+                ? 'bg-white dark:bg-slate-800 text-violet-600 dark:text-violet-400 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <MapPinned className="w-3.5 h-3.5" />
+            GeoFence Report
+          </button>
         </div>
 
         <div className="text-[11px] text-slate-500 dark:text-slate-400">
           {reportTab === 'safety'
             ? 'Analitik alarm keselamatan, validasi AI, kecepatan & safety scorecard'
-            : 'Ringkasan perjalanan armada: trip count, mileage (km), durasi & kecepatan'}
+            : reportTab === 'trip'
+              ? 'Ringkasan perjalanan armada: trip count, mileage (km), durasi & kecepatan'
+              : 'Riwayat armada masuk & keluar area GeoFence beserta durasi tinggal (dwell time)'}
         </div>
       </div>
 
@@ -293,6 +330,19 @@ export function ReportsFilterToolbar({
           menuMinWidth={240}
         />
 
+        {reportTab === 'geofence' && (
+          <SelectDropdown
+            value={areaName}
+            onChange={onAreaNameChange}
+            options={areaSelectOptions}
+            icon={<MapPinned className="w-3.5 h-3.5" />}
+            ariaLabel="Filter Area GeoFence"
+            searchPlaceholder="Cari area GeoFence..."
+            clearable
+            menuMinWidth={250}
+          />
+        )}
+
         {reportTab === 'safety' && (
           <>
             <SelectDropdown
@@ -374,7 +424,7 @@ export function ReportsFilterToolbar({
         </div>
       )}
 
-      {/* Section Quick-Jump Bar (khusus Safety & Alarm Report) */}
+      {/* Section Quick-Jump Bar */}
       {reportTab === 'safety' && (
         <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
           <span className="text-slate-400 font-semibold shrink-0 mr-1">Lompat ke:</span>
@@ -391,6 +441,24 @@ export function ReportsFilterToolbar({
               key={href}
               href={href}
               className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:text-sky-300 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap transition"
+            >
+              {label}
+            </a>
+          ))}
+        </div>
+      )}
+
+      {reportTab === 'geofence' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+          <span className="text-slate-400 font-semibold shrink-0 mr-1">Lompat ke:</span>
+          {[
+            ['#sec-geofence-summary', 'Ringkasan Area & Unit'],
+            ['#sec-geofence-events', 'Riwayat Masuk / Keluar'],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-300 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap transition"
             >
               {label}
             </a>

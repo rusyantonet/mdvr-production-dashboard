@@ -270,8 +270,31 @@ Tim operasional membutuhkan laporan **Trip Report** (*Trip Count*, *Total Mileag
 
 ---
 
+## ADR-014: GeoFence Report Resmi via `/Report/Geofence/InOutArea` Terpisah dari Alarm Keselamatan
+
+- **Status:** Accepted *(2026-12-13)*
+- **Modul Terkait:** `server/config.js`, `server/ms06Client.js`, `server/productionBridge.js`, `server/reportsEngine.js`, `server/routes/reportRoutes.js`, `web/src/components/ReportsView.tsx`, `web/src/components/reports/ReportsFilterToolbar.tsx`, `web/src/components/reports/GeofenceReportCard.tsx`
+
+### Konteks
+Tim operasional membutuhkan laporan aktivitas keluar/masuk area GeoFence (waktu masuk, waktu keluar, durasi tinggal / *dwell time*, area yang dimasuki, dan lokasi GPS). Di sisi lain, **Domain Invariant #1** melarang memasukkan event non-safety ke dalam *Live Alarm Feed* maupun *Safety & Alarm Report* agar KPI keselamatan (`DMS`, `ADAS`, `BSD`, `OVERSPEED`) tidak tercemar oleh ratusan event operasional pintu gerbang/loading area setiap hari.
+
+### Keputusan
+1. Mengambil data langsung dari endpoint resmi **`GET /Report/Geofence/InOutArea`** (dengan parameter query wajib `account=<userId>` + headers `Authorization: Bearer`, `x-account`, `X-Imeis`), menggunakan **IMEI batching** (`30`), auto-chunking ≤ 6 hari (maks. 31 hari), **adaptive split-on-timeout** hingga jendela 12 jam, in-flight deduplication (`inFlightGeofenceQueries`), dan bounded `geofenceQueryCache`.
+2. Menempatkan **GeoFence Report** sebagai **Sub-Tab ke-3** (`Safety & Alarm Report` | `Trip Report` | `GeoFence Report`) di halaman **Reports & Analytics**, dengan filter **Area GeoFence** dievaluasi instan dari cache BFF sembari mempertahankan daftar penuh `areaOptions`.
+
+### Alasan (*Reasoning*)
+- **Menjaga Kemurnian Domain Keselamatan:** Alarm keselamatan (`DMS/ADAS/BSD/OVERSPEED`) tetap 100% terpisah dari aktivitas keluar/masuk area operasional.
+- **Akurasi Data Upstream + Toleransi Quirk:** Endpoint resmi sudah menyediakan pasangan `in_time`, `out_time`, `stop_times` (`HH:MM:SS`), `area_name`, `area_type`, serta `start_address`/`stop_address`. Parser BFF sekaligus menangani quirk `message: "falied"`, konversi `in_out_area_sum` bertipe string, dan penghitungan `activeDeviceCount` dari unit unik yang benar-benar mencatat aktivitas (`entryExitCount > 0`).
+- **Performa & Responsivitas:** Karena cache BFF menyimpan hasil penuh per `(from, to, owner, imei)`, perpindahan filter **Area GeoFence** pada dropdown maupun klik bar di grafik berlangsung instan tanpa memanggil ulang server upstream.
+
+### Trade-off / Alternatif
+- **Alternatif ditolak:** Mengaktifkan kode alarm GeoFence ke dalam `HistoryAlarm` safety feed (ditolak karena melanggar Domain Invariant 4 kategori keselamatan dan tidak menyediakan durasi tinggal `stop_times` maupun pasangan masuk–keluar yang utuh).
+- **Trade-off diterima:** Untuk rentang multi-chunk (> 6 hari) atau skala armada besar, hasil `InOutArea.Detail` tetap dibatasi `MS06_GEOFENCE_DETAIL_LIMIT=500` per potongan agar ukuran payload dan RAM BFF selalu terkendali.
+
+---
+
 ## Panduan Menambah ADR Baru
-Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-013`, `ADR-014`, ...** yang mencakup:
+Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-015`, `ADR-016`, ...** yang mencakup:
 1. **Status & Modul Terkait**
 2. **Konteks** (masalah nyata yang dihadapi)
 3. **Keputusan** (apa yang dipilih)

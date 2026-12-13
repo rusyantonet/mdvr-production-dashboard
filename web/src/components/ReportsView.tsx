@@ -8,6 +8,7 @@ import type {
   AlarmStatus,
   AlarmValidationFilter,
   FleetDevice,
+  GeofenceReportData,
   ReportSummary,
   TripReportData,
 } from '../types';
@@ -16,6 +17,7 @@ import { FullScreenLoader } from './AppLoader';
 import { AlarmDetailTableCard } from './reports/AlarmDetailTableCard';
 import { DailyAlarmTrendCard, type DailyTrendChartRow } from './reports/DailyAlarmTrendCard';
 import { DmsShiftAnalyticsCard } from './reports/DmsShiftAnalyticsCard';
+import { GeofenceReportCard } from './reports/GeofenceReportCard';
 import { ReportsFilterToolbar, type ReportSubTab } from './reports/ReportsFilterToolbar';
 import { ReportsKpiSection } from './reports/ReportsKpiSection';
 import {
@@ -57,6 +59,7 @@ export function ReportsView({
   const [manualFetchSeq, setManualFetchSeq] = useState(0);
   const [owner, setOwner] = useState('');
   const [imei, setImei] = useState('');
+  const [geofenceAreaName, setGeofenceAreaName] = useState('');
   const [category, setCategory] = useState('');
   const [severity, setSeverity] = useState<'' | AlarmSeverity>('');
   const [validation, setValidation] = useState<AlarmValidationFilter>('');
@@ -69,6 +72,8 @@ export function ReportsView({
   const [tableData, setTableData] = useState<AlarmListResponse | null>(null);
   const [tripReport, setTripReport] = useState<TripReportData | null>(null);
   const [tripError, setTripError] = useState<string | null>(null);
+  const [geofenceReport, setGeofenceReport] = useState<GeofenceReportData | null>(null);
+  const [geofenceError, setGeofenceError] = useState<string | null>(null);
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [activeBlockingCount, setActiveBlockingCount] = useState(0);
   const [activeSilentCount, setActiveSilentCount] = useState(0);
@@ -78,6 +83,7 @@ export function ReportsView({
   const blockingCountRef = useRef(0);
   const requestSeqRef = useRef(0);
   const tripRequestSeqRef = useRef(0);
+  const geofenceRequestSeqRef = useRef(0);
 
   const blockingLoading = activeBlockingCount > 0;
   const loading = blockingLoading || activeSilentCount > 0;
@@ -214,6 +220,57 @@ export function ReportsView({
     }
   }, [appliedPreset, appliedCustomFrom, appliedCustomTo, manualFetchSeq, owner, imei]);
 
+  const loadGeofenceReport = useCallback(async () => {
+    const r = computeRange(appliedPreset, appliedCustomFrom, appliedCustomTo);
+    if (r.invalidOrder) {
+      setRangeError('Tanggal "Dari" tidak boleh lebih besar dari tanggal "Sampai".');
+      return;
+    }
+    if (r.exceedsMaxRange) {
+      setRangeError(
+        `Rentang laporan maksimal adalah ${MAX_REPORT_RANGE_DAYS} hari. Silakan perkecil rentang tanggal.`
+      );
+      return;
+    }
+    setRangeError(null);
+    setGeofenceError(null);
+    const seq = ++geofenceRequestSeqRef.current;
+
+    blockingCountRef.current += 1;
+    setActiveBlockingCount(blockingCountRef.current);
+    try {
+      const res = await api.getGeofenceReport({
+        from: r.from,
+        to: r.to,
+        owner: owner || undefined,
+        imei: imei || undefined,
+        areaName: geofenceAreaName || undefined,
+      });
+      if (seq !== geofenceRequestSeqRef.current) return;
+      setGeofenceReport(res.data);
+    } catch (err) {
+      console.error('GeoFence report load failed:', err);
+      if (seq === geofenceRequestSeqRef.current) {
+        setGeofenceError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memuat data GeoFence Report dari server.'
+        );
+      }
+    } finally {
+      blockingCountRef.current = Math.max(0, blockingCountRef.current - 1);
+      setActiveBlockingCount(blockingCountRef.current);
+    }
+  }, [
+    appliedPreset,
+    appliedCustomFrom,
+    appliedCustomTo,
+    manualFetchSeq,
+    owner,
+    imei,
+    geofenceAreaName,
+  ]);
+
   // Fetch utama (dengan overlay layar penuh) hanya untuk sub-tab laporan yang sedang aktif
   useEffect(() => {
     if (reportTab === 'safety') {
@@ -226,6 +283,12 @@ export function ReportsView({
       loadTripReport();
     }
   }, [reportTab, loadTripReport]);
+
+  useEffect(() => {
+    if (reportTab === 'geofence') {
+      loadGeofenceReport();
+    }
+  }, [reportTab, loadGeofenceReport]);
 
   // Refresh silent di latar belakang saat ada alarm baru / update SSE (khusus Safety & Alarm Report)
   useEffect(() => {
@@ -255,6 +318,13 @@ export function ReportsView({
     owner: owner || undefined,
     imei: imei || undefined,
   });
+  const geofenceExportUrl = api.getGeofenceCsvExportUrl({
+    from: range.from,
+    to: range.to,
+    owner: owner || undefined,
+    imei: imei || undefined,
+    areaName: geofenceAreaName || undefined,
+  });
 
   const ownerScopedDevices = useMemo(() => {
     if (!owner) return devices;
@@ -271,10 +341,13 @@ export function ReportsView({
   const hasDimensionFilters =
     reportTab === 'trip'
       ? Boolean(owner || imei)
-      : Boolean(owner || imei || category || severity || eventCode || validation || status);
+      : reportTab === 'geofence'
+        ? Boolean(owner || imei || geofenceAreaName)
+        : Boolean(owner || imei || category || severity || eventCode || validation || status);
   const resetDimensionFilters = () => {
     setOwner('');
     setImei('');
+    setGeofenceAreaName('');
     setCategory('');
     setSeverity('');
     setEventCode('');
@@ -367,6 +440,8 @@ export function ReportsView({
         customTo={customTo}
         rangeError={rangeError}
         imei={imei}
+        areaName={geofenceAreaName}
+        areaOptions={geofenceReport?.areaOptions || []}
         category={category}
         severity={severity}
         eventCode={eventCode}
@@ -376,7 +451,13 @@ export function ReportsView({
         hasDimensionFilters={hasDimensionFilters}
         loading={loading}
         blockingLoading={blockingLoading}
-        exportUrl={reportTab === 'trip' ? tripExportUrl : exportUrl}
+        exportUrl={
+          reportTab === 'trip'
+            ? tripExportUrl
+            : reportTab === 'geofence'
+              ? geofenceExportUrl
+              : exportUrl
+        }
         onSelectPreset={(k) => {
           if (k === 'custom') {
             if (!customFrom && !customTo) {
@@ -407,12 +488,16 @@ export function ReportsView({
         onOwnerChange={(val) => {
           setOwner(val);
           setImei('');
+          setGeofenceAreaName('');
           setEventCode('');
           setPage(1);
         }}
         onImeiChange={(val) => {
           setImei(val);
           setPage(1);
+        }}
+        onAreaNameChange={(val) => {
+          setGeofenceAreaName(val);
         }}
         onCategoryChange={(val) => {
           setCategory(val);
@@ -447,14 +532,20 @@ export function ReportsView({
             ? tripReport
               ? 'Memperbarui Trip Report armada...'
               : 'Memuat Trip Report armada...'
-            : summary
-              ? 'Memperbarui laporan & analitik...'
-              : 'Memuat laporan & analitik periode...'
+            : reportTab === 'geofence'
+              ? geofenceReport
+                ? 'Memperbarui GeoFence Report armada...'
+                : 'Memuat GeoFence Report armada...'
+              : summary
+                ? 'Memperbarui laporan & analitik...'
+                : 'Memuat laporan & analitik periode...'
         }
         sublabel={
           reportTab === 'trip'
             ? 'Menghitung trip count, total mileage (km), durasi berkendara, dan kecepatan armada'
-            : 'Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada'
+            : reportTab === 'geofence'
+              ? 'Mengumpulkan aktivitas masuk/keluar area GeoFence & durasi tinggal (dwell time) armada'
+              : 'Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada'
         }
       />
 
@@ -467,6 +558,18 @@ export function ReportsView({
           chartTheme={chartTheme}
           onRetry={() => setManualFetchSeq((n) => n + 1)}
           onSelectImei={(nextImei) => setImei(nextImei)}
+        />
+      ) : reportTab === 'geofence' ? (
+        <GeofenceReportCard
+          report={geofenceReport}
+          error={geofenceError}
+          exportUrl={geofenceExportUrl}
+          selectedImei={imei}
+          selectedAreaName={geofenceAreaName}
+          chartTheme={chartTheme}
+          onRetry={() => setManualFetchSeq((n) => n + 1)}
+          onSelectImei={(nextImei) => setImei(nextImei)}
+          onSelectAreaName={(nextArea) => setGeofenceAreaName(nextArea)}
         />
       ) : (
         <>

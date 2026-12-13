@@ -114,6 +114,90 @@ function buildTripReportCsv(tripReport) {
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
+function buildGeofenceReportCsv(geofenceReport) {
+  const toMaps = (coordStr) => {
+    const parts = String(coordStr || '')
+      .split(',')
+      .map((p) => Number(p.trim()));
+    if (parts.length !== 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return '';
+    if (parts[0] === 0 && parts[1] === 0) return '';
+    return `https://www.google.com/maps?q=${parts[0]},${parts[1]}`;
+  };
+
+  const events = Array.isArray(geofenceReport?.events) ? geofenceReport.events : [];
+  if (events.length > 0) {
+    const header = [
+      'Unit',
+      'Akun Pemilik',
+      'IMEI',
+      'Area GeoFence',
+      'Tipe Area',
+      'Waktu Masuk',
+      'Waktu Keluar',
+      'Durasi di Area',
+      'Koordinat Masuk',
+      'Koordinat Keluar',
+      'Google Maps Masuk',
+      'Google Maps Keluar',
+    ];
+    const lines = [header.map(csvEscape).join(',')];
+    for (const ev of events) {
+      lines.push(
+        [
+          ev.trackerName || '',
+          Array.isArray(ev.ownerAccounts) && ev.ownerAccounts.length > 0
+            ? ev.ownerAccounts.join('; ')
+            : ev.primaryOwner || '',
+          ev.imei || '',
+          ev.areaName || '',
+          ev.areaType || '',
+          ev.inTime || '',
+          ev.outTime || '',
+          ev.stopDuration || '00:00:00',
+          ev.startAddress || '',
+          ev.stopAddress || '',
+          toMaps(ev.startAddress),
+          toMaps(ev.stopAddress),
+        ]
+          .map(csvEscape)
+          .join(',')
+      );
+    }
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+
+  // Fallback jika tidak ada log detail: ekspor ringkasan per Unit x Area
+  const header = [
+    'Unit',
+    'Akun Pemilik',
+    'IMEI',
+    'Area GeoFence',
+    'Tipe Area',
+    'Jumlah Masuk/Keluar',
+    'Total Durasi di Area',
+  ];
+  const rows = Array.isArray(geofenceReport?.byDeviceArea) ? geofenceReport.byDeviceArea : [];
+  const lines = [header.map(csvEscape).join(',')];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.trackerName || '',
+        Array.isArray(r.ownerAccounts) && r.ownerAccounts.length > 0
+          ? r.ownerAccounts.join('; ')
+          : r.primaryOwner || '',
+        r.imei || '',
+        r.areaName || '',
+        r.areaType || '',
+        r.entryExitCount ?? 0,
+        r.stopDuration || '00:00:00',
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+  }
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
 function getLocalHour(isoStr, offsetHours = config.TIMEZONE_OFFSET_HOURS) {
   if (!isoStr) return null;
   const ms = new Date(isoStr).getTime();
@@ -707,6 +791,7 @@ module.exports = {
   csvEscape,
   buildAlarmsCsv,
   buildTripReportCsv,
+  buildGeofenceReportCsv,
   getLocalHour,
   getLocalDateKey,
   getShiftForHour,

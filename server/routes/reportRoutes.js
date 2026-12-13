@@ -4,6 +4,7 @@ const { corsHeaders, sendJson } = require('../httpUtils');
 const {
   buildAlarmsCsv,
   buildTripReportCsv,
+  buildGeofenceReportCsv,
   buildReportSummary,
   matchesValidationFilter,
 } = require('../reportsEngine');
@@ -145,6 +146,55 @@ function createReportRoutes() {
         corsHeaders(req, {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': `attachment; filename="minesafedrive-trip-report-${safeUser}-${tag}.csv"`,
+          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+        })
+      );
+      res.end(csv);
+      return true;
+    }
+
+    // --- GEOFENCE IN/OUT AREA REPORT ---
+    if (req.method === 'GET' && pathname === '/api/reports/geofence') {
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      const imei = urlObj.searchParams.get('imei') || null;
+      const owner = urlObj.searchParams.get('owner') || null;
+      const areaName = urlObj.searchParams.get('areaName') || null;
+      if (imei && !bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const data = await bridge.fetchGeofenceReportForRange({ from, to, imei, owner, areaName });
+      sendJson(res, 200, { data }, {}, req);
+      return true;
+    }
+
+    // --- GEOFENCE REPORT CSV EXPORT ---
+    if (req.method === 'GET' && pathname === '/api/reports/geofence/export.csv') {
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      const imei = urlObj.searchParams.get('imei') || null;
+      const owner = urlObj.searchParams.get('owner') || null;
+      const areaName = urlObj.searchParams.get('areaName') || null;
+      if (imei && !bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const geofenceReport = await bridge.fetchGeofenceReportForRange({
+        from,
+        to,
+        imei,
+        owner,
+        areaName,
+      });
+      const csv = buildGeofenceReportCsv(geofenceReport);
+      const tag = new Date().toISOString().slice(0, 10);
+      const safeUser = session.userId.replace(/[^0-9A-Za-z_-]/g, '_');
+      res.writeHead(
+        200,
+        corsHeaders(req, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="minesafedrive-geofence-report-${safeUser}-${tag}.csv"`,
           ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
         })
       );

@@ -110,6 +110,12 @@ class ProductionBridge extends EventEmitter {
     this.tripImeiBatchSize = options.tripImeiBatchSize ?? config.MS06_TRIP_IMEI_BATCH_SIZE;
     this.tripDailyCacheRetentionDays =
       options.tripDailyCacheRetentionDays ?? config.TRIP_DAILY_CACHE_RETENTION_DAYS;
+    this.geofenceChunkDays = options.geofenceChunkDays ?? config.MS06_GEOFENCE_CHUNK_DAYS;
+    this.geofenceConcurrency = options.geofenceConcurrency ?? config.MS06_GEOFENCE_CONCURRENCY;
+    this.geofenceTimeoutMs = options.geofenceTimeoutMs ?? config.MS06_GEOFENCE_TIMEOUT_MS;
+    this.geofenceDetailLimit = options.geofenceDetailLimit ?? config.MS06_GEOFENCE_DETAIL_LIMIT;
+    this.geofenceImeiBatchSize =
+      options.geofenceImeiBatchSize ?? config.MS06_GEOFENCE_IMEI_BATCH_SIZE;
     this.timezoneOffsetHours = options.timezoneOffsetHours ?? config.TIMEZONE_OFFSET_HOURS;
     this.lastTripDailyPruneAt = 0;
     this.queryCacheTtlMs = options.queryCacheTtlMs ?? config.QUERY_CACHE_TTL_MS;
@@ -138,6 +144,8 @@ class ProductionBridge extends EventEmitter {
     this.inFlightRangeQueries = new Map(); // cacheKey -> Promise<Alarm[]>
     this.tripQueryCache = new Map(); // key -> { ts, data }
     this.inFlightTripQueries = new Map(); // cacheKey -> Promise<TripReport>
+    this.geofenceQueryCache = new Map(); // key -> { ts, data }
+    this.inFlightGeofenceQueries = new Map(); // cacheKey -> Promise<GeofenceReport>
     this.pollTimer = null;
     this.polling = false;
   }
@@ -377,6 +385,19 @@ class ProductionBridge extends EventEmitter {
       const oldestKey = this.tripQueryCache.keys().next().value;
       if (oldestKey === undefined) break;
       this.tripQueryCache.delete(oldestKey);
+    }
+  }
+
+  _pruneGeofenceQueryCache(now = Date.now()) {
+    for (const [k, entry] of this.geofenceQueryCache.entries()) {
+      if (now - entry.ts >= this.queryCacheTtlMs) {
+        this.geofenceQueryCache.delete(k);
+      }
+    }
+    while (this.geofenceQueryCache.size > this.queryCacheMaxEntries) {
+      const oldestKey = this.geofenceQueryCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.geofenceQueryCache.delete(oldestKey);
     }
   }
 
@@ -805,6 +826,217 @@ class ProductionBridge extends EventEmitter {
     }
 
     return inflight;
+  }
+
+  async fetchGeofenceReportForRange({ from, to, imei, owner, areaName } = {}) {
+    const fromDate = from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000);
+    const toDate = to ? new Date(to) : new Date();
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      const err = new Error('Format parameter tanggal from/to tidak valid.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (fromDate.getTime() > toDate.getTime()) {
+      const err = new Error('Tanggal awal (from) tidak boleh lebih besar dari tanggal akhir (to).');
+      err.statusCode = 400;
+      throw err;
+    }
+    const maxRangeMs = this.maxReportRangeDays * 24 * 3600 * 1000 + 60 * 1000;
+    if (toDate.getTime() - fromDate.getTime() > maxRangeMs) {
+      const err = new Error(
+        `Rentang laporan maksimal adalah ${this.maxReportRangeDays} hari. Silakan perkecil rentang tanggal.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const ownerImeis = owner ? this.getImeisForOwner(owner) : null;
+    let targetImeis;
+    if (imei) {
+      if (ownerImeis && !ownerImeis.has(imei)) {
+        targetImeis = [];
+      } else {
+        targetImeis = [imei];
+      }
+    } else if (ownerImeis) {
+      targetImeis = Array.from(ownerImeis);
+    } else {
+      targetImeis = Array.from(this.trackerMap.keys());
+    }
+
+    const emptyBase = {
+      range: {
+        from: fromDate.toISOString(),
+        to: toDate.toISOString(),
+        chunkCount: 0,
+      },
+      summary: {
+        activeDeviceCount: 0,
+        areaCount: 0,
+        totalEntriesExits: 0,
+        totalStopDurationSec: 0,
+        totalStopDuration: '00:00:00',
+      },
+      areaOptions: [],
+      byArea: [],
+      byDeviceArea: [],
+      events: [],
+    };
+
+    if (targetImeis.length === 0) {
+      return emptyBase;
+    }
+
+    const cacheKey = `${fromDate.toISOString().slice(0, 16)}|${toDate.toISOString().slice(0, 16)}|${owner || 'ALL'}|${imei || 'ALL'}`;
+    let baseData = null;
+    const cached = this.geofenceQueryCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < this.queryCacheTtlMs) {
+      baseData = cached.data;
+    } else {
+      let inflight = this.inFlightGeofenceQueries.get(cacheKey);
+      if (!inflight) {
+        inflight = (async () => {
+          const startedAt = Date.now();
+          const rawReport = await this.client.getGeofenceReport({
+            imeis: targetImeis,
+            beginDate: fromDate,
+            endDate: toDate,
+            account: this.client?.userId || '',
+            chunkDays: this.geofenceChunkDays,
+            concurrency: this.geofenceConcurrency,
+            timeoutMs: this.geofenceTimeoutMs,
+            detailLimit: this.geofenceDetailLimit,
+            imeiBatchSize: this.geofenceImeiBatchSize,
+          });
+
+          const deviceByName = new Map();
+          for (const d of this.devices) {
+            if (d.trackerName) deviceByName.set(String(d.trackerName).trim().toLowerCase(), d);
+          }
+          for (const [trImei, tr] of this.trackerMap.entries()) {
+            const name = String(tr?.tracker_name || '').trim();
+            if (name && !deviceByName.has(name.toLowerCase())) {
+              deviceByName.set(name.toLowerCase(), {
+                imei: trImei,
+                trackerName: name,
+                trackerType: tr?.tracker_type_name || 'MD600',
+                online: false,
+              });
+            }
+          }
+
+          const enrichUnit = (monitorObject) => {
+            const dev = deviceByName.get(String(monitorObject || '').trim().toLowerCase()) || null;
+            const resolvedImei = dev?.imei || '';
+            const ownerMeta = resolvedImei ? this.ownerByImei.get(resolvedImei) : null;
+            return {
+              imei: resolvedImei,
+              trackerName: dev?.trackerName || monitorObject,
+              online: Boolean(dev?.online),
+              ownerAccounts: dev?.ownerAccounts || (ownerMeta ? ownerMeta.ownerAccounts : []),
+              primaryOwner: dev?.primaryOwner || (ownerMeta ? ownerMeta.primaryOwner : ''),
+            };
+          };
+
+          const byDeviceArea = (rawReport.byDeviceArea || []).map((row) => ({
+            ...enrichUnit(row.monitorObject),
+            areaName: row.areaName,
+            areaType: row.areaType,
+            entryExitCount: row.entryExitCount,
+            stopDurationSec: row.stopDurationSec,
+            stopDuration: row.stopDuration,
+          }));
+
+          const events = (rawReport.events || []).map((ev) => ({
+            ...enrichUnit(ev.monitorObject),
+            areaName: ev.areaName,
+            areaType: ev.areaType,
+            inTime: ev.inTime,
+            outTime: ev.outTime,
+            stopDurationSec: ev.stopDurationSec,
+            stopDuration: ev.stopDuration,
+            startAddress: ev.startAddress,
+            stopAddress: ev.stopAddress,
+          }));
+
+          const byArea = rawReport.byArea || [];
+          const areaOptions = byArea.map((a) => ({
+            areaName: a.areaName,
+            areaType: a.areaType,
+            entryExitCount: a.entryExitCount,
+          }));
+
+          const built = {
+            range: {
+              from: fromDate.toISOString(),
+              to: toDate.toISOString(),
+              chunkCount: rawReport.chunkCount || 1,
+            },
+            summary: rawReport.summary,
+            areaOptions,
+            byArea,
+            byDeviceArea,
+            events,
+          };
+
+          this._log('info', 'Geofence report fetched', {
+            durationMs: Date.now() - startedAt,
+            imeiCount: targetImeis.length,
+            chunkCount: built.range.chunkCount,
+            activeDevices: built.summary.activeDeviceCount,
+            areaCount: built.summary.areaCount,
+            totalEntriesExits: built.summary.totalEntriesExits,
+          });
+
+          this.geofenceQueryCache.delete(cacheKey);
+          this.geofenceQueryCache.set(cacheKey, { ts: Date.now(), data: built });
+          this._pruneGeofenceQueryCache();
+          return built;
+        })().finally(() => {
+          this.inFlightGeofenceQueries.delete(cacheKey);
+        });
+        this.inFlightGeofenceQueries.set(cacheKey, inflight);
+      }
+      baseData = await inflight;
+    }
+
+    const cleanArea = String(areaName || '').trim().toLowerCase();
+    if (!cleanArea) {
+      return baseData;
+    }
+
+    // Filter area secara instan dari hasil cache tanpa memanggil ulang MS06
+    const filteredByArea = baseData.byArea.filter(
+      (a) => a.areaName.toLowerCase() === cleanArea
+    );
+    const filteredByDeviceArea = baseData.byDeviceArea.filter(
+      (r) => r.areaName.toLowerCase() === cleanArea
+    );
+    const filteredEvents = baseData.events.filter(
+      (e) => e.areaName.toLowerCase() === cleanArea
+    );
+    const activeSet = new Set(
+      filteredByDeviceArea
+        .filter((r) => r.entryExitCount > 0)
+        .map((r) => (r.imei || r.trackerName).toLowerCase())
+    );
+    const totalEntriesExits = filteredByDeviceArea.reduce((s, r) => s + r.entryExitCount, 0);
+    const totalStopDurationSec = filteredByDeviceArea.reduce((s, r) => s + r.stopDurationSec, 0);
+
+    return {
+      range: baseData.range,
+      summary: {
+        activeDeviceCount: activeSet.size,
+        areaCount: filteredByArea.length,
+        totalEntriesExits,
+        totalStopDurationSec,
+        totalStopDuration: formatSecondsToHms(totalStopDurationSec),
+      },
+      areaOptions: baseData.areaOptions,
+      byArea: filteredByArea,
+      byDeviceArea: filteredByDeviceArea,
+      events: filteredEvents,
+    };
   }
 
   async syncValidationsFromMs06(alarms, { imeis, beginDate, endDate }) {

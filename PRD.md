@@ -1,7 +1,7 @@
 # MineSafeDrive — Product Requirements Document (PRD)
 
 > **Nama Produk:** **MineSafeDrive** — Fleet Safety & Fatigue Monitoring Command Center  
-> **Versi Spesifikasi:** 2.9 (Baseline Produksi Lengkap)  
+> **Versi Spesifikasi:** 2.10 (Baseline Produksi Lengkap)  
 > **Tanggal Pembaruan:** 2026-12-13  
 > **Status:** Implemented & Verified Baseline  
 > **Dokumen Pendamping:** [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) · [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) · [CHANGELOG.md](./CHANGELOG.md)
@@ -156,8 +156,11 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
   - Export CSV (`/api/reports/export.csv`): menyertakan kolom `Akun Pemilik` dan `Jaringan / Signal`, bebas teks upstream, nama file `minesafedrive-alarm-report-*.csv`.
   - Print / PDF (`window.print()` + `@media print`): **menyembunyikan Tabel Laporan Alarm Detail (`no-print`)**, mencetak seluruh grafik di atas, dan membuka penuh **seluruh baris Safety Scorecard Armada** tanpa clipping (`max-h-none`, header tabel berulang tiap halaman, `break-inside: avoid` per baris).
 - **Sub-Tab Trip Report Armada (`TripReportCard.tsx`):**
-  - Halaman **Reports & Analytics** menyediakan 2 Sub-Tab: **`Safety & Alarm Report`** dan **`Trip Report`** (lazy fetch per tab aktif agar tidak memboroskan request upstream; Print/PDF hanya mencetak tab aktif).
+  - Halaman **Reports & Analytics** menyediakan 3 Sub-Tab: **`Safety & Alarm Report`**, **`Trip Report`**, dan **`GeoFence Report`** (lazy fetch per tab aktif agar tidak memboroskan request upstream; Print/PDF hanya mencetak tab aktif).
   - Mengambil data perjalanan resmi (`Trip.Sum` & `Trip.SumDetail`, `limit=1` tanpa overhead `Trip.Detail`) dari `GET /Report/Base/Trip` melalui `/api/reports/trips` (dilindungi **IMEI batching** `30` unit/request, **Completed-Day SQLite Cache** `trip_daily_cache`, chunk ringan 2 hari + *adaptive split-on-timeout* hingga 31 hari, in-flight deduplication, & bounded `tripQueryCache`), menampilkan **5 KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), **Scatter Plot / Bubble Chart Skala 100+ Unit** (*Jarak Tempuh km vs Durasi Mengemudi jam*, ukuran bubble = jumlah trip, warna = akun pemilik/armada, garis diagonal batas keselamatan `35 km/h` & `50 km/h`, 3 pill zona kecepatan interaktif: *Safe Driving ≤35 km/h*, *Normal 35–50 km/h*, *High Speed ≥50 km/h*, mode `Semua / High Speed ≥50 / Top 25`, & toggle *Fokus Armada Normal*), tabel per unit *sortable*, serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
+- **Sub-Tab GeoFence Report (`GeofenceReportCard.tsx`):**
+  - Mengambil data resmi masuk/keluar GeoFence (`InOutArea.Sum`, `InOutArea.SumDetail`, & `InOutArea.Detail`) dari `GET /Report/Geofence/InOutArea` (dengan parameter query `account=<userId>` + header `X-Imeis` & `x-account`) melalui `/api/reports/geofence` (dilindungi **IMEI batching** `30` unit/request, auto-chunking ≤ 6 hari hingga 31 hari, *adaptive split-on-timeout*, in-flight deduplication, & bounded `geofenceQueryCache` dengan filter `areaName` instan dari cache).
+  - Menampilkan **4 KPI** (*Total Masuk / Keluar*, *Unit Aktif GeoFence*, *Area Terpantau*, *Total Durasi di Area*), **Grafik Aktivitas per Area GeoFence** (interaktif klik-untuk-filter area), **Tabel Ringkasan Unit × Area** *sortable*, **Tabel Riwayat Masuk / Keluar Kronologis** (waktu masuk/keluar, durasi di area `HH:MM:SS`, koordinat + link Google Maps, paginasi 50/halaman), dropdown filter **Semua Area GeoFence**, **Export GeoFence CSV** (`/api/reports/geofence/export.csv`, white-label `minesafedrive-geofence-report-*.csv`), serta Print/PDF penuh (`#sec-geofence-summary` & `#sec-geofence-events`).
 
 ### FR-08: Fleet Devices Inventory
 - Ringkasan status armada (Semua, Online, Offline, Driving, Parking, Expiring Soon/Expired).
@@ -201,7 +204,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 ### 5.2 Endpoint BFF Wajib (`/api/*` & `/sounds/*`)
 - **Auth:** `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout`
 - **Operasional:** `GET /api/health` (+ blok `diagnostics`), `POST /api/sync`, `GET /api/fleet`, `GET /api/alarms`, `PATCH /api/alarms/item/:alarmKey`, `POST /api/alarms/item/:alarmKey/validate`, `POST /api/alarms/bulk-acknowledge`, `POST /api/alarms/bulk-validate`, `GET /api/stream` (SSE)
-- **Reports:** `GET /api/reports/summary`, `GET /api/reports/export.csv`, `GET /api/reports/trips`, `GET /api/reports/trips/export.csv`
+- **Reports:** `GET /api/reports/summary`, `GET /api/reports/export.csv`, `GET /api/reports/trips`, `GET /api/reports/trips/export.csv`, `GET /api/reports/geofence`, `GET /api/reports/geofence/export.csv`
 - **Media & Sounds:** `GET /api/media/download`, `GET /sounds/manifest.json`, `GET /sounds/:filename`
 - **Custom Maps:** `GET /api/custom-maps`, `POST /api/custom-maps/upload/{init,chunk,complete}`, `DELETE /api/custom-maps/upload/:uploadId`, `PATCH /api/custom-maps/:id`, `DELETE /api/custom-maps/:id`, `GET /api/custom-maps/:id/tiles/:z/:x/:y.png`
 
@@ -212,6 +215,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 4. Timestamp OpenAPI dalam **UTC**, sedangkan Web API `/Location/GetAllLastLocations` dalam **UTC+8**.
 5. Raw alarm `/openapi/api/HistoryAlarm` menyimpan lokasi pada `rawAlarm.tracker_location` dan event code pada `rawAlarm.meitrackeventid ?? loc.alarm_id`.
 6. `GET /Report/Base/Trip`: wajib header `X-Imeis`, validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`), dan pencocokan unit menggunakan `monitor_object` (karena `imei` di `Trip.Detail` terenkripsi base64).
+7. `GET /Report/Geofence/InOutArea`: wajib parameter query `account=<userId>` (plain) + header `Authorization: Bearer`, `x-account`, dan `X-Imeis`; validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`); `InOutArea.Sum.rows[0].in_out_area_sum` bertipe string sehingga harus di-cast numerik, sedangkan `activeDeviceCount` dihitung dari unit unik beraktivitas (`entryExitCount > 0`).
 
 ---
 
@@ -232,7 +236,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **11 test suite / 37 skenario** lulus 100% mencakup:
+1. **Automated Test Suite (`npm test`):** Minimal **12 test suite / 41 skenario** lulus 100% mencakup:
    - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, & pemetaan severity 21 alarm aktif (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)
@@ -242,7 +246,8 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
    - Structured Logger redaction & `X-Request-Id` (`logger.test.js`)
    - Auto-chunking ≤ 6 hari, cap 31 hari, in-flight dedup, & bounded `queryCache` (`historyRangeGuardrails.test.js`)
    - Hierarki akun pemilik multi-owner & CSV kolom `Akun Pemilik` (`accountHierarchy.test.js`)
-   - Trip Report parser, `HH:MM:SS`, multi-chunk aggregation, in-flight dedup & white-label Trip CSV (`tripReport.test.js`)
+   - Trip Report parser, `HH:MM:SS`, multi-chunk aggregation, SQLite cache, in-flight dedup & white-label Trip CSV (`tripReport.test.js`)
+   - GeoFence In/Out Area parser, multi-chunk merge, `account` param, `areaName` filter & white-label GeoFence CSV (`geofenceReport.test.js`)
    - HTTP integration `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`)
 2. **Type Safety & Production Build:** `npm --prefix web run build` (`tsc --noEmit && vite build`) lulus dengan **0 error**.
 3. **White-Label Audit:** Nol kemunculan teks `MS06` / `Meitrack` atau URL server upstream di seluruh tampilan UI pengguna & output CSV.
@@ -256,7 +261,7 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
 
 ## 8. Out of Scope Saat Ini (Roadmap Fase Berikutnya)
 
-Fitur berikut **sengaja belum termasuk** pada baseline v2.9 dan dicadangkan untuk fase pengembangan lanjutan:
+Fitur berikut **sengaja belum termasuk** pada baseline v2.10 dan dicadangkan untuk fase pengembangan lanjutan:
 1. Migrasi ke multi-node High Availability (PostgreSQL + Redis session + S3/MinIO object storage).
 2. Integrasi webhook notifikasi eksternal (WhatsApp / Telegram / Email) untuk *Fatigue Escalation*.
 3. *Live Video Streaming* kamera MDVR (`rtmp://` / WebSocket DVR stream).
