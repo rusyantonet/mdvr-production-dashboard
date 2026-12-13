@@ -110,7 +110,7 @@ mdvr-production-dashboard/
 │   ├── ms06Client.js             # Klien MS06 OpenAPI + Web API (JWT), normalisasi device/alarm, event map
 │   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, shared ref-counted ProductionBridge per userId)
 │   ├── loginRateLimiter.js       # Multi-layer Anti-DDoS & Anti-Brute-Force Shield khusus POST /api/auth/login
-│   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow & custom_maps
+│   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow, custom_maps, & trip_daily_cache
 │   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder & LRU Tile Cache Pruner
 │   ├── devMediaCacheCleanup.js   # [DEV ONLY] Auto-hapus cache media > 1 hari (HAPUS SAAT DEPLOYMENT!)
 │   └── routes/
@@ -181,7 +181,7 @@ mdvr-production-dashboard/
             │   ├── SafetyScorecardTable.tsx     # Tabel interaktif Safety Scorecard Armada (badge risiko & klik filter unit)
             │   ├── DailyAlarmTrendCard.tsx      # LineChart Agregat Tren Alarm Harian (Total & Validasi / Per Kategori)
             │   ├── SpeedAnalyticsCard.tsx       # Average Speed Armada & Deteksi Overspeed (Per Unit / Tren Harian)
-            │   ├── TripReportCard.tsx           # Sub-tab Trip Report (5 KPI, grafik Mileage & Trip, tabel sortable + expandable Trip.Detail, Export CSV)
+            │   ├── TripReportCard.tsx           # Sub-tab Trip Report (5 KPI, Scatter/Bubble Chart Jarak vs Durasi + garis batas 35/50 km/h, tabel sortable, Export CSV)
             │   └── AlarmDetailTableCard.tsx     # Tabel detail alarm terpaginasi + link Google Maps + tombol Unduh CSV
             └── FleetView.tsx             # Tabel status detail seluruh armada dengan SignalBars & Jaringan / Signal resmi MS06
 ```
@@ -292,8 +292,8 @@ mdvr-production-dashboard/
   - Mode **Print / PDF** (`window.print()` + `@media print` di `web/src/index.css`) menyembunyikan **Tabel Laporan Alarm Detail** (`#sec-table` dengan `no-print`) dan membuka penuh seluruh baris unit pada **Safety Scorecard Armada** (`#sec-scorecard` tanpa clipping `max-h-80`, `thead` berulang per halaman dengan `table-header-group`, serta `break-inside: avoid` per baris).
 - **Sub-Tab Trip Report Armada (`TripReportCard.tsx` — `GET /api/reports/trips`):**
   - Halaman **Reports & Analytics** memiliki Sub-Tab **`Safety & Alarm Report`** | **`Trip Report`** sehingga masing-masing laporan tetap fokus, hemat request upstream (hanya memanggil endpoint tab aktif), dan **Print / PDF** mencetak laporan yang sedang aktif saja.
-  - Mengambil data resmi dari `GET /Report/Base/Trip` (headers `Authorization: Bearer`, `x-account`, `X-Imeis`) dengan **auto-chunking ≤ 6 hari** hingga maksimal 31 hari, in-flight deduplication (`inFlightTripQueries`), dan bounded `tripQueryCache` (TTL 2 menit, maks. 10 entri).
-  - Menampilkan **5 Kartu KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), grafik perbandingan *Mileage & Trip Count per Unit*, tabel per unit yang *sortable* (dilengkapi badge Akun Pemilik & **expandable rincian tiap perjalanan** dari `Trip.Detail` + link Google Maps Start/End), serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
+  - Mengambil data resmi dari `GET /Report/Base/Trip` (headers `Authorization: Bearer`, `x-account`, `X-Imeis`) dengan **IMEI Batching** (`MS06_TRIP_IMEI_BATCH_SIZE=30`, siap skala 100+ unit), **Completed-Day SQLite Cache** (`trip_daily_cache` di `workflow.db`, retensi 45 hari + *negative caching* unit 0-trip agar hari lampau dimuat instan < 10 ms), chunk ringan 2 hari (`MS06_TRIP_CHUNK_DAYS=2`), `limit=1` (`MS06_TRIP_DETAIL_LIMIT=1`), timeout `60 detik` (`MS06_TRIP_TIMEOUT_MS=60000`), **adaptive split-on-timeout**, in-flight deduplication (`inFlightTripQueries`), dan bounded `tripQueryCache`.
+  - Menampilkan **5 Kartu KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), **Scatter Plot / Bubble Chart Skala 100+ Unit** (*Perbandingan Jarak Tempuh km vs Durasi Mengemudi jam*, ukuran bubble = jumlah trip, warna = akun pemilik/armada, garis diagonal batas keselamatan tambang `35 km/h` & `50 km/h`, **3 Pill Zona Kecepatan Keselamatan interaktif**: *Safe Driving ≤35 km/h*, *Normal 35–50 km/h*, *High Speed ≥50 km/h*, mode `Semua / High Speed ≥50 / Top 25`, anti-overlap bubble adaptif, & toggle *Fokus Armada Normal* anti-distorsi outlier), tabel per unit yang *sortable*, serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
 
 ### 4.8 Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
 - **Basemap Switcher** persisten di `localStorage`: **Peta (OSM)**, **Satelit (Esri World Imagery + Label)**, **Dark (CARTO Raster Dark via `CARTO_API_KEY` di `.env`, dengan auto-fallback ke Esri World Dark Gray Canvas bila key kosong)** dengan **auto-fallback** jika CDN tile gagal/terblokir, plus tombol **Fit Semua Unit** dan **Fullscreen (`Esc` untuk keluar)**.
@@ -602,6 +602,12 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `MS06_HISTORY_CHUNK_DAYS` | `6` | Ukuran potongan jendela harian (≤ 6 hari) untuk auto-chunking query historis MS06 |
 | `MS06_HISTORY_CONCURRENCY` | `2` | Maksimal jumlah potongan jendela historis yang dipanggil paralel ke MS06 |
 | `MS06_HISTORY_TIMEOUT_MS` | `45000` | Timeout per potongan query historis (`HistoryAlarm` & `/Report/Alarm/Total`) dalam ms |
+| `MS06_TRIP_CHUNK_DAYS` | `2` | Ukuran potongan jendela harian Trip Report (`/Report/Base/Trip`) agar query ringan & bebas timeout |
+| `MS06_TRIP_CONCURRENCY` | `2` | Maksimal jumlah potongan Trip Report paralel ke MS06 |
+| `MS06_TRIP_TIMEOUT_MS` | `60000` | Timeout per potongan Trip Report sebelum memicu *adaptive split-on-timeout* (ms) |
+| `MS06_TRIP_DETAIL_LIMIT` | `1` | Batas minimal `Trip.Detail` (default `1` karena hanya `Trip.Sum` & `Trip.SumDetail` yang dipakai agar query cepat) |
+| `MS06_TRIP_IMEI_BATCH_SIZE` | `30` | Jumlah maksimal IMEI per request header `X-Imeis` untuk Trip Report (siap skala 100+ unit) |
+| `TRIP_DAILY_CACHE_RETENTION_DAYS` | `45` | Lama retensi cache harian `trip_daily_cache` di SQLite sebelum auto-prune (hari) |
 | `QUERY_CACHE_TTL_MS` | `120000` | Lama simpan cache query historis laporan di BFF (2 menit) |
 | `QUERY_CACHE_MAX_ENTRIES` | `10` | Jumlah maksimal entri rentang tanggal di `queryCache` per bridge |
 | `QUERY_CACHE_MAX_TOTAL_ALARMS` | `100000` | Batas total objek alarm di `queryCache` (eviksi FIFO otomatis untuk proteksi RAM) |
@@ -668,7 +674,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 11 berkas uji (34 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/cache/CSV (`tripReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 11 berkas uji (37 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/cache/CSV (`tripReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 

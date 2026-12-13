@@ -42,7 +42,7 @@ Meitrack MS06 Production Server (OpenAPI + Web API)
 ### Perintah Pengembangan & Testing
 - Build ulang frontend: `npm run build:web`
 - Dev server frontend (hot reload + proxy `/api` ke `:4000`): `npm run dev:web`
-- Jalankan seluruh unit & integration test (11 suite / 34 skenario): `npm test`
+- Jalankan seluruh unit & integration test (11 suite / 37 skenario): `npm test`
 
 ## Dokumentasi Proyek
 - [PRD.md](./PRD.md) — *Product Requirements Document* (spesifikasi produk, *domain invariants*, `FR-01..FR-12`, `NFR-01..NFR-06`, & *Acceptance Criteria* baseline v2.9)

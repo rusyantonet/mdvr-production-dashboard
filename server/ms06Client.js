@@ -225,7 +225,7 @@ function toFixedNum(val, digits = 2) {
 }
 
 function parseTripReportPayload(json) {
-  const empty = { sum: null, byDevice: [], detailsByDevice: new Map() };
+  const empty = { sum: null, byDevice: [] };
   if (!json || !Array.isArray(json.value)) return empty;
 
   const sumBlock = json.value.find((b) => b?.type === 'Trip.Sum');
@@ -246,33 +246,6 @@ function parseTripReportPayload(json) {
       })()
     : null;
 
-  const detailBlock = json.value.find((b) => b?.type === 'Trip.Detail');
-  const detailsByDevice = new Map();
-  if (Array.isArray(detailBlock?.device)) {
-    for (const dev of detailBlock.device) {
-      const name = String(dev?.monitor_object || '').trim();
-      if (!name) continue;
-      const key = name.toLowerCase();
-      const list = detailsByDevice.get(key) || [];
-      for (const r of Array.isArray(dev.rows) ? dev.rows : []) {
-        const durSec = parseHmsToSeconds(r.trip_time);
-        list.push({
-          startTime: String(r.start_time || '').trim(),
-          endTime: String(r.end_time || '').trim(),
-          tripMileageKm: toFixedNum(r.trip_mileage, 2),
-          odometerKm: r.mileage_total !== undefined && r.mileage_total !== null ? toFixedNum(r.mileage_total, 2) : null,
-          drivingDurationSec: durSec,
-          drivingDuration: formatSecondsToHms(durSec),
-          avgSpeedKmh: toFixedNum(r.ave_speed, 2),
-          maxSpeedKmh: toFixedNum(r.max_speed, 1),
-          startAddress: String(r.start_address || '').trim(),
-          stopAddress: String(r.stop_address || '').trim(),
-        });
-      }
-      detailsByDevice.set(key, list);
-    }
-  }
-
   const sumDetailBlock = json.value.find((b) => b?.type === 'Trip.SumDetail');
   const byDevice = [];
   if (Array.isArray(sumDetailBlock?.rows)) {
@@ -288,12 +261,11 @@ function parseTripReportPayload(json) {
         drivingDuration: formatSecondsToHms(durSec),
         avgSpeedKmh: toFixedNum(row.ave_speed, 2),
         maxSpeedKmh: toFixedNum(row.max_speed, 1),
-        trips: detailsByDevice.get(monitorObject.toLowerCase()) || [],
       });
     }
   }
 
-  return { sum, byDevice, detailsByDevice };
+  return { sum, byDevice };
 }
 
 function mergeTripReportChunks(chunks) {
@@ -314,17 +286,24 @@ function mergeTripReportChunks(chunks) {
     };
   }
 
-  // Untuk rentang tunggal (<= 6 hari), pertahankan persis angka agregasi resmi dari upstream
+  // Untuk rentang tunggal, pertahankan persis angka agregasi resmi dari upstream
   if (valid.length === 1) {
     const single = valid[0];
-    const byDevice = (single.byDevice || []).map((d) => ({
-      ...d,
-      trips: [...(d.trips || [])].sort((a, b) => b.startTime.localeCompare(a.startTime)),
-    }));
+    const byDevice = (single.byDevice || []).map((d) => ({ ...d }));
     const fallbackDurSec = byDevice.reduce((acc, d) => acc + d.drivingDurationSec, 0);
     const fallbackTrips = byDevice.reduce((acc, d) => acc + d.tripCount, 0);
     const fallbackMileage = toFixedNum(byDevice.reduce((acc, d) => acc + d.totalMileageKm, 0), 2);
     const fallbackMax = byDevice.reduce((m, d) => Math.max(m, d.maxSpeedKmh), 0);
+    let fallbackSpeedNum = 0;
+    let fallbackSpeedDen = 0;
+    for (const d of byDevice) {
+      if (d.drivingDurationSec > 0 && d.avgSpeedKmh > 0) {
+        fallbackSpeedNum += d.avgSpeedKmh * d.drivingDurationSec;
+        fallbackSpeedDen += d.drivingDurationSec;
+      }
+    }
+    const fallbackAvgSpeed =
+      fallbackSpeedDen > 0 ? toFixedNum(fallbackSpeedNum / fallbackSpeedDen, 2) : 0;
     const summary = single.sum
       ? {
           deviceCount: single.sum.deviceCount,
@@ -341,13 +320,13 @@ function mergeTripReportChunks(chunks) {
           totalMileageKm: fallbackMileage,
           drivingDurationSec: fallbackDurSec,
           drivingDuration: formatSecondsToHms(fallbackDurSec),
-          avgSpeedKmh: 0,
+          avgSpeedKmh: fallbackAvgSpeed,
           maxSpeedKmh: fallbackMax,
         };
     return { summary, byDevice, chunkCount: 1 };
   }
 
-  // Multi-chunk (> 6 hari hingga 31 hari): gabungkan per unit secara akurat + dedup Trip.Detail
+  // Multi-chunk: gabungkan 5 metrik ringkasan per unit secara akurat (tanpa overhead Trip.Detail)
   const mergedMap = new Map();
   for (const chunk of valid) {
     for (const dev of chunk.byDevice || []) {
@@ -364,7 +343,6 @@ function mergeTripReportChunks(chunks) {
           weightedSpeedDen: 0,
           tripWeightedSpeedNum: 0,
           tripWeightedSpeedDen: 0,
-          tripMap: new Map(),
         };
         mergedMap.set(key, acc);
       }
@@ -380,10 +358,6 @@ function mergeTripReportChunks(chunks) {
         acc.tripWeightedSpeedNum += dev.avgSpeedKmh * dev.tripCount;
         acc.tripWeightedSpeedDen += dev.tripCount;
       }
-      for (const t of dev.trips || []) {
-        const tKey = `${t.startTime}|${t.endTime}`;
-        if (!acc.tripMap.has(tKey)) acc.tripMap.set(tKey, t);
-      }
     }
   }
 
@@ -394,9 +368,6 @@ function mergeTripReportChunks(chunks) {
         : acc.tripWeightedSpeedDen > 0
         ? toFixedNum(acc.tripWeightedSpeedNum / acc.tripWeightedSpeedDen, 2)
         : 0;
-    const trips = Array.from(acc.tripMap.values()).sort((a, b) =>
-      b.startTime.localeCompare(a.startTime)
-    );
     return {
       monitorObject: acc.monitorObject,
       tripCount: acc.tripCount,
@@ -405,7 +376,6 @@ function mergeTripReportChunks(chunks) {
       drivingDuration: formatSecondsToHms(acc.drivingDurationSec),
       avgSpeedKmh,
       maxSpeedKmh: toFixedNum(acc.maxSpeedKmh, 1),
-      trips,
     };
   });
 
@@ -1461,26 +1431,44 @@ class Ms06Client {
     return result.json.value;
   }
 
-  // Ambil Trip Report resmi dari MS06 Web API (/Report/Base/Trip) dengan auto-chunking <= 6 hari
+  // Ambil Trip Report ringkasan (Trip.Sum & Trip.SumDetail) dari MS06 Web API (/Report/Base/Trip)
+  // Mendukung IMEI batching (skala 100+ unit), chunk ringan, dan adaptive split saat timeout
   async getTripReport({
     imeis,
     beginDate,
     endDate,
-    chunkDays = 6,
+    chunkDays = 2,
     concurrency = 2,
-    timeoutMs = 45000,
+    timeoutMs = 60000,
+    detailLimit = 1,
+    imeiBatchSize = 30,
   }) {
     if (!imeis || imeis.length === 0) {
       return mergeTripReportChunks([]);
     }
+    const safeLimit = Math.max(1, Math.min(100, Number(detailLimit) || 1));
+    const safeBatchSize = Math.max(5, Math.min(100, Number(imeiBatchSize) || 30));
+    const imeiBatches = [];
+    for (let i = 0; i < imeis.length; i += safeBatchSize) {
+      imeiBatches.push(imeis.slice(i, i + safeBatchSize));
+    }
     const windows = splitDateRange(beginDate, endDate, chunkDays);
+    const MIN_ADAPTIVE_SPAN_MS = 12 * 3600 * 1000;
+    const MAX_ADAPTIVE_DEPTH = 3;
 
-    const fetchWindow = async (win) => {
+    const tasks = [];
+    for (const win of windows) {
+      for (const batchImeis of imeiBatches) {
+        tasks.push({ win, batchImeis });
+      }
+    }
+
+    const fetchSingleWindow = async (win, batchImeis) => {
       const startStr = formatMs06LocalPlus8(win.beginDate);
       const endStr = formatMs06LocalPlus8(win.endDate);
       const url =
         `${this.baseUrl}/Report/Base/Trip` +
-        `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=5000&total=true`;
+        `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=${safeLimit}&total=true`;
 
       const exec = async (forceRefresh) => {
         const { token, sssid } = await this.ensureWebAuth(forceRefresh);
@@ -1489,7 +1477,7 @@ class Ms06Client {
           headers: {
             Authorization: `Bearer ${token}`,
             'x-account': sssid,
-            'X-Imeis': imeis.join(','),
+            'X-Imeis': batchImeis.join(','),
             Accept: 'application/json, text/plain, */*',
             language: 'en-us',
           },
@@ -1515,8 +1503,29 @@ class Ms06Client {
       return parseTripReportPayload(result.json);
     };
 
-    const chunkResults = await runWithConcurrency(windows, concurrency, fetchWindow);
-    return mergeTripReportChunks(chunkResults);
+    const fetchWindowAdaptive = async (win, batchImeis, depth = 0) => {
+      try {
+        return [await fetchSingleWindow(win, batchImeis)];
+      } catch (err) {
+        const isTimeout = /MS06_TIMEOUT|ETIMEDOUT|timeout/i.test(String(err?.message || ''));
+        const spanMs = win.endDate.getTime() - win.beginDate.getTime();
+        if (isTimeout && depth < MAX_ADAPTIVE_DEPTH && spanMs > MIN_ADAPTIVE_SPAN_MS) {
+          const midMs = Math.floor((win.beginDate.getTime() + win.endDate.getTime()) / 2);
+          const firstHalf = { beginDate: win.beginDate, endDate: new Date(midMs) };
+          const secondHalf = { beginDate: new Date(midMs + 1000), endDate: win.endDate };
+          const leftChunks = await fetchWindowAdaptive(firstHalf, batchImeis, depth + 1);
+          const rightChunks = await fetchWindowAdaptive(secondHalf, batchImeis, depth + 1);
+          return [...leftChunks, ...rightChunks];
+        }
+        throw err;
+      }
+    };
+
+    const nestedChunks = await runWithConcurrency(tasks, concurrency, (t) =>
+      fetchWindowAdaptive(t.win, t.batchImeis, 0)
+    );
+    const flatChunks = nestedChunks.flat();
+    return mergeTripReportChunks(flatChunks);
   }
 }
 

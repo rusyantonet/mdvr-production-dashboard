@@ -8,9 +8,86 @@ const {
   normalizeAlarm,
   isAllowedAlarmCategory,
   parseAccountHierarchy,
+  formatSecondsToHms,
+  mergeTripReportChunks,
+  runWithConcurrency,
 } = require('./ms06Client');
 const { config } = require('./config');
 const { isValidImageBuffer, isValidCachedImageFile } = require('./httpUtils');
+
+const COMPLETED_DAY_BUFFER_MS = 15 * 60 * 1000; // 15 menit setelah 23:59:59 lokal agar upload MDVR tertunda aman
+
+function pad2Local(n) {
+  return String(n).padStart(2, '0');
+}
+
+/**
+ * Memecah rentang [fromDate, toDate] menjadi:
+ * - completedDays: hari kalender penuh (00:00:00..23:59:59 lokal) yang sudah selesai >= 15 menit lalu (aman di-cache permanen)
+ * - liveWindows: potongan awal/akhir parsial atau hari berjalan yang tetap ditarik live dari MS06
+ */
+function decomposeRangeByCompletedDays(
+  fromDate,
+  toDate,
+  tzOffsetHours = config.TIMEZONE_OFFSET_HOURS,
+  nowMs = Date.now()
+) {
+  const fromMs = fromDate.getTime();
+  const toMs = toDate.getTime();
+  const offsetMs = (Number(tzOffsetHours) || 0) * 3600 * 1000;
+  const completedDays = [];
+
+  const localStart = new Date(fromMs + offsetMs);
+  let cursorUtc = Date.UTC(
+    localStart.getUTCFullYear(),
+    localStart.getUTCMonth(),
+    localStart.getUTCDate()
+  );
+
+  for (let i = 0; i < 366; i += 1) {
+    const dayStartMs = cursorUtc - offsetMs;
+    const dayEndMs = cursorUtc + 24 * 3600 * 1000 - 1000 - offsetMs; // 23:59:59 lokal
+    if (dayStartMs > toMs) break;
+
+    const coversStart = fromMs <= dayStartMs + 1000;
+    const coversEnd = toMs >= dayEndMs - 60 * 1000; // toleransi 23:59:00 dari DateTimeRangePicker
+    const isFinished = nowMs >= dayEndMs + COMPLETED_DAY_BUFFER_MS;
+
+    if (coversStart && coversEnd && isFinished) {
+      const d = new Date(cursorUtc);
+      const dayYmd = `${d.getUTCFullYear()}-${pad2Local(d.getUTCMonth() + 1)}-${pad2Local(d.getUTCDate())}`;
+      completedDays.push({
+        dayYmd,
+        beginDate: new Date(dayStartMs),
+        endDate: new Date(dayEndMs),
+      });
+    }
+    cursorUtc += 24 * 3600 * 1000;
+  }
+
+  if (completedDays.length === 0) {
+    return { completedDays: [], liveWindows: [{ beginDate: fromDate, endDate: toDate }] };
+  }
+
+  const liveWindows = [];
+  const firstCompletedStartMs = completedDays[0].beginDate.getTime();
+  const lastCompletedEndMs = completedDays[completedDays.length - 1].endDate.getTime();
+
+  if (fromMs + 1000 < firstCompletedStartMs) {
+    liveWindows.push({
+      beginDate: fromDate,
+      endDate: new Date(firstCompletedStartMs - 1000),
+    });
+  }
+  if (toMs > lastCompletedEndMs + 1000) {
+    liveWindows.push({
+      beginDate: new Date(lastCompletedEndMs + 1000),
+      endDate: toDate,
+    });
+  }
+
+  return { completedDays, liveWindows };
+}
 
 class ProductionBridge extends EventEmitter {
   constructor(client, workflowDb, options = {}) {
@@ -26,6 +103,15 @@ class ProductionBridge extends EventEmitter {
     this.historyChunkDays = options.historyChunkDays ?? config.MS06_HISTORY_CHUNK_DAYS;
     this.historyConcurrency = options.historyConcurrency ?? config.MS06_HISTORY_CONCURRENCY;
     this.historyTimeoutMs = options.historyTimeoutMs ?? config.MS06_HISTORY_TIMEOUT_MS;
+    this.tripChunkDays = options.tripChunkDays ?? config.MS06_TRIP_CHUNK_DAYS;
+    this.tripConcurrency = options.tripConcurrency ?? config.MS06_TRIP_CONCURRENCY;
+    this.tripTimeoutMs = options.tripTimeoutMs ?? config.MS06_TRIP_TIMEOUT_MS;
+    this.tripDetailLimit = options.tripDetailLimit ?? config.MS06_TRIP_DETAIL_LIMIT;
+    this.tripImeiBatchSize = options.tripImeiBatchSize ?? config.MS06_TRIP_IMEI_BATCH_SIZE;
+    this.tripDailyCacheRetentionDays =
+      options.tripDailyCacheRetentionDays ?? config.TRIP_DAILY_CACHE_RETENTION_DAYS;
+    this.timezoneOffsetHours = options.timezoneOffsetHours ?? config.TIMEZONE_OFFSET_HOURS;
+    this.lastTripDailyPruneAt = 0;
     this.queryCacheTtlMs = options.queryCacheTtlMs ?? config.QUERY_CACHE_TTL_MS;
     this.queryCacheMaxEntries = options.queryCacheMaxEntries ?? config.QUERY_CACHE_MAX_ENTRIES;
     this.queryCacheMaxTotalAlarms =
@@ -483,19 +569,187 @@ class ProductionBridge extends EventEmitter {
     let inflight = this.inFlightTripQueries.get(cacheKey);
     if (!inflight) {
       inflight = (async () => {
-        const rawReport = await this.client.getTripReport({
-          imeis: targetImeis,
-          beginDate: fromDate,
-          endDate: toDate,
-          chunkDays: this.historyChunkDays,
-          concurrency: this.historyConcurrency,
-          timeoutMs: this.historyTimeoutMs,
-        });
+        const startedAt = Date.now();
 
-        // Index perangkat berdasarkan trackerName (case-insensitive) untuk pengayaan IMEI & Akun Pemilik
+        // Index perangkat berdasarkan trackerName (case-insensitive) & IMEI
         const deviceByName = new Map();
+        const deviceByImei = new Map();
         for (const d of this.devices) {
+          if (d.imei) deviceByImei.set(String(d.imei), d);
           if (d.trackerName) deviceByName.set(String(d.trackerName).trim().toLowerCase(), d);
+        }
+        for (const [trImei, tr] of this.trackerMap.entries()) {
+          if (!deviceByImei.has(trImei)) {
+            const name = String(tr?.tracker_name || '').trim();
+            if (name && !deviceByName.has(name.toLowerCase())) {
+              deviceByName.set(name.toLowerCase(), {
+                imei: trImei,
+                trackerName: name,
+                trackerType: tr?.tracker_type_name || 'MD600',
+                online: false,
+              });
+            }
+          }
+        }
+
+        const supportsDailyCache =
+          this.workflowDb &&
+          typeof this.workflowDb.getTripDailyCache === 'function' &&
+          typeof this.workflowDb.upsertTripDailyCache === 'function';
+        const cacheUserId = String(this.client?.userId || 'default').trim().toLowerCase();
+
+        let rawReport;
+        let cachedDayCount = 0;
+        let fetchedDayCount = 0;
+        let liveWindowCount = 0;
+
+        if (supportsDailyCache) {
+          const { completedDays, liveWindows } = decomposeRangeByCompletedDays(
+            fromDate,
+            toDate,
+            this.timezoneOffsetHours,
+            Date.now()
+          );
+          liveWindowCount = liveWindows.length;
+          const allChunks = [];
+
+          if (completedDays.length > 0) {
+            const dayYmds = completedDays.map((d) => d.dayYmd);
+            const cachedMap = this.workflowDb.getTripDailyCache(cacheUserId, dayYmds, targetImeis);
+            const missingDayTasks = [];
+
+            for (const day of completedDays) {
+              const cachedByDevice = [];
+              const missingImeis = [];
+              for (const targetImei of targetImeis) {
+                const hit = cachedMap.get(`${day.dayYmd}|${targetImei}`);
+                if (hit) {
+                  if (hit.tripCount > 0) {
+                    const dev = deviceByImei.get(targetImei);
+                    cachedByDevice.push({
+                      monitorObject: dev?.trackerName || hit.trackerName || targetImei,
+                      tripCount: hit.tripCount,
+                      totalMileageKm: hit.totalMileageKm,
+                      drivingDurationSec: hit.drivingDurationSec,
+                      drivingDuration: formatSecondsToHms(hit.drivingDurationSec),
+                      avgSpeedKmh: hit.avgSpeedKmh,
+                      maxSpeedKmh: hit.maxSpeedKmh,
+                    });
+                  }
+                } else {
+                  missingImeis.push(targetImei);
+                }
+              }
+
+              if (cachedByDevice.length > 0) {
+                allChunks.push({ sum: null, byDevice: cachedByDevice });
+              }
+              if (missingImeis.length === 0) {
+                cachedDayCount += 1;
+              } else {
+                missingDayTasks.push({ day, missingImeis });
+              }
+            }
+
+            if (missingDayTasks.length > 0) {
+              fetchedDayCount = missingDayTasks.length;
+              const fetchedDayChunks = await runWithConcurrency(
+                missingDayTasks,
+                this.tripConcurrency,
+                async ({ day, missingImeis }) => {
+                  const dayReport = await this.client.getTripReport({
+                    imeis: missingImeis,
+                    beginDate: day.beginDate,
+                    endDate: day.endDate,
+                    chunkDays: 1,
+                    concurrency: 1,
+                    timeoutMs: this.tripTimeoutMs,
+                    detailLimit: this.tripDetailLimit,
+                    imeiBatchSize: this.tripImeiBatchSize,
+                  });
+
+                  const hitByImei = new Map();
+                  for (const row of dayReport.byDevice || []) {
+                    const dev = deviceByName.get(String(row.monitorObject || '').trim().toLowerCase());
+                    if (dev?.imei) {
+                      hitByImei.set(String(dev.imei), row);
+                    }
+                  }
+                  const rowsToSave = missingImeis.map((im) => {
+                    const dev = deviceByImei.get(im);
+                    const tr = this.trackerMap.get(im);
+                    const row = hitByImei.get(im);
+                    return {
+                      dayYmd: day.dayYmd,
+                      imei: im,
+                      trackerName: dev?.trackerName || tr?.tracker_name || row?.monitorObject || '',
+                      tripCount: row ? row.tripCount : 0,
+                      totalMileageKm: row ? row.totalMileageKm : 0,
+                      drivingDurationSec: row ? row.drivingDurationSec : 0,
+                      avgSpeedKmh: row ? row.avgSpeedKmh : 0,
+                      maxSpeedKmh: row ? row.maxSpeedKmh : 0,
+                    };
+                  });
+                  try {
+                    this.workflowDb.upsertTripDailyCache(cacheUserId, rowsToSave);
+                  } catch (err) {
+                    this._log('warn', 'Failed to persist trip_daily_cache', { err });
+                  }
+
+                  return { sum: dayReport.summary, byDevice: dayReport.byDevice || [] };
+                }
+              );
+              for (const ch of fetchedDayChunks) {
+                allChunks.push(ch);
+              }
+
+              if (
+                typeof this.workflowDb.pruneTripDailyCache === 'function' &&
+                Date.now() - this.lastTripDailyPruneAt >= 6 * 3600 * 1000
+              ) {
+                this.lastTripDailyPruneAt = Date.now();
+                try {
+                  this.workflowDb.pruneTripDailyCache(this.tripDailyCacheRetentionDays);
+                } catch (_) {}
+              }
+            }
+          }
+
+          if (liveWindows.length > 0) {
+            const liveChunks = await runWithConcurrency(
+              liveWindows,
+              this.tripConcurrency,
+              async (win) => {
+                const rep = await this.client.getTripReport({
+                  imeis: targetImeis,
+                  beginDate: win.beginDate,
+                  endDate: win.endDate,
+                  chunkDays: this.tripChunkDays,
+                  concurrency: this.tripConcurrency,
+                  timeoutMs: this.tripTimeoutMs,
+                  detailLimit: this.tripDetailLimit,
+                  imeiBatchSize: this.tripImeiBatchSize,
+                });
+                return { sum: rep.summary, byDevice: rep.byDevice || [] };
+              }
+            );
+            for (const ch of liveChunks) {
+              allChunks.push(ch);
+            }
+          }
+
+          rawReport = mergeTripReportChunks(allChunks);
+        } else {
+          rawReport = await this.client.getTripReport({
+            imeis: targetImeis,
+            beginDate: fromDate,
+            endDate: toDate,
+            chunkDays: this.tripChunkDays,
+            concurrency: this.tripConcurrency,
+            timeoutMs: this.tripTimeoutMs,
+            detailLimit: this.tripDetailLimit,
+            imeiBatchSize: this.tripImeiBatchSize,
+          });
         }
 
         const byDevice = (rawReport.byDevice || [])
@@ -516,7 +770,6 @@ class ProductionBridge extends EventEmitter {
               drivingDuration: row.drivingDuration,
               avgSpeedKmh: row.avgSpeedKmh,
               maxSpeedKmh: row.maxSpeedKmh,
-              trips: row.trips || [],
             };
           })
           .sort((a, b) => b.totalMileageKm - a.totalMileageKm || b.tripCount - a.tripCount);
@@ -530,6 +783,16 @@ class ProductionBridge extends EventEmitter {
           summary: rawReport.summary,
           byDevice,
         };
+
+        this._log('info', 'Trip report fetched', {
+          durationMs: Date.now() - startedAt,
+          imeiCount: targetImeis.length,
+          cachedDays: cachedDayCount,
+          fetchedDays: fetchedDayCount,
+          liveWindows: liveWindowCount,
+          activeDevices: byDevice.length,
+          tripCount: result.summary.tripCount,
+        });
 
         this.tripQueryCache.delete(cacheKey);
         this.tripQueryCache.set(cacheKey, { ts: Date.now(), data: result });
@@ -748,4 +1011,5 @@ class ProductionBridge extends EventEmitter {
 
 module.exports = {
   ProductionBridge,
+  decomposeRangeByCompletedDays,
 };

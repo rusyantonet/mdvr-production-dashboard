@@ -157,7 +157,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
   - Print / PDF (`window.print()` + `@media print`): **menyembunyikan Tabel Laporan Alarm Detail (`no-print`)**, mencetak seluruh grafik di atas, dan membuka penuh **seluruh baris Safety Scorecard Armada** tanpa clipping (`max-h-none`, header tabel berulang tiap halaman, `break-inside: avoid` per baris).
 - **Sub-Tab Trip Report Armada (`TripReportCard.tsx`):**
   - Halaman **Reports & Analytics** menyediakan 2 Sub-Tab: **`Safety & Alarm Report`** dan **`Trip Report`** (lazy fetch per tab aktif agar tidak memboroskan request upstream; Print/PDF hanya mencetak tab aktif).
-  - Mengambil data perjalanan resmi dari `GET /Report/Base/Trip` melalui `/api/reports/trips` (dilindungi auto-chunking ≤ 6 hari hingga 31 hari, in-flight deduplication, & bounded `tripQueryCache`), menampilkan **5 KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), grafik perbandingan *Mileage & Trip Count per Unit*, tabel per unit *sortable* dengan **expandable rincian per perjalanan** (`Trip.Detail` + link Google Maps), serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
+  - Mengambil data perjalanan resmi (`Trip.Sum` & `Trip.SumDetail`, `limit=1` tanpa overhead `Trip.Detail`) dari `GET /Report/Base/Trip` melalui `/api/reports/trips` (dilindungi **IMEI batching** `30` unit/request, **Completed-Day SQLite Cache** `trip_daily_cache`, chunk ringan 2 hari + *adaptive split-on-timeout* hingga 31 hari, in-flight deduplication, & bounded `tripQueryCache`), menampilkan **5 KPI** (*Trip Count*, *Total Mileage km*, *Driving Duration*, *Average Speed*, *Max Speed*), **Scatter Plot / Bubble Chart Skala 100+ Unit** (*Jarak Tempuh km vs Durasi Mengemudi jam*, ukuran bubble = jumlah trip, warna = akun pemilik/armada, garis diagonal batas keselamatan `35 km/h` & `50 km/h`, 3 pill zona kecepatan interaktif: *Safe Driving ≤35 km/h*, *Normal 35–50 km/h*, *High Speed ≥50 km/h*, mode `Semua / High Speed ≥50 / Top 25`, & toggle *Fokus Armada Normal*), tabel per unit *sortable*, serta **Export Trip CSV** (`/api/reports/trips/export.csv`).
 
 ### FR-08: Fleet Devices Inventory
 - Ringkasan status armada (Semua, Online, Offline, Driving, Parking, Expiring Soon/Expired).
@@ -232,7 +232,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **11 test suite / 34 skenario** lulus 100% mencakup:
+1. **Automated Test Suite (`npm test`):** Minimal **11 test suite / 37 skenario** lulus 100% mencakup:
    - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, & pemetaan severity 21 alarm aktif (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)

@@ -329,19 +329,6 @@ export interface ReportSummary {
   }>;
 }
 
-export interface TripDetailItem {
-  startTime: string;
-  endTime: string;
-  tripMileageKm: number;
-  odometerKm: number | null;
-  drivingDurationSec: number;
-  drivingDuration: string;
-  avgSpeedKmh: number;
-  maxSpeedKmh: number;
-  startAddress: string;
-  stopAddress: string;
-}
-
 export interface TripDeviceRow {
   imei: string;
   trackerName: string;
@@ -355,7 +342,6 @@ export interface TripDeviceRow {
   drivingDuration: string;
   avgSpeedKmh: number;
   maxSpeedKmh: number;
-  trips: TripDetailItem[];
 }
 
 export interface TripReportData {

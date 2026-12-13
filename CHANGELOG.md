@@ -4,7 +4,23 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.9.0] — 2026-12-13
+## [2.9.1] — 2026-12-13
+### Added
+- **Scatter Plot / Bubble Chart Keselamatan Kecepatan Armada (`TripReportCard.tsx`) Siap Skala 100+ Unit:**
+  - Mengganti bar chart Trip Report menjadi **Scatter / Bubble Chart** (*Sumbu X: Durasi Mengemudi jam*, *Sumbu Y: Total Jarak km*, *Ukuran bubble: Jumlah Trip*, *Warna: Akun Pemilik / Jenis Armada*).
+  - **Garis Diagonal Batas Kecepatan Tambang (`35 km/h` & `50 km/h`)** otomatis mengikuti skala domain grafik, dengan klasifikasi keselamatan: **Safe Driving (`≤ 35 km/h`)**, **Normal (`35–50 km/h`)**, dan **High Speed (`≥ 50 km/h`)**.
+  - **Kontrol Skala 100+ Unit:** 3 Pill Zona Kecepatan interaktif (*Safe Driving ≤35*, *Normal 35–50*, *High Speed ≥50*), mode tampilan grafik (`Semua` / `High Speed ≥50` / `Top 25`), pengurutan render bubble terbesar di belakang + ukuran/opacity adaptif (*anti-overlap*), label otomatis saat `≤ 25` unit, serta toggle **Fokus Armada Normal** untuk mencegah distorsi skala akibat 1 outlier jarak ekstrem.
+- **Backend Skala 100+ Unit & Percepatan Query Trip Report:**
+  - **Completed-Day SQLite Cache (`trip_daily_cache` di `server/workflowDb.js` + `decomposeRangeByCompletedDays()` di `server/productionBridge.js`):** menyimpan ringkasan trip harian untuk hari yang sudah selesai (`>= 15` menit lewat `23:59:59` lokal, termasuk *negative cache* unit 0-trip + auto-prune 45 hari) sehingga query ulang rentang 7–31 hari berjalan instan.
+  - **IMEI Batching (`MS06_TRIP_IMEI_BATCH_SIZE=30`)** dan **Adaptive Split-on-Timeout** di `server/ms06Client.js` (chunk ringan 2 hari, timeout 60s, `limit=1` tanpa overhead `Trip.Detail`).
+  - Penambahan 3 skenario uji baru di `tests/tripReport.test.js` (total **37/37** automated tests lulus).
+
+### Changed
+- Menghilangkan pemrosesan & sub-tabel `Trip.Detail` pada Trip Report agar fokus pada 5 metrik utama dengan payload & waktu respon MS06 jauh lebih ringan, serta menambahkan log durasi terstruktur (`Trip report fetched`).
+
+---
+
+## [2.9.0] — 2026-12-13 (`fdc2f39`)
 ### Added
 - **Trip Report Armada (`GET /Report/Base/Trip` → `/api/reports/trips` & `/api/reports/trips/export.csv`):**
   - Parser resmi `parseHmsToSeconds()`, `formatSecondsToHms()`, `parseTripReportPayload()`, `mergeTripReportChunks()`, serta `Ms06Client.getTripReport()` di `server/ms06Client.js` (auto-chunking ≤ 6 hari hingga 31 hari, concurrency 2, timeout 45s, toleran terhadap quirk `message: "falied"` dan pencocokan unit via `monitor_object`).

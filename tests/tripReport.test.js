@@ -3,12 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  Ms06Client,
   parseHmsToSeconds,
   formatSecondsToHms,
   parseTripReportPayload,
   mergeTripReportChunks,
 } = require('../server/ms06Client');
-const { ProductionBridge } = require('../server/productionBridge');
+const { ProductionBridge, decomposeRangeByCompletedDays } = require('../server/productionBridge');
+const { WorkflowDb } = require('../server/workflowDb');
 const { buildTripReportCsv } = require('../server/reportsEngine');
 
 test('tripReport: parseHmsToSeconds and formatSecondsToHms handle multi-hour durations', () => {
@@ -100,9 +102,9 @@ test('tripReport: parseTripReportPayload parses Trip.Sum, Trip.SumDetail, and Tr
 
   assert.equal(parsed.byDevice.length, 2);
   assert.equal(parsed.byDevice[0].monitorObject, 'BU141');
-  assert.equal(parsed.byDevice[0].trips.length, 1);
-  assert.equal(parsed.byDevice[0].trips[0].tripMileageKm, 12.87);
-  assert.equal(parsed.byDevice[0].trips[0].odometerKm, 4005.68);
+  assert.equal(parsed.byDevice[0].tripCount, 12);
+  assert.equal(parsed.byDevice[0].totalMileageKm, 133.04);
+  assert.equal(parsed.byDevice[0].trips, undefined);
 });
 
 test('tripReport: mergeTripReportChunks aggregates multi-chunk ranges accurately and deduplicates trips', () => {
@@ -199,7 +201,6 @@ test('tripReport: mergeTripReportChunks aggregates multi-chunk ranges accurately
   assert.equal(bu141.maxSpeedKmh, 61.5);
   // Duration-weighted average: (20 * 2h + 35 * 4h) / 6h = 180 / 6 = 30.0
   assert.equal(bu141.avgSpeedKmh, 30);
-  assert.equal(bu141.trips.length, 2); // deduplicated!
   assert.equal(merged.summary.tripCount, 12);
   assert.equal(merged.summary.totalMileageKm, 250.75);
   assert.equal(merged.summary.avgSpeedKmh, 30);
@@ -295,4 +296,208 @@ test('tripReport: ProductionBridge.fetchTripReportForRange enforces 31d cap, ded
   assert.ok(csv.includes('Unit,Akun Pemilik,IMEI,Trip Count,Total Mileage (km),Driving Duration,Average Speed (km/h),Max Speed (km/h)'));
   assert.ok(csv.includes('BU089,amman; satnetcom,867934084050001,10,144.29,04:10:15,30.56,54'));
   assert.equal(/ms06|meitrack/i.test(csv), false);
+});
+
+test('tripReport: Ms06Client.getTripReport uses compact limit and adaptively splits timed-out chunks', async () => {
+  const client = new Ms06Client({
+    baseUrl: 'https://example.invalid',
+    userId: 'demo',
+    password: 'secret',
+  });
+  client.ensureWebAuth = async () => ({ token: 'tok', sssid: 'acct' });
+
+  const requestedUrls = [];
+  client._request = async (url) => {
+    requestedUrls.push(url);
+    assert.ok(url.includes('limit=1'), 'must use minimal detailLimit=1');
+    // Simulasikan timeout bila jendela pertama masih > 1 hari (2026-12-01..2026-12-03)
+    if (url.includes('startTime=2026-12-01+08:00:00') && url.includes('endTime=2026-12-03+08:00:00')) {
+      throw new Error('MS06_TIMEOUT: /Report/Base/Trip');
+    }
+    return {
+      status: 200,
+      body: Buffer.from(
+        JSON.stringify({
+          state: true,
+          value: [
+            {
+              type: 'Trip.SumDetail',
+              rows: [
+                {
+                  monitor_object: 'BU141',
+                  trip_num: 3,
+                  trip_mileage_sum: 40.5,
+                  trip_time: '1:00:00',
+                  ave_speed: 30,
+                  max_speed: 55,
+                },
+              ],
+            },
+          ],
+        })
+      ),
+    };
+  };
+
+  const report = await client.getTripReport({
+    imeis: ['867934084053448'],
+    beginDate: new Date('2026-12-01T00:00:00.000Z'),
+    endDate: new Date('2026-12-03T00:00:00.000Z'),
+    chunkDays: 2,
+    concurrency: 1,
+    timeoutMs: 60000,
+    detailLimit: 1,
+  });
+
+  // 1 percobaan 2-hari (timeout) + 2 sub-jendela 1-hari (sukses) = 3 request
+  assert.equal(requestedUrls.length, 3);
+  assert.equal(report.chunkCount, 2);
+  assert.equal(report.summary.tripCount, 6);
+  assert.equal(report.summary.totalMileageKm, 81);
+  assert.equal(report.summary.drivingDuration, '02:00:00');
+});
+
+test('tripReport: Ms06Client.getTripReport batches 100+ IMEIs into safe X-Imeis chunks', async () => {
+  const client = new Ms06Client({
+    baseUrl: 'https://example.invalid',
+    userId: 'demo',
+    password: 'secret',
+  });
+  client.ensureWebAuth = async () => ({ token: 'tok', sssid: 'acct' });
+
+  const batchSizes = [];
+  client._request = async (_url, opts) => {
+    const headerImeis = String(opts.headers['X-Imeis'] || '').split(',').filter(Boolean);
+    batchSizes.push(headerImeis.length);
+    return {
+      status: 200,
+      body: Buffer.from(
+        JSON.stringify({
+          state: true,
+          value: [
+            {
+              type: 'Trip.SumDetail',
+              rows: [
+                {
+                  monitor_object: `UNIT-${headerImeis[0]}`,
+                  trip_num: 2,
+                  trip_mileage_sum: 25,
+                  trip_time: '0:30:00',
+                  ave_speed: 50,
+                  max_speed: 60,
+                },
+              ],
+            },
+          ],
+        })
+      ),
+    };
+  };
+
+  const imeis = Array.from({ length: 65 }, (_, i) => `86793408405${String(i).padStart(4, '0')}`);
+  const report = await client.getTripReport({
+    imeis,
+    beginDate: new Date('2026-12-12T00:00:00.000Z'),
+    endDate: new Date('2026-12-12T12:00:00.000Z'),
+    chunkDays: 2,
+    concurrency: 2,
+    imeiBatchSize: 30,
+  });
+
+  assert.deepEqual(batchSizes.sort((a, b) => b - a), [30, 30, 5]);
+  assert.equal(report.byDevice.length, 3);
+  assert.equal(report.summary.tripCount, 6);
+  assert.equal(report.summary.totalMileageKm, 75);
+});
+
+test('tripReport: Completed-Day SQLite cache serves past days instantly and caches 0-trip units', async () => {
+  // Verifikasi decomposeRangeByCompletedDays (WITA UTC+8)
+  const from = new Date('2026-12-10T00:00:00+08:00');
+  const to = new Date('2026-12-12T14:00:00+08:00');
+  const nowMs = new Date('2026-12-12T14:05:00+08:00').getTime();
+  const dec = decomposeRangeByCompletedDays(from, to, 8, nowMs);
+  assert.deepEqual(
+    dec.completedDays.map((d) => d.dayYmd),
+    ['2026-12-10', '2026-12-11']
+  );
+  assert.equal(dec.liveWindows.length, 1);
+
+  const db = new WorkflowDb(':memory:');
+  let upstreamCalls = 0;
+  const fakeClient = {
+    userId: 'satnetcom',
+    async getTripReport({ imeis }) {
+      upstreamCalls += 1;
+      // Hanya BU141 punya trip; BU089 0 trip (tetap harus di-negative-cache)
+      const rows = imeis.includes('111')
+        ? [
+            {
+              monitorObject: 'BU141',
+              tripCount: 4,
+              totalMileageKm: 60,
+              drivingDurationSec: 7200,
+              drivingDuration: '02:00:00',
+              avgSpeedKmh: 30,
+              maxSpeedKmh: 55,
+            },
+          ]
+        : [];
+      return {
+        chunkCount: 1,
+        summary: {
+          deviceCount: rows.length,
+          tripCount: rows.length ? 4 : 0,
+          totalMileageKm: rows.length ? 60 : 0,
+          drivingDurationSec: rows.length ? 7200 : 0,
+          drivingDuration: rows.length ? '02:00:00' : '00:00:00',
+          avgSpeedKmh: rows.length ? 30 : 0,
+          maxSpeedKmh: rows.length ? 55 : 0,
+        },
+        byDevice: rows,
+      };
+    },
+  };
+
+  const bridge = new ProductionBridge(fakeClient, db, {
+    timezoneOffsetHours: 8,
+    tripConcurrency: 1,
+    queryCacheTtlMs: 1, // Paksa memory queryCache segera expire agar SQLite daily cache benar-benar diuji
+  });
+  bridge.trackerMap.set('111', { sn_imei_id: '111', tracker_name: 'BU141' });
+  bridge.trackerMap.set('222', { sn_imei_id: '222', tracker_name: 'BU089' });
+  bridge.devices = [
+    { imei: '111', trackerName: 'BU141', trackerType: 'MD600', online: true, ownerAccounts: ['amman'], primaryOwner: 'amman' },
+    { imei: '222', trackerName: 'BU089', trackerType: 'MD600', online: false, ownerAccounts: ['amman'], primaryOwner: 'amman' },
+  ];
+
+  // Load 1 (2 hari lampau: 2026-12-01..2026-12-02) -> memanggil upstream 2x (1x/hari) lalu simpan ke SQLite
+  const first = await bridge.fetchTripReportForRange({
+    from: '2026-12-01T00:00:00+08:00',
+    to: '2026-12-02T23:59:59+08:00',
+  });
+  assert.equal(upstreamCalls, 2);
+  assert.equal(first.summary.tripCount, 8);
+  assert.equal(first.summary.totalMileageKm, 120);
+  assert.equal(first.summary.avgSpeedKmh, 30);
+
+  // Tunggu > 5ms agar in-memory tripQueryCache expire, lalu load ulang -> HARUS 0 panggilan upstream (100% SQLite hit!)
+  await new Promise((r) => setTimeout(r, 10));
+  const second = await bridge.fetchTripReportForRange({
+    from: '2026-12-01T00:00:00+08:00',
+    to: '2026-12-02T23:59:59+08:00',
+  });
+  assert.equal(upstreamCalls, 2, 'completed days must be served from SQLite cache without calling upstream');
+  assert.equal(second.summary.tripCount, 8);
+  assert.equal(second.summary.totalMileageKm, 120);
+  assert.equal(second.summary.avgSpeedKmh, 30);
+
+  // Verifikasi single cached day juga menghitung avgSpeedKmh dengan benar
+  const singleDay = await bridge.fetchTripReportForRange({
+    from: '2026-12-01T00:00:00+08:00',
+    to: '2026-12-01T23:59:59+08:00',
+  });
+  assert.equal(upstreamCalls, 2);
+  assert.equal(singleDay.summary.avgSpeedKmh, 30);
+
+  db.close();
 });

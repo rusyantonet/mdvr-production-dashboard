@@ -53,6 +53,22 @@ class WorkflowDb {
       );
 
       CREATE INDEX IF NOT EXISTS idx_custom_maps_user ON custom_maps (user_id, z_order);
+
+      CREATE TABLE IF NOT EXISTS trip_daily_cache (
+        user_id TEXT NOT NULL,
+        day_ymd TEXT NOT NULL,
+        imei TEXT NOT NULL,
+        tracker_name TEXT NOT NULL DEFAULT '',
+        trip_count INTEGER NOT NULL DEFAULT 0,
+        total_mileage_km REAL NOT NULL DEFAULT 0,
+        driving_duration_sec INTEGER NOT NULL DEFAULT 0,
+        avg_speed_kmh REAL NOT NULL DEFAULT 0,
+        max_speed_kmh REAL NOT NULL DEFAULT 0,
+        cached_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, day_ymd, imei)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_trip_daily_user_day ON trip_daily_cache (user_id, day_ymd);
     `);
 
     // Migrasi aman kolom validasi MS06 (True/False Alarm) untuk DB yang sudah ada
@@ -76,6 +92,21 @@ class WorkflowDb {
         validation = excluded.validation,
         ms06_synced_at = excluded.ms06_synced_at,
         updated_at = excluded.updated_at
+    `);
+    this.stmtUpsertTripDaily = this.db.prepare(`
+      INSERT INTO trip_daily_cache (
+        user_id, day_ymd, imei, tracker_name, trip_count,
+        total_mileage_km, driving_duration_sec, avg_speed_kmh, max_speed_kmh, cached_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, day_ymd, imei) DO UPDATE SET
+        tracker_name = excluded.tracker_name,
+        trip_count = excluded.trip_count,
+        total_mileage_km = excluded.total_mileage_km,
+        driving_duration_sec = excluded.driving_duration_sec,
+        avg_speed_kmh = excluded.avg_speed_kmh,
+        max_speed_kmh = excluded.max_speed_kmh,
+        cached_at = excluded.cached_at
     `);
   }
 
@@ -400,6 +431,82 @@ class WorkflowDb {
       .prepare(`DELETE FROM custom_maps WHERE id = ? AND user_id = ?`)
       .run(existing.id, existing.userId);
     return existing;
+  }
+
+  getTripDailyCache(userId, dayYmds, imeis) {
+    const map = new Map(); // `${dayYmd}|${imei}` -> row
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!cleanUser || !Array.isArray(dayYmds) || dayYmds.length === 0) return map;
+    if (!Array.isArray(imeis) || imeis.length === 0) return map;
+
+    const dayPlaceholders = dayYmds.map(() => '?').join(',');
+    const batchSize = 250;
+    for (let i = 0; i < imeis.length; i += batchSize) {
+      const imeiSlice = imeis.slice(i, i + batchSize);
+      const imeiPlaceholders = imeiSlice.map(() => '?').join(',');
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM trip_daily_cache
+           WHERE user_id = ?
+             AND day_ymd IN (${dayPlaceholders})
+             AND imei IN (${imeiPlaceholders})`
+        )
+        .all(cleanUser, ...dayYmds, ...imeiSlice);
+      for (const r of rows) {
+        map.set(`${r.day_ymd}|${r.imei}`, {
+          dayYmd: r.day_ymd,
+          imei: r.imei,
+          trackerName: r.tracker_name || '',
+          tripCount: Number(r.trip_count) || 0,
+          totalMileageKm: Number(r.total_mileage_km) || 0,
+          drivingDurationSec: Number(r.driving_duration_sec) || 0,
+          avgSpeedKmh: Number(r.avg_speed_kmh) || 0,
+          maxSpeedKmh: Number(r.max_speed_kmh) || 0,
+          cachedAt: r.cached_at,
+        });
+      }
+    }
+    return map;
+  }
+
+  upsertTripDailyCache(userId, rows) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!cleanUser || !Array.isArray(rows) || rows.length === 0) return 0;
+    const now = new Date().toISOString();
+    let count = 0;
+    this.db.exec('BEGIN');
+    try {
+      for (const r of rows) {
+        if (!r?.dayYmd || !r?.imei) continue;
+        this.stmtUpsertTripDaily.run(
+          cleanUser,
+          String(r.dayYmd),
+          String(r.imei),
+          String(r.trackerName || ''),
+          Math.max(0, Math.round(Number(r.tripCount) || 0)),
+          Number(r.totalMileageKm) || 0,
+          Math.max(0, Math.round(Number(r.drivingDurationSec) || 0)),
+          Number(r.avgSpeedKmh) || 0,
+          Number(r.maxSpeedKmh) || 0,
+          now
+        );
+        count += 1;
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    return count;
+  }
+
+  pruneTripDailyCache(maxAgeDays = 45) {
+    const days = Math.max(7, Number(maxAgeDays) || 45);
+    const cutoff = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const res = this.db
+      .prepare(`DELETE FROM trip_daily_cache WHERE day_ymd < ?`)
+      .run(cutoff);
+    return Number(res?.changes || 0);
   }
 
   close() {
