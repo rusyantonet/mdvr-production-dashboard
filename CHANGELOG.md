@@ -4,7 +4,23 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.8.0] — 2026-12-13
+## [2.8.1] — 2026-12-13
+### Changed
+- **Kalibrasi Pemetaan Severity Alarm (`server/ms06Client.js`):**
+  - `#650` (`PEDESTRIAN_COLLISION` / ADAS PCW): `critical` → **`high`**
+  - `#670` (`BSD_BEHIND` / BSD Belakang): `critical` → **`high`**
+  - `#651` (`LANE_DEPARTURE_LEFT` / ADAS LDW Kiri): `high` → **`medium`**
+  - `#652` (`LANE_DEPARTURE_RIGHT` / ADAS LDW Kanan): `high` → **`medium`**
+  - `#656` (`SMOKING` / DMS Merokok): `medium` → **`low`**
+  - `#669` (`BSD_FRONT` / BSD Depan): `medium` → **`low`**
+- Menyelaraskan seluruh dokumen proyek (`PRD.md`, `ARCHITECTURE_DECISIONS.md`, `DEVELOPER_DOCUMENTATION.md`, `README.md`, `CHANGELOG.md`) ke baseline **v2.8**.
+
+### Added
+- Menambahkan unit test `getAlarmSeverity maps all active safety alarms accurately` di `tests/ms06Client.test.js` (total **30/30** automated tests lulus).
+
+---
+
+## [2.8.0] — 2026-12-13 (`310cc8b`)
 ### Added
 - **Custom Modern Dropdown (`SelectDropdown.tsx`):** Mengganti seluruh **16 `<select>` native** di platform (`FleetStatusPanel`, `LiveAlarmFeedPanel`, `ReportsFilterToolbar`, `FleetView`, dan pemilih jam/menit `DateTimeRangePicker`) dengan komponen popover modern berbasis `ReactDOM.createPortal` (`z-[55]`), auto-flip vertikal & clamp horizontal, animasi `.animate-dropdown-in`, *active-state highlight* + tombol quick-clear (`×`), indikator dot warna & pill badge, indentasi hierarki akun pemilik, pencarian otomatis (≥ 8 opsi, ramah perangkat sentuh), serta navigasi keyboard penuh (`↑`/`↓`/`Home`/`End`/`Enter`/`Esc`).
 - **Info Pemilik Akun di `AlarmDetailDrawer.tsx`:** Menampilkan baris `Pemilik:` beserta badge akun pemilik (mendukung unit *multi-owner*) langsung di header drawer agar selalu terlihat selama inspeksi & *Review Mode*.

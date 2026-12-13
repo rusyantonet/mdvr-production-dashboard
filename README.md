@@ -1,39 +1,51 @@
-# MDVR Production Dashboard & Safety Reporting (Meitrack MS06 OpenAPI)
+# MineSafeDrive — Fleet Safety & Fatigue Monitoring Dashboard
 
-Project web dashboard & reporting standalone yang terhubung langsung ke server production **Meitrack MS06 OpenAPI** melalui Backend-for-Frontend (BFF) Proxy Node.js.
+Platform web monitoring keselamatan armada (*Control Room 24/7*, *Reports & Analytics*, *Fleet Inventory*, & *Multi-Layer Custom GeoTIFF Map*) berbasis **Node.js BFF + SQLite WAL + React 19 SPA + PWA** yang terhubung secara realtime ke server produksi **Meitrack MS06**.
 
-## Arsitektur
+## Arsitektur Ringkas
 
 ```text
-Browser (React 19 + TS + Tailwind v4 + Recharts + Leaflet)
-   │  REST API + SSE (/api/stream) + Cached Media Proxy
+Browser / PWA (React 19 + TypeScript + Tailwind v4 + Recharts + Leaflet)
+   │  REST API + SSE (/api/stream) + Chunked GeoTIFF Upload + XYZ Tiles + Media Proxy
    ▼
-Node.js BFF Server (server/index.js — port 4000)
-   ├── Auto Login & Token Refresh (/openapi/api/Login)
-   ├── Background Poller 15s (Tracker + LastLocation + HistoryAlarm -> SSE Push)
-   ├── SQLite Workflow DB (data/workflow.db — ACK / Resolve / Catatan Operator)
-   └── Media Proxy & Cache (cache/media — Foto JPG & Auto-Transcode Video via ffmpeg)
-   │  HTTPS (Server-side, aman tanpa expose kredensial ke browser)
+Node.js BFF Server (server/index.js — port 4000, Node.js >= 22.5)
+   ├── Multi-Account SessionManager (Shared Ref-Counted Bridge + Anti-DDoS Login Shield)
+   ├── Background Poller 15s (Fleet + Account Hierarchy + Rolling 24h Alarms + 2-Way Sync)
+   ├── SQLite WAL DB (data/workflow.db — Alarm Workflow/Validation & Custom Maps per User)
+   ├── Custom GeoTIFF/COG Engine (Dynamic XYZ PNG Tiles + LRU Cache Pruner)
+   └── Media Proxy & Bounded FFmpeg Transcoder (.avmsg -> .mp4, max 2 concurrent)
+   │  HTTPS (Server-side, white-label penuh, tanpa mengekspos kredensial/URL upstream)
    ▼
-Production Server Meitrack MS06 OpenAPI
+Meitrack MS06 Production Server (OpenAPI + Web API)
 ```
 
 ## Cara Menjalankan
 
-1. Pastikan `.env` sudah terisi alamat server MS06 (template di `.env.example`):
+1. Salin `.env.example` menjadi `.env` dan sesuaikan konfigurasi:
    ```env
    MS06_BASE_URL=https://msd.snctechnologies.com:37495
    MS06_STRICT_SSL=false
    PORT=4000
    ```
-2. Jalankan server production (menyajikan API + Web Dashboard sekaligus di port `4000`):
-   ```powershell
-   cd C:\Users\rusya\develop\mdvr-production-dashboard
+2. Install dependency & build frontend:
+   ```bash
+   npm install
+   npm run install:web
+   npm run build:web
+   ```
+3. Jalankan server (menyajikan API + Web Dashboard sekaligus di port `4000`):
+   ```bash
    npm start
    ```
-3. Buka browser ke **`http://localhost:4000`** lalu **login menggunakan akun MS06 masing-masing** — setiap akun memiliki sesi `HttpOnly` cookie, data armada, alarm, media, dan laporan yang terisolasi sesuai hak akses akun di server production.
+4. Buka **`http://localhost:4000`** lalu login menggunakan akun masing-masing.
 
-### Perintah Pengembangan
+### Perintah Pengembangan & Testing
 - Build ulang frontend: `npm run build:web`
-- Dev server frontend (hot reload + proxy ke `:4000`): `npm run dev:web`
+- Dev server frontend (hot reload + proxy `/api` ke `:4000`): `npm run dev:web`
+- Jalankan seluruh unit & integration test (10 suite / 30 skenario): `npm test`
 
+## Dokumentasi Proyek
+- [PRD.md](./PRD.md) — *Product Requirements Document* (spesifikasi produk, *domain invariants*, `FR-01..FR-12`, `NFR-01..NFR-06`, & *Acceptance Criteria* baseline v2.8)
+- [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) — Dokumentasi handover teknis lengkap (arsitektur, ERD, referensi API, `.env`, checklist deployment, & sizing server)
+- [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) — *Architecture Decision Records* (ADR-001 s.d. ADR-012: *reasoning* & *trade-off* keputusan teknis/operasional)
+- [CHANGELOG.md](./CHANGELOG.md) — Riwayat perubahan setiap rilis (*Keep a Changelog*)

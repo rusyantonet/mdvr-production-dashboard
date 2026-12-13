@@ -1,7 +1,7 @@
 # MineSafeDrive — Product Requirements Document (PRD)
 
 > **Nama Produk:** **MineSafeDrive** — Fleet Safety & Fatigue Monitoring Command Center  
-> **Versi Spesifikasi:** 2.7 (Baseline Produksi Lengkap)  
+> **Versi Spesifikasi:** 2.8 (Baseline Produksi Lengkap)  
 > **Tanggal Pembaruan:** 2026-12-13  
 > **Status:** Implemented & Verified Baseline  
 > **Dokumen Pendamping:** [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) · [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) · [CHANGELOG.md](./CHANGELOG.md)
@@ -63,6 +63,11 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
    - Angka utama = total kejadian 24 jam (`critical` / `overspeed`), sub-label = breakdown `open · ditangani` (dan puncak kecepatan untuk Overspeed), klik kartu = memfilter seluruh alarm `severity === 'critical'` atau `category === 'OVERSPEED'` sambil mereset sub-filter bentrok.
 9. **Isolasi Data Multi-Account Ketat:**
    - Setiap sesi login terisolasi penuh untuk daftar unit, alarm, media MDVR (`403` jika IMEI bukan milik sesi aktif), dan custom GeoTIFF (`user_id = session.userId`).
+10. **Pemetaan Resmi Severity Alarm (`getAlarmSeverity()` — 21 Alarm Aktif):**
+   - **`critical` (4):** `#657` (`FATIGUE_LEVEL1`), `#661` (`CAMERA_COVERED`), `#662` (`IR_BLOCK`), `#673` (`FATIGUE_LEVEL2`).
+   - **`high` (9):** `#19` (`SPEEDING`), `#648` (`FORWARD_COLLISION`), `#650` (`PEDESTRIAN_COLLISION`), `#653` (`TOO_CLOSE_VEHICLE_AHEAD`), `#655` (`PHONE_CALL`), `#663` (`SEATBELT_NOT_BUCKLED`), `#670` (`BSD_BEHIND`), `#671` (`BSD_LEFT`), `#672` (`BSD_RIGHT`).
+   - **`medium` (5):** `#651` (`LANE_DEPARTURE_LEFT`), `#652` (`LANE_DEPARTURE_RIGHT`), `#658` (`YAWNING`), `#659` (`DISTRACTED_DRIVING`), `#660` (`DRIVER_OFF_POSITION`).
+   - **`low` (3 + fallback):** `#647` (`FACE_ID_ALARM`), `#656` (`SMOKING`), `#669` (`BSD_FRONT`), serta kode fallback lain di rentang kategori aktif.
 
 ---
 
@@ -223,8 +228,8 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **10 test suite / 29 skenario** lulus 100% mencakup:
-   - Klasifikasi 4 kategori keselamatan & BSD > DMS precedence (`ms06Client.test.js`)
+1. **Automated Test Suite (`npm test`):** Minimal **10 test suite / 30 skenario** lulus 100% mencakup:
+   - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, & pemetaan severity 21 alarm aktif (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)
    - Shared `SessionManager` & password security invariant (`sessionManager.test.js`)
@@ -246,7 +251,7 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
 
 ## 8. Out of Scope Saat Ini (Roadmap Fase Berikutnya)
 
-Fitur berikut **sengaja belum termasuk** pada baseline v2.7 dan dicadangkan untuk fase pengembangan lanjutan:
+Fitur berikut **sengaja belum termasuk** pada baseline v2.8 dan dicadangkan untuk fase pengembangan lanjutan:
 1. Migrasi ke multi-node High Availability (PostgreSQL + Redis session + S3/MinIO object storage).
 2. Integrasi webhook notifikasi eksternal (WhatsApp / Telegram / Email) untuk *Fatigue Escalation*.
 3. *Live Video Streaming* kamera MDVR (`rtmp://` / WebSocket DVR stream).

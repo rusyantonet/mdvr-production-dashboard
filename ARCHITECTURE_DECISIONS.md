@@ -125,9 +125,14 @@ Unit MDVR menghasilkan lebih dari 100 kode event (termasuk status teknis seperti
 3. **Fatigue Escalation** hanya menghitung kode **`657` (Fatigue Level 1)** dan **`673` (Fatigue Level 2)** dengan `validation !== 'false_alarm'`, terpicu bila **`>= 2` kejadian dalam `30` menit**.
 4. **Konsistensi Terminologi:** Analitik kategori DMS selalu menggunakan istilah **DMS**, tidak dicampuradukkan dengan "Fatigue/Kantuk" karena DMS juga mencakup telepon, merokok, distraksi, dan sabuk pengaman.
 5. **Konsistensi KPI ↔ Feed:** Kartu *Critical Alarm* dan *Overspeed* menggunakan logika identik (total 24 jam + breakdown `open · ditangani`, klik memfilter kategori/severity terkait).
+6. **Kalibrasi Severity Berbasis Prioritas Risiko Lapangan *(diperbarui 2026-12-13)*:**
+   - **Critical (4):** Difokuskan khusus pada risiko kantuk berat (`#657` Fatigue L1, `#673` Fatigue L2) dan sabotase/penghalangan kamera DMS (`#661` Camera Covered, `#662` IR Block).
+   - **High (9):** `#19` Overspeed, `#648` FCW, `#650` PCW *(diturunkan dari Critical)*, `#653` HMW, `#655` Phone Call, `#663` Seatbelt, `#670` BSD Belakang *(diturunkan dari Critical)*, `#671` BSD Kiri, `#672` BSD Kanan.
+   - **Medium (5):** `#651` LDW Kiri & `#652` LDW Kanan *(diturunkan dari High)*, `#658` Yawning, `#659` Distraksi, `#660` Off-Position.
+   - **Low (3 + fallback):** `#647` Face ID, `#656` Merokok *(diturunkan dari Medium)*, `#669` BSD Depan *(diturunkan dari Medium)*.
 
 ### Alasan (*Reasoning*)
-- Menjaga fokus dispatcher pada risiko kecelakaan nyata, mencegah salah klasifikasi event BSD menjadi DMS, dan menjamin angka KPI selalu cocok 100% dengan daftar alarm ketika diklik.
+- Menjaga fokus dispatcher pada risiko kecelakaan nyata, mencegah salah klasifikasi event BSD menjadi DMS, memastikan suara & badge **Critical** benar-benar memprioritaskan ancaman fatigue dan kamera tertutup (mengurangi *critical alert fatigue* dari false positive PCW/BSD/LDW di jalan tambang), serta menjamin angka KPI selalu cocok 100% dengan daftar alarm ketika diklik.
 
 ---
 

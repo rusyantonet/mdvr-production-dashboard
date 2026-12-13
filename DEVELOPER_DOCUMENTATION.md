@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.7 (Pengelompokan & Filter Device per Akun Pemilik via `User/GetSimpleUser`, Auto-Chunking > 7 Hari Maks. 31 Hari, Fase 1–3 Production Hardening Selesai 100%)  
+> **Versi Dokumen:** 2.8 (Custom `SelectDropdown`, Kalibrasi Severity Alarm, Info Pemilik Akun di Drawer, Pengelompokan Akun Pemilik, Auto-Chunking Maks. 31 Hari, PRD & ADR Lengkap)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -89,7 +89,7 @@ mdvr-production-dashboard/
 ├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
-├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.7
+├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.8
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
 │   └── custom-maps/
@@ -227,6 +227,11 @@ mdvr-production-dashboard/
   3. **`BSD`** (Blind Spot Detection — kode `669–672`, dievaluasi **sebelum** rentang DMS `655–673` di `getAlarmCategory()`)
   4. **`OVERSPEED`** (Pelanggaran batas kecepatan — kode `19`)
 - Event non-safety / device event (ACC On/Off, Heartbeat, Low Battery, dll.) otomatis disaring di `syncNow()` dan `fetchAlarmsForRange()`.
+- **Pemetaan Severity Alarm (`getAlarmSeverity()` di `server/ms06Client.js`):**
+  - **`critical`:** `#657` (Fatigue L1), `#661` (Kamera Tertutup), `#662` (IR Terhalang), `#673` (Fatigue L2).
+  - **`high`:** `#19` (Overspeed), `#648` (FCW), `#650` (PCW), `#653` (HMW), `#655` (Telepon), `#663` (Sabuk Pengaman), `#670` (BSD Belakang), `#671` (BSD Kiri), `#672` (BSD Kanan).
+  - **`medium`:** `#651` (LDW Kiri), `#652` (LDW Kanan), `#658` (Menguap), `#659` (Distraksi), `#660` (Pengemudi Tidak di Posisi).
+  - **`low`:** `#647` (Face ID), `#656` (Merokok), `#669` (BSD Depan), serta kode fallback lainnya.
 - Penamaan event sudah dinormalisasi penuh termasuk koreksi `HARSH_BRAKING`, `FATIGUE_DRIVING`, `SPEED_RECOVERY`, dan `TOO_CLOSE_VEHICLE_AHEAD`.
 - **6 Kartu KPI Live Operations (`LiveOperationsView.tsx`) & Invarian Konsistensi:**
   - Terdiri dari **6 kartu** (`lg:grid-cols-6`): **Unit Online**, **Unit Offline**, **Alarm Open**, **Critical Alarm**, **Overspeed**, dan **Belum Validasi**.
@@ -653,7 +658,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 10 berkas uji (29 skenario): klasifikasi 4 kategori & BSD/DMS precedence (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 10 berkas uji (30 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 

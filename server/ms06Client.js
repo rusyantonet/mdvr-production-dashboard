@@ -197,11 +197,11 @@ function parseMs06HandleState(str) {
 }
 
 function getAlarmSeverity(code) {
-  if ([1, 650, 657, 661, 662, 673, 670].includes(code)) return 'critical';
-  if ([19, 648, 651, 652, 653, 655, 663, 671, 672].includes(code)) {
+  if ([1, 657, 661, 662, 673].includes(code)) return 'critical';
+  if ([19, 648, 650, 653, 655, 663, 670, 671, 672].includes(code)) {
     return 'high';
   }
-  if ([656, 658, 659, 660, 669].includes(code)) return 'medium';
+  if ([651, 652, 658, 659, 660].includes(code)) return 'medium';
   return 'low';
 }
 
