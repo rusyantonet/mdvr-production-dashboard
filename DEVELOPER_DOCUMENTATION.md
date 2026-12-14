@@ -91,6 +91,7 @@ mdvr-production-dashboard/
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
 ├── DEPLOYMENT_PHASE_DEV.md       # Laporan & panduan fase deployment dev/staging aktual di Proxmox VE (203.80.15.7:4000)
 ├── DEPLOYMENT_PRODUCTION.md      # Panduan step-by-step deployment production (Ubuntu LTS + PM2 + Nginx + HTTPS + Proxmox VE)
+├── SERVER_OPERATIONS_LINUX.md    # Runbook cek service, monitoring PM2/systemd/UFW/disk, update rilis & troubleshooting di Linux
 ├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.10
 ├── deploy/                       # Artefak konfigurasi & otomasi deployment production (Ubuntu LTS + PM2 + Nginx)
 │   ├── ecosystem.config.cjs      # Konfigurasi PM2 single-instance (fork, max_memory_restart 2G, graceful shutdown)
