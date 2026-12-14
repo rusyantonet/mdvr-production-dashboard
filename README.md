@@ -45,7 +45,8 @@ Meitrack MS06 Production Server (OpenAPI + Web API)
 - Jalankan seluruh unit & integration test (12 suite / 45 skenario): `npm test`
 
 ## Dokumentasi Proyek
-- [DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md) — Panduan deployment production langkah-demi-langkah (**Ubuntu LTS + PM2 + Nginx + Let's Encrypt HTTPS**) + template di [`deploy/`](./deploy/)
+- [DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md) — Laporan & panduan fase deployment server development aktual di **Proxmox VE** (`Ubuntu 26.04 LTS`, PM2 low-RAM tuning)
+- [DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md) — Panduan deployment production langkah-demi-langkah (**Ubuntu LTS + Proxmox VE + PM2 + Nginx + Let's Encrypt HTTPS**) + template di [`deploy/`](./deploy/)
 - [PRD.md](./PRD.md) — *Product Requirements Document* (spesifikasi produk, *domain invariants*, `FR-01..FR-12`, `NFR-01..NFR-06`, & *Acceptance Criteria* baseline v2.10)
 - [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) — Dokumentasi handover teknis lengkap (arsitektur, ERD, referensi API, `.env`, checklist deployment, & sizing server)
 - [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) — *Architecture Decision Records* (ADR-001 s.d. ADR-015: *reasoning* & *trade-off* keputusan teknis/operasional)

@@ -4,7 +4,16 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.10.1] — 2026-12-14
+## [2.10.2] — 2026-12-14
+### Added
+- **Dokumentasi & Artefak Fase Deployment (Proxmox VE — Dev & Production Blueprint):**
+  - Menambahkan **[DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md)** sebagai dokumentasi resmi fase deployment server development aktual di Proxmox VE (`meitrack-dashboard`, Ubuntu 26.04.1 LTS, 4 vCPU, 1.6 GB RAM + 2 GB Swap, 23 GB disk, Node.js `v22.22.1`, PM2 `fork` mode `--max-memory-restart 900M`, UFW, serta tuning `.env` low-RAM & retensi `[DEV ONLY]` 1 hari).
+  - Menambahkan **[DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md)** (panduan lengkap Ubuntu LTS + Proxmox VE + PM2 + Nginx + Let's Encrypt HTTPS) beserta paket konfigurasi siap pakai di `deploy/`: `ecosystem.config.cjs`, `nginx-minesafedrive.conf`, `.env.production.example`, `backup-minesafedrive.sh`, dan `deploy-update.sh`.
+  - Menyelaraskan `DEVELOPER_DOCUMENTATION.md` dan `README.md`.
+
+---
+
+## [2.10.1] — 2026-12-14 (`ed12b4e`)
 ### Fixed
 - **Mengatasi Error Intermiten `MS06_TIMEOUT: /openapi/api/Login` (`502`) Saat Login (`server/ms06Client.js`, `server/sessionManager.js`, `server/config.js`):**
   - Menggunakan dedicated `http.Agent` / `https.Agent` dengan **`keepAlive: false`**, header `Connection: close`, dan **`family: 4` (IPv4)** agar tidak pernah me-reuse *half-open keep-alive socket* dari `globalAgent` Node.js yang telah di-drop NAT/firewall.
