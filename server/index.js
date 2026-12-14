@@ -249,6 +249,8 @@ function startServer() {
     baseUrl: config.MS06_BASE_URL,
     strictSsl: config.MS06_STRICT_SSL,
     sessionTtlMs: config.SESSION_TTL_MS,
+    loginTimeoutMs: config.MS06_LOGIN_TIMEOUT_MS,
+    loginMaxAttempts: config.MS06_LOGIN_MAX_RETRIES,
     createBridge: (client) => new ProductionBridge(client, workflowDb, { logger }),
     logger,
   });

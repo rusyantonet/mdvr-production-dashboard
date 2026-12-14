@@ -293,8 +293,43 @@ Tim operasional membutuhkan laporan aktivitas keluar/masuk area GeoFence (waktu 
 
 ---
 
+## ADR-015: Dedicated Non-KeepAlive IPv4 Agent, Hard Deadline Timer & Auto-Retry Cerdas untuk Autentikasi Upstream
+
+- **Status:** Accepted *(2026-12-14)*
+- **Modul Terkait:** `server/ms06Client.js`, `server/sessionManager.js`, `server/config.js`, `server/index.js`, `tests/ms06Client.test.js`
+
+### Konteks
+Di lingkungan produksi/development pada Node.js modern (v22–v26), proses login user kerap mengalami error intermiten HTTP `502` (`"Gagal terhubung ke server autentikasi. Silakan coba beberapa saat lagi."`) dengan log backend:
+`MS06_TIMEOUT: /openapi/api/Login (durationMs: ~20280)`.
+Pada percobaan ulang manual beberapa detik kemudian, login langsung berhasil cepat (`< 2 detik`).
+
+Analisis akar masalah menemukan kombinasi 3 faktor:
+1. Sejak Node.js 19+, `https.globalAgent` mengaktifkan `keepAlive: true` secara default. Saat koneksi TCP idle ke upstream (`203.80.15.30:37495`) di-drop diam-diam (*silent drop*) oleh NAT/ISP atau firewall server upstream tanpa paket `FIN`/`RST`, Node me-reuse *half-open socket* yang sudah mati dan menggantung penuh hingga timeout `20 detik`.
+2. `ensureToken()` (`/openapi/api/Login`) dan `ensureWebAuth()` (`/Login/UserLoginWithCaptcha`) sebelumnya hanya melakukan **1 percobaan tanpa retry**, serta bergantung hanya pada socket inactivity `timeout` tanpa *hard overall deadline* (yang juga mencakup DNS/TLS handshake) dan tanpa memaksa IPv4 (`family: 4`).
+
+### Keputusan
+1. **Dedicated Non-KeepAlive Agent + IPv4 Pinning:** Setiap instance `Ms06Client` membuat `http.Agent({ keepAlive: false })` & `https.Agent({ keepAlive: false, rejectUnauthorized: strictSsl })` tersendiri, mengirim header default `Connection: close`, dan memaksa `family: 4` pada `transport.request()`.
+2. **Hard Overall Deadline Timer:** `_request()` memasang timer deadline menyeluruh (mencakup DNS + TLS handshake + transfer body) dengan guard `settled` agar tidak ada request yang hang melampaui batas atau memicu double-callback.
+3. **Auto-Retry Cerdas Terbatas (`_runLoginWithRetry` + `isTransientTransportError`):**
+   - Diterapkan pada `ensureToken()` (`/openapi/api/Login`) dan `ensureWebAuth()` (`/Login/UserLoginWithCaptcha`).
+   - Default hingga `MS06_LOGIN_MAX_RETRIES=3` percobaan dengan timeout adaptif `10s → 10s → 15s` (`MS06_LOGIN_TIMEOUT_MS=10000`) dan backoff ringan `400ms → 800ms`.
+   - Retry **hanya** dijalankan untuk error transport/timeout/5xx sementara (`MS06_TIMEOUT`, `ECONNRESET`, `ETIMEDOUT`, `EPIPE`, `EAI_AGAIN`, `ENOTFOUND`, `MS06_NON_JSON`).
+   - Error kredensial salah (`MS06_LOGIN_FAILED` / `MS06_WEB_LOGIN_FAILED`) dan error sertifikat TLS permanen (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, dll.) **wajib gagal instan di percobaan ke-1 tanpa retry**.
+   - Setiap retry dan pemulihan dicatat melalui structured logger (`MS06 login transient error, retrying` & `MS06 login succeeded after retry`).
+
+### Alasan (*Reasoning*)
+- Menghilangkan kelas kegagalan *half-open keep-alive socket* di akar transport tanpa menunggu timeout 20 detik sia-sia pada socket mati.
+- Tetap aman terhadap brute-force & beban upstream: salah password tidak pernah memicu 3× tembak ke upstream dan tidak memperlambat respons `401` bagi operator.
+- Mudah diamati (*debuggable*) karena setiap kejadian retry mencatat `endpoint`, `attempt`, `elapsedMs`, dan `reason` di log server.
+
+### Trade-off / Alternatif
+- **Alternatif ditolak:** Sekadar menaikkan timeout login dari `20s` menjadi `45s` (ditolak karena pada *half-open socket*, menunggu 45 detik tetap berakhir timeout dan memperburuk UX login).
+- **Trade-off diterima:** Mematikan `keepAlive` menambah overhead 1× TCP/TLS handshake (~100–250 ms) per request ke MS06, namun jauh lebih stabil untuk pola polling 15 detik & login dibanding risiko hang 20 detik akibat *silent drop* NAT/firewall.
+
+---
+
 ## Panduan Menambah ADR Baru
-Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-015`, `ADR-016`, ...** yang mencakup:
+Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-016`, `ADR-017`, ...** yang mencakup:
 1. **Status & Modul Terkait**
 2. **Konteks** (masalah nyata yang dihadapi)
 3. **Keputusan** (apa yang dipilih)

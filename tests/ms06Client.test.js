@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  Ms06Client,
   getAlarmCategory,
   getAlarmSeverity,
   isAllowedAlarmCategory,
@@ -10,6 +11,7 @@ const {
   isFatigueAlarmCode,
   parseMs06HandleState,
   normalizeDevice,
+  isTransientTransportError,
 } = require('../server/ms06Client');
 
 test('ms06Client: BSD (669-672) takes precedence over DMS (655-673)', () => {
@@ -103,4 +105,111 @@ test('ms06Client: normalizeDevice honors webLoc online status and network label'
     lastLoc: { ...webLoc.lastLoc, online: false },
   });
   assert.equal(devOffline.online, false);
+});
+
+test('ms06Client: isTransientTransportError distinguishes network/timeout vs auth/TLS cert errors', () => {
+  assert.equal(isTransientTransportError(new Error('MS06_TIMEOUT: /openapi/api/Login')), true);
+  const resetErr = new Error('socket hang up');
+  resetErr.code = 'ECONNRESET';
+  assert.equal(isTransientTransportError(resetErr), true);
+  assert.equal(isTransientTransportError(new Error('MS06_NON_JSON (HTTP 502): Bad Gateway')), true);
+
+  assert.equal(isTransientTransportError(new Error('MS06_LOGIN_FAILED: Invalid password')), false);
+  assert.equal(isTransientTransportError(new Error('MS06_WEB_LOGIN_FAILED: Invalid password')), false);
+  const certErr = new Error('unable to verify leaf signature');
+  certErr.code = 'UNABLE_TO_VERIFY_LEAF_SIGNATURE';
+  assert.equal(isTransientTransportError(certErr), false);
+});
+
+test('ms06Client: ensureToken retries transient timeout/ECONNRESET and succeeds on final attempt', async () => {
+  const logs = [];
+  const client = new Ms06Client({
+    baseUrl: 'https://example.invalid',
+    userId: 'ops',
+    password: 'secret',
+    loginTimeoutMs: 10000,
+    loginMaxAttempts: 3,
+    loginRetryBaseDelayMs: 0,
+    logger: {
+      warn: (msg, meta) => logs.push({ level: 'warn', msg, meta }),
+      info: (msg, meta) => logs.push({ level: 'info', msg, meta }),
+    },
+  });
+
+  // Verify dedicated non-keepAlive agents are created
+  assert.equal(client.httpsAgent.keepAlive, false);
+  assert.equal(client.httpAgent.keepAlive, false);
+
+  const seenTimeouts = [];
+  let calls = 0;
+  client._getJson = async (_url, opts = {}) => {
+    calls += 1;
+    seenTimeouts.push(opts.timeoutMs);
+    if (calls === 1) throw new Error('MS06_TIMEOUT: /openapi/api/Login');
+    if (calls === 2) {
+      const e = new Error('socket hang up');
+      e.code = 'ECONNRESET';
+      throw e;
+    }
+    return { status: 200, json: { state: true, value: 'tok_ok_123' } };
+  };
+
+  const token = await client.ensureToken(true);
+  assert.equal(token, 'tok_ok_123');
+  assert.equal(calls, 3);
+  assert.deepEqual(seenTimeouts, [10000, 10000, 15000]);
+  assert.equal(logs.filter((l) => l.level === 'warn').length, 2);
+  assert.equal(logs.filter((l) => l.level === 'info').length, 1);
+});
+
+test('ms06Client: ensureToken does NOT retry on MS06_LOGIN_FAILED (wrong credentials)', async () => {
+  const client = new Ms06Client({
+    baseUrl: 'https://example.invalid',
+    userId: 'ops',
+    password: 'wrong',
+    loginMaxAttempts: 3,
+    loginRetryBaseDelayMs: 0,
+  });
+
+  let calls = 0;
+  client._getJson = async () => {
+    calls += 1;
+    return { status: 200, json: { state: false, message: 'Invalid username or password' } };
+  };
+
+  await assert.rejects(() => client.ensureToken(true), /MS06_LOGIN_FAILED/);
+  assert.equal(calls, 1, 'must fail immediately on invalid credentials without retry');
+});
+
+test('ms06Client: ensureWebAuth retries transient timeout and succeeds on second attempt', async () => {
+  const client = new Ms06Client({
+    baseUrl: 'https://example.invalid',
+    userId: 'ops',
+    password: 'secret',
+    loginTimeoutMs: 10000,
+    loginMaxAttempts: 3,
+    loginRetryBaseDelayMs: 0,
+  });
+
+  let calls = 0;
+  client._request = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('MS06_TIMEOUT: /Login/UserLoginWithCaptcha');
+    return {
+      status: 200,
+      headers: {},
+      body: Buffer.from(
+        JSON.stringify({
+          state: true,
+          value: { userToken: 'jwt_ok', sssid: 'sssid_ok' },
+        }),
+        'utf8'
+      ),
+    };
+  };
+
+  const auth = await client.ensureWebAuth(true);
+  assert.equal(auth.token, 'jwt_ok');
+  assert.equal(auth.sssid, 'sssid_ok');
+  assert.equal(calls, 2);
 });

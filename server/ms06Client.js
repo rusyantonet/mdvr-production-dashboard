@@ -1025,13 +1025,75 @@ async function runWithConcurrency(items, concurrency, fn) {
   return results;
 }
 
+const TRANSIENT_NET_CODES = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+const PERMANENT_TLS_CODES = new Set([
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'CERT_HAS_EXPIRED',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+function isTransientTransportError(err) {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || '');
+  if (msg.includes('MS06_LOGIN_FAILED') || msg.includes('MS06_WEB_LOGIN_FAILED')) {
+    return false;
+  }
+  if (PERMANENT_TLS_CODES.has(code)) {
+    return false;
+  }
+  if (TRANSIENT_NET_CODES.has(code)) {
+    return true;
+  }
+  if (
+    msg.includes('MS06_TIMEOUT') ||
+    msg.includes('MS06_NON_JSON') ||
+    msg.includes('MS06_WEB_LOGIN_NON_JSON')
+  ) {
+    return true;
+  }
+  return /socket hang up|econnreset|etimedout|epipe|eai_again|tls handshake/i.test(msg);
+}
+
 class Ms06Client {
-  constructor({ baseUrl, userId, password, strictSsl = false, timeoutMs = 20000 }) {
+  constructor({
+    baseUrl,
+    userId,
+    password,
+    strictSsl = false,
+    timeoutMs = 20000,
+    loginTimeoutMs = 10000,
+    loginMaxAttempts = 3,
+    loginRetryBaseDelayMs = 400,
+    logger = null,
+  }) {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
     this.userId = userId;
     this.password = password;
     this.strictSsl = strictSsl;
     this.timeoutMs = timeoutMs;
+    this.loginTimeoutMs = Math.max(3000, Number(loginTimeoutMs) || 10000);
+    this.loginMaxAttempts = Math.max(1, Math.min(5, Number(loginMaxAttempts) || 3));
+    const parsedRetryDelay = Number(loginRetryBaseDelayMs);
+    this.loginRetryBaseDelayMs =
+      Number.isFinite(parsedRetryDelay) && parsedRetryDelay >= 0 ? parsedRetryDelay : 400;
+    this.logger = logger;
+    // Dedicated non-keepAlive agents mencegah reuse half-open socket yang sudah di-drop NAT/firewall
+    this.httpAgent = new http.Agent({ keepAlive: false });
+    this.httpsAgent = new https.Agent({ keepAlive: false, rejectUnauthorized: this.strictSsl });
     this.token = null;
     this.tokenAcquiredAt = 0;
     this.loginPromise = null;
@@ -1045,7 +1107,8 @@ class Ms06Client {
   _request(urlStr, { method = 'GET', headers = {}, body = null, timeoutMs = null } = {}) {
     return new Promise((resolve, reject) => {
       const parsedUrl = new URL(urlStr);
-      const transport = parsedUrl.protocol === 'https:' ? https : http;
+      const isHttps = parsedUrl.protocol === 'https:';
+      const transport = isHttps ? https : http;
       const bodyBuf =
         body === null || body === undefined
           ? null
@@ -1054,6 +1117,9 @@ class Ms06Client {
           : Buffer.from(String(body), 'utf8');
 
       const finalHeaders = { ...headers };
+      if (finalHeaders.Connection === undefined && finalHeaders.connection === undefined) {
+        finalHeaders.Connection = 'close';
+      }
       if (bodyBuf !== null && finalHeaders['Content-Length'] === undefined && finalHeaders['content-length'] === undefined) {
         finalHeaders['Content-Length'] = bodyBuf.length;
       }
@@ -1061,19 +1127,35 @@ class Ms06Client {
       const effectiveTimeout =
         typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : this.timeoutMs;
 
+      let settled = false;
+      let deadlineTimer = null;
+      const done = (err, value) => {
+        if (settled) return;
+        settled = true;
+        if (deadlineTimer) {
+          clearTimeout(deadlineTimer);
+          deadlineTimer = null;
+        }
+        if (err) reject(err);
+        else resolve(value);
+      };
+
       const req = transport.request(
         parsedUrl,
         {
           method,
           headers: finalHeaders,
+          agent: isHttps ? this.httpsAgent : this.httpAgent,
+          family: 4,
           rejectUnauthorized: this.strictSsl,
           timeout: effectiveTimeout,
         },
         (res) => {
           const chunks = [];
           res.on('data', (c) => chunks.push(c));
+          res.on('error', (err) => done(err));
           res.on('end', () => {
-            resolve({
+            done(null, {
               status: res.statusCode || 500,
               headers: res.headers,
               body: Buffer.concat(chunks),
@@ -1081,16 +1163,77 @@ class Ms06Client {
           });
         }
       );
-      req.on('error', reject);
-      req.on('timeout', () => {
+
+      // Hard overall deadline mencakup DNS + TLS handshake + transfer body agar request tidak pernah hang
+      deadlineTimer = setTimeout(() => {
+        const timeoutErr = new Error(`MS06_TIMEOUT: ${parsedUrl.pathname}`);
+        timeoutErr.code = 'ETIMEDOUT';
         req.destroy();
-        reject(new Error(`MS06_TIMEOUT: ${parsedUrl.pathname}`));
+        done(timeoutErr);
+      }, effectiveTimeout);
+      if (deadlineTimer.unref) deadlineTimer.unref();
+
+      req.on('error', (err) => done(err));
+      req.on('timeout', () => {
+        const timeoutErr = new Error(`MS06_TIMEOUT: ${parsedUrl.pathname}`);
+        timeoutErr.code = 'ETIMEDOUT';
+        req.destroy();
+        done(timeoutErr);
       });
       if (bodyBuf !== null) {
         req.write(bodyBuf);
       }
       req.end();
     });
+  }
+
+  async _runLoginWithRetry(endpointLabel, execAttempt) {
+    const maxAttempts = this.loginMaxAttempts;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      // Percobaan terakhir diberi batas timeout lebih longgar bila server upstream sedang melambat
+      const attemptTimeoutMs =
+        attempt === maxAttempts
+          ? Math.max(this.loginTimeoutMs, 15000)
+          : this.loginTimeoutMs;
+      const startedAt = Date.now();
+      try {
+        const result = await execAttempt(attemptTimeoutMs, attempt);
+        if (attempt > 1 && this.logger) {
+          this.logger.info('MS06 login succeeded after retry', {
+            endpoint: endpointLabel,
+            attempt,
+            maxAttempts,
+            elapsedMs: Date.now() - startedAt,
+          });
+        }
+        return result;
+      } catch (err) {
+        lastErr = err;
+        const elapsedMs = Date.now() - startedAt;
+        const canRetry = attempt < maxAttempts && isTransientTransportError(err);
+        if (!canRetry) {
+          throw err;
+        }
+        const delayMs = this.loginRetryBaseDelayMs * attempt;
+        if (this.logger) {
+          this.logger.warn('MS06 login transient error, retrying', {
+            endpoint: endpointLabel,
+            attempt,
+            nextAttempt: attempt + 1,
+            maxAttempts,
+            attemptTimeoutMs,
+            elapsedMs,
+            delayMs,
+            reason: err.code || err.message,
+          });
+        }
+        if (delayMs > 0) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+    }
+    throw lastErr;
   }
 
   _requestRaw(urlStr, opts = {}) {
@@ -1117,20 +1260,20 @@ class Ms06Client {
     }
     if (this.loginPromise) return this.loginPromise;
 
-    this.loginPromise = (async () => {
+    this.loginPromise = this._runLoginWithRetry('/openapi/api/Login', async (attemptTimeoutMs) => {
       const qs = new URLSearchParams({
         userid: this.userId,
         password: this.password,
       });
       const url = `${this.baseUrl}/openapi/api/Login?${qs.toString()}`;
-      const { json } = await this._getJson(url);
+      const { json } = await this._getJson(url, { timeoutMs: attemptTimeoutMs });
       if (!json?.state || !json?.value) {
         throw new Error(`MS06_LOGIN_FAILED: ${json?.message || json?.errorMessage || 'Unknown'}`);
       }
       this.token = json.value;
       this.tokenAcquiredAt = Date.now();
       return this.token;
-    })();
+    });
 
     try {
       return await this.loginPromise;
@@ -1285,56 +1428,60 @@ class Ms06Client {
     }
     if (this.webLoginPromise) return this.webLoginPromise;
 
-    this.webLoginPromise = (async () => {
-      const boundary = `----Ms06FormBoundary${crypto.randomBytes(8).toString('hex')}`;
-      const fields = {
-        language: 'en-us',
-        timezone: '480',
-        useraccount: this.userId,
-        password: this.password,
-        domain: 'localhost',
-        platform: 'web',
-      };
-      const parts = [];
-      for (const [key, val] of Object.entries(fields)) {
-        parts.push(
-          `--${boundary}\r\n` +
-            `Content-Disposition: form-data; name="${key}"\r\n\r\n` +
-            `${val}\r\n`
-        );
-      }
-      parts.push(`--${boundary}--\r\n`);
-      const formBody = Buffer.from(parts.join(''), 'utf8');
-
-      const res = await this._request(`${this.baseUrl}/Login/UserLoginWithCaptcha`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          Accept: 'application/json, text/plain, */*',
+    this.webLoginPromise = this._runLoginWithRetry(
+      '/Login/UserLoginWithCaptcha',
+      async (attemptTimeoutMs) => {
+        const boundary = `----Ms06FormBoundary${crypto.randomBytes(8).toString('hex')}`;
+        const fields = {
           language: 'en-us',
-          'x-account': '',
-        },
-        body: formBody,
-      });
+          timezone: '480',
+          useraccount: this.userId,
+          password: this.password,
+          domain: 'localhost',
+          platform: 'web',
+        };
+        const parts = [];
+        for (const [key, val] of Object.entries(fields)) {
+          parts.push(
+            `--${boundary}\r\n` +
+              `Content-Disposition: form-data; name="${key}"\r\n\r\n` +
+              `${val}\r\n`
+          );
+        }
+        parts.push(`--${boundary}--\r\n`);
+        const formBody = Buffer.from(parts.join(''), 'utf8');
 
-      const text = res.body.toString('utf8');
-      let json = null;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error(`MS06_WEB_LOGIN_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-      }
-      if (!json?.state || !json?.value?.userToken || !json?.value?.sssid) {
-        throw new Error(
-          `MS06_WEB_LOGIN_FAILED: ${json?.message || json?.errorMessage || 'Gagal mendapatkan token Web MS06'}`
-        );
-      }
+        const res = await this._request(`${this.baseUrl}/Login/UserLoginWithCaptcha`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': `multipart/form-data; boundary=${boundary}`,
+            Accept: 'application/json, text/plain, */*',
+            language: 'en-us',
+            'x-account': '',
+          },
+          body: formBody,
+          timeoutMs: attemptTimeoutMs,
+        });
 
-      this.webToken = json.value.userToken;
-      this.webSssid = json.value.sssid;
-      this.webTokenAcquiredAt = Date.now();
-      return { token: this.webToken, sssid: this.webSssid };
-    })();
+        const text = res.body.toString('utf8');
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new Error(`MS06_WEB_LOGIN_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+        }
+        if (!json?.state || !json?.value?.userToken || !json?.value?.sssid) {
+          throw new Error(
+            `MS06_WEB_LOGIN_FAILED: ${json?.message || json?.errorMessage || 'Gagal mendapatkan token Web MS06'}`
+          );
+        }
+
+        this.webToken = json.value.userToken;
+        this.webSssid = json.value.sssid;
+        this.webTokenAcquiredAt = Date.now();
+        return { token: this.webToken, sssid: this.webSssid };
+      }
+    );
 
     try {
       return await this.webLoginPromise;
@@ -1835,5 +1982,6 @@ module.exports = {
   formatMs06Utc,
   splitDateRange,
   runWithConcurrency,
+  isTransientTransportError,
   EVENT_NAMES,
 };

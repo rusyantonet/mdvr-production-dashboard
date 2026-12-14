@@ -63,6 +63,8 @@ class SessionManager {
     baseUrl,
     strictSsl = false,
     sessionTtlMs = 12 * 60 * 60 * 1000,
+    loginTimeoutMs = 10000,
+    loginMaxAttempts = 3,
     createBridge,
     createClient = null,
     logger = null,
@@ -70,11 +72,21 @@ class SessionManager {
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
     this.strictSsl = strictSsl;
     this.sessionTtlMs = sessionTtlMs;
+    this.loginTimeoutMs = loginTimeoutMs;
+    this.loginMaxAttempts = loginMaxAttempts;
     this.createBridge = createBridge;
     this.createClient =
       createClient ||
       (({ baseUrl: url, userId, password, strictSsl: ssl }) =>
-        new Ms06Client({ baseUrl: url, userId, password, strictSsl: ssl }));
+        new Ms06Client({
+          baseUrl: url,
+          userId,
+          password,
+          strictSsl: ssl,
+          loginTimeoutMs: this.loginTimeoutMs,
+          loginMaxAttempts: this.loginMaxAttempts,
+          logger: this.logger,
+        }));
     this.logger = logger;
     this.sessions = new Map(); // sid -> SessionRecord
     this.bridgesByUser = new Map(); // userKey (lowercase) -> { bridge, refCount, userId }
@@ -136,8 +148,15 @@ class SessionManager {
       const msg = String(err.message || '');
       const isAuthFail = msg.includes('MS06_LOGIN_FAILED');
       if (!isAuthFail) {
-        if (this.logger) this.logger.error('Auth upstream error', { err });
-        else console.error('[AUTH UPSTREAM ERROR]', msg);
+        if (this.logger) {
+          this.logger.error('Auth upstream error', {
+            userId: cleanUser,
+            code: err.code || null,
+            err,
+          });
+        } else {
+          console.error('[AUTH UPSTREAM ERROR]', msg);
+        }
       }
       const authErr = new Error(
         isAuthFail

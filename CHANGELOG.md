@@ -4,7 +4,17 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.10.0] — 2026-12-13
+## [2.10.1] — 2026-12-14
+### Fixed
+- **Mengatasi Error Intermiten `MS06_TIMEOUT: /openapi/api/Login` (`502`) Saat Login (`server/ms06Client.js`, `server/sessionManager.js`, `server/config.js`):**
+  - Menggunakan dedicated `http.Agent` / `https.Agent` dengan **`keepAlive: false`**, header `Connection: close`, dan **`family: 4` (IPv4)** agar tidak pernah me-reuse *half-open keep-alive socket* dari `globalAgent` Node.js yang telah di-drop NAT/firewall.
+  - Menambahkan *hard overall deadline timer* pada `_request()` (mencakup DNS + TLS handshake + transfer body) serta **Auto-Retry Cerdas** pada `ensureToken()` dan `ensureWebAuth()` hingga `MS06_LOGIN_MAX_RETRIES=3` (`10s → 10s → 15s`, backoff `400ms → 800ms`) khusus untuk error jaringan/timeout sementara (`isTransientTransportError()`), dengan gagal instan tanpa retry untuk salah kredensial (`MS06_LOGIN_FAILED`) maupun error sertifikat TLS.
+  - Menambahkan log terstruktur (`MS06 login transient error, retrying`, `MS06 login succeeded after retry`, serta `userId` & `code` pada `Auth upstream error`), variabel `.env` (`MS06_LOGIN_TIMEOUT_MS`, `MS06_LOGIN_MAX_RETRIES`), serta 4 skenario unit test baru di `tests/ms06Client.test.js` (total **45/45** automated tests lulus).
+  - Mendokumentasikan arsitektur & *reasoning* mekanisme ini pada **ADR-015** (`ARCHITECTURE_DECISIONS.md`) serta menyelaraskan `DEVELOPER_DOCUMENTATION.md`, `PRD.md`, `.env.example`, dan `README.md`.
+
+---
+
+## [2.10.0] — 2026-12-13 (`d4b65cd`)
 ### Added
 - **GeoFence In/Out Area Report (`GET /Report/Geofence/InOutArea` → `/api/reports/geofence` & `/api/reports/geofence/export.csv`):**
   - Parser & merger resmi `parseGeofenceReportPayload()`, `mergeGeofenceReportChunks()`, dan `Ms06Client.getGeofenceReport()` di `server/ms06Client.js` (wajib query `account=<userId>`, IMEI batching `30`, auto-chunking ≤ 6 hari hingga 31 hari, *adaptive split-on-timeout* hingga 12 jam, toleran quirk `message: "falied"` dan `in_out_area_sum` bertipe string).

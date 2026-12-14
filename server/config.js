@@ -42,6 +42,8 @@ const config = {
   // Upstream Meitrack MS06
   MS06_BASE_URL: process.env.MS06_BASE_URL || 'https://msd.snctechnologies.com:37495',
   MS06_STRICT_SSL: process.env.MS06_STRICT_SSL === 'true',
+  MS06_LOGIN_TIMEOUT_MS: readNum('MS06_LOGIN_TIMEOUT_MS', 10000, 3000, 60000),
+  MS06_LOGIN_MAX_RETRIES: readNum('MS06_LOGIN_MAX_RETRIES', 3, 1, 5),
 
   // Polling, Session & Operational Analytics Rules
   POLL_INTERVAL_MS: readNum('POLL_INTERVAL_MS', 15000, 5000, 300000),

@@ -107,7 +107,7 @@ mdvr-production-dashboard/
 │   ├── reportsEngine.js          # Pure analytics engine (Fatigue Escalation #657/#673, Shift Siang/Malam, Daily Trend, Speed, CSV export)
 │   ├── productionBridge.js       # Engine polling 15s ke MS06, 2-way validation sync, delayed media prefetch & SSE event emitter
 │   ├── staticServer.js           # Static production SPA (web/dist) & dynamic custom audio handler (/sounds/*)
-│   ├── ms06Client.js             # Klien MS06 OpenAPI + Web API (JWT), normalisasi device/alarm, event map
+│   ├── ms06Client.js             # Klien MS06 OpenAPI + Web API (JWT), dedicated non-keepAlive IPv4 agent + login auto-retry, normalisasi device/alarm, event map
 │   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, shared ref-counted ProductionBridge per userId)
 │   ├── loginRateLimiter.js       # Multi-layer Anti-DDoS & Anti-Brute-Force Shield khusus POST /api/auth/login
 │   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow, custom_maps, & trip_daily_cache
@@ -121,7 +121,7 @@ mdvr-production-dashboard/
 │       ├── customMapRoutes.js    # /api/custom-maps* (CRUD, 8 MB chunked upload, XYZ PNG tiles)
 │       └── streamRoutes.js       # /api/stream (SSE realtime + flushHeaders + 2 KB padding + 10s heartbeat)
 ├── tests/
-│   ├── ms06Client.test.js        # Unit test kategori BSD/DMS/ADAS/OVERSPEED, fatigue codes, handleState, & normalizeDevice
+│   ├── ms06Client.test.js        # Unit test kategori BSD/DMS/ADAS/OVERSPEED, severity, fatigue codes, handleState, normalizeDevice & login auto-retry
 │   ├── reportsEngine.test.js     # Unit test fatigue escalation, shift/daily/speed analytics, & white-label CSV export
 │   ├── loginRateLimiter.test.js  # Unit test Real-IP, burst 429, concurrency cap, & progressive lockout (IP + account)
 │   ├── sessionManager.test.js    # Unit test shared ref-counted bridge per akun & security invariant verifikasi password
@@ -194,6 +194,9 @@ mdvr-production-dashboard/
 
 ### 4.1 Autentikasi Multi-Account & Isolasi Data
 - Login melalui `POST /api/auth/login` memverifikasi kredensial langsung ke **MS06 OpenAPI** (`/openapi/api/Login`) sekaligus menyiapkan sesi **MS06 Web API** (`/Login/UserLoginWithCaptcha`, JWT + `x-account`).
+- **Resiliensi Koneksi Login Upstream (`server/ms06Client.js`):**
+  - Menggunakan dedicated `http.Agent` / `https.Agent` dengan **`keepAlive: false`**, header `Connection: close`, **`family: 4` (IPv4)**, serta *hard overall deadline timer* untuk mencegah *half-open keep-alive socket* yang memicu `MS06_TIMEOUT` (20s) pada Node.js modern.
+  - Dilengkapi **Auto-Retry Cerdas** pada `ensureToken()` & `ensureWebAuth()` hingga `MS06_LOGIN_MAX_RETRIES=3` percobaan (`10s → 10s → 15s`, backoff `400ms → 800ms`) khusus untuk error transport/timeout/5xx (`MS06_TIMEOUT`, `ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`, `MS06_NON_JSON`), dan **gagal instan tanpa retry** bila kredensial salah (`MS06_LOGIN_FAILED`) atau sertifikat SSL ditolak. Setiap retry dicatat lewat structured log (`MS06 login transient error, retrying` / `MS06 login succeeded after retry`).
 - Cookie sesi `ms06_sid` diset `HttpOnly; SameSite=Lax` (dan otomatis menambahkan flag `Secure` ketika berjalan melalui HTTPS / reverse proxy `x-forwarded-proto: https`) dengan masa aktif default 12 jam (`SESSION_TTL_MS`).
 - **Shared Reference-Counted `ProductionBridge` per Akun:** `SessionManager` mengelola satu instance `ProductionBridge` per akun unik (`userId` case-insensitive) dengan `refCount`. Jika 1 akun dipakai serentak di 5 browser/perangkat, setiap login **tetap wajib memverifikasi password langsung ke MS06 terlebih dahulu**, lalu berbagi 1 polling loop (mencegah duplikasi traffic & beban RAM ke MS06). Polling baru dihentikan saat sesi terakhir milik akun tersebut logout/expired.
 - **Proteksi Lintas Akun (`401` & `403`):**
@@ -572,13 +575,13 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 ### 7.2 Integrasi Upstream Meitrack MS06 (`server/ms06Client.js`)
 | Jenis | Method & Path MS06 | Catatan Teknis Penting |
 |---|---|---|
-| OpenAPI | `POST /openapi/api/Login` | Autentikasi OpenAPI (mengembalikan bearer/token OpenAPI) |
+| OpenAPI | `GET /openapi/api/Login` | Autentikasi OpenAPI (mengembalikan token OpenAPI) — menggunakan dedicated non-keepAlive IPv4 agent, hard deadline timer, & auto-retry cerdas (`MS06_LOGIN_MAX_RETRIES=3`, `10s → 10s → 15s`, tanpa retry bila `MS06_LOGIN_FAILED`) |
 | OpenAPI | `GET /openapi/api/Tracker` | Daftar unit milik akun |
 | OpenAPI | `GET /openapi/api/LastLocation` | Lokasi terakhir (fallback; timestamp dalam **UTC**) |
 | OpenAPI | `GET /openapi/api/HistoryAlarm` | Histori alarm & metadata media (timestamp dalam **UTC**) |
 | OpenAPI | `GET /openapi/api/Stream/SearchFTPFile` | Pencarian file media FTP MDVR |
 | OpenAPI | `GET /openapi/api/Download?f=<imei>,<file>` | Download media — **koma `,` wajib literal (jangan di-URL-encode menjadi `%2C`)** |
-| Web API | `POST /Login/UserLoginWithCaptcha` | Login Web API (`multipart/form-data`, `timezone=480`) → menghasilkan JWT `userToken` + `sssid` |
+| Web API | `POST /Login/UserLoginWithCaptcha` | Login Web API (`multipart/form-data`, `timezone=480`) → menghasilkan JWT `userToken` + `sssid` (dilindungi dedicated non-keepAlive IPv4 agent & auto-retry cerdas yang sama dengan OpenAPI login) |
 | Web API | `POST /Location/GetAllLastLocations` | Header `Authorization: Bearer` + `x-account: <sssid>` → sumber akurat `lastLoc.online` (timestamp **UTC+8**) |
 | Web API | `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` | Validasi alarm True (`is_misinformation: false`) / False (`is_misinformation: true`) |
 | Web API | `GET /Report/Alarm/Total?...` | **Wajib header `X-Imeis`** dan koma literal pada `alarmIds` → read-back status validasi dari MS06 |
@@ -596,6 +599,8 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 |---|---|---|
 | `MS06_BASE_URL` | `https://msd.snctechnologies.com:37495` | URL server production Meitrack MS06 |
 | `MS06_STRICT_SSL` | `false` | Set `true` di production jika sertifikat SSL MS06 valid (CA publik) |
+| `MS06_LOGIN_TIMEOUT_MS` | `10000` | Timeout per percobaan login upstream OpenAPI/Web API (percobaan terakhir otomatis ≥ `15000` ms) |
+| `MS06_LOGIN_MAX_RETRIES` | `3` | Jumlah maksimal percobaan login upstream saat terjadi error jaringan/timeout sementara (`1..5`) |
 | `PORT` | `4000` | Port HTTP server BFF |
 | `HOST` | `0.0.0.0` | Interface bind server |
 | `POLL_INTERVAL_MS` | `15000` | Interval polling MS06 per sesi aktif (ms) |
@@ -687,7 +692,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 12 berkas uji (41 skenario): klasifikasi 4 kategori, BSD/DMS precedence & severity mapping (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 12 berkas uji (45 skenario): klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, & login transport retry (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 

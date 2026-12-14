@@ -76,9 +76,10 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 ### FR-01: Autentikasi Multi-Account, Session Sharing & Anti-DDoS Login Shield
 - **Login Screen (`LoginPage.tsx`):**
   - Layout split-screen 2 kartu terpisah yang proporsional (`lg:items-stretch`, container `max-w-6xl`), menampilkan logo resmi **MineSafeDrive** (adaptif Light/Dark), tagline produk, tombol **Install App (PWA)**, dan form login (`userId`, `password`) **tanpa menampilkan URL server upstream**.
-- **Sesi & Shared Bridge:**
-  - Autentikasi memverifikasi kredensial langsung ke OpenAPI + Web API upstream, lalu menerbitkan cookie sesi `ms06_sid` (`HttpOnly; SameSite=Lax`, otomatis `Secure` di HTTPS / `x-forwarded-proto: https`, TTL default 12 jam).
+- **Sesi, Shared Bridge & Resiliensi Koneksi Upstream:**
+  - Autentikasi memverifikasi kredensial langsung ke OpenAPI (`/openapi/api/Login`) + Web API (`/Login/UserLoginWithCaptcha`) upstream, lalu menerbitkan cookie sesi `ms06_sid` (`HttpOnly; SameSite=Lax`, otomatis `Secure` di HTTPS / `x-forwarded-proto: https`, TTL default 12 jam).
   - Multi-browser dengan akun sama berbagi **1 instance `ProductionBridge` ber-`refCount`**, namun setiap login baru **wajib tetap memverifikasi password ke upstream terlebih dahulu**.
+  - Koneksi upstream login wajib memakai **dedicated non-keepAlive IPv4 agent** (`keepAlive: false`, `Connection: close`, `family: 4`), *hard overall deadline timer*, serta **Auto-Retry Cerdas** (default `3×`: `10s → 10s → 15s`, backoff `400ms → 800ms`) khusus untuk error transport/timeout/5xx sementara — dan **gagal instan tanpa retry** bila salah password (`MS06_LOGIN_FAILED`) atau sertifikat TLS tidak valid (lihat [ADR-015](./ARCHITECTURE_DECISIONS.md#adr-015-dedicated-non-keepalive-ipv4-agent-hard-deadline-timer--auto-retry-cerdas-untuk-autentikasi-upstream)).
 - **Anti-DDoS & Anti-Brute-Force Login Shield (`POST /api/auth/login`):**
   - Ekstraksi Real-IP dari header proxy (`cf-connecting-ip`, `x-real-ip`, `x-forwarded-for`, fallback socket).
   - Batas ukuran payload `4 KB` (`413`) + timeout baca `8 detik` (`408`).
@@ -216,6 +217,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 5. Raw alarm `/openapi/api/HistoryAlarm` menyimpan lokasi pada `rawAlarm.tracker_location` dan event code pada `rawAlarm.meitrackeventid ?? loc.alarm_id`.
 6. `GET /Report/Base/Trip`: wajib header `X-Imeis`, validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`), dan pencocokan unit menggunakan `monitor_object` (karena `imei` di `Trip.Detail` terenkripsi base64).
 7. `GET /Report/Geofence/InOutArea`: wajib parameter query `account=<userId>` (plain) + header `Authorization: Bearer`, `x-account`, dan `X-Imeis`; validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`); `InOutArea.Sum.rows[0].in_out_area_sum` bertipe string sehingga harus di-cast numerik, sedangkan `activeDeviceCount` dihitung dari unit unik beraktivitas (`entryExitCount > 0`).
+8. **Transport Keep-Alive & Half-Open Socket Node.js:** Koneksi ke server upstream MS06 rawan mengalami *silent drop* pada socket keep-alive idle (`MS06_TIMEOUT` 20s saat login). `Ms06Client` wajib memakai dedicated agent `keepAlive: false` + `Connection: close` + `family: 4` + *hard overall deadline timer* + auto-retry cerdas khusus error jaringan sementara pada OpenAPI & Web API login.
 
 ---
 
@@ -226,7 +228,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 | **NFR-01** | **Keamanan** | Cookie `HttpOnly; SameSite=Lax` (+ `Secure` di HTTPS), validasi password wajib pada setiap login, isolasi lintas akun `403`, proteksi path traversal media/sounds, Anti-DDoS Login Shield 5-lapis, redaksi otomatis field sensitif pada log (`password`, `token`, `cookie`, `sid`, `secret`). |
 | **NFR-02** | **Proteksi Resource (24/7)** | Shared `ProductionBridge` per akun, FFmpeg maks. `2` paralel + `60s` timeout, `queryCache` maks. `10` entri / `100.000` alarm / TTL `120s`, LRU tile cache pruner (`1024 MB` / `25.000` file), auto-pruning map in-memory polling & rate limiter. |
 | **NFR-03** | **Observability & Debuggability** | `X-Request-Id` (`req_<hex12>`) pada setiap response header & JSON error (`>= 400`) yang dicatat `api.ts` pada error `>= 500`; structured logger (`pretty` / `json` NDJSON + rotasi harian opsional); `/api/health` mengekspose metrik RAM, sesi, SSE, FFmpeg queue, tile cache, dan Login Shield. |
-| **NFR-04** | **Error Resilience** | Backend menangani `unhandledRejection` tanpa crash dan `uncaughtException` dengan graceful shutdown idempoten; Frontend membungkus root & setiap tab utama dengan `ErrorBoundary.tsx` (anti *blank white screen*). |
+| **NFR-04** | **Error Resilience** | Backend menangani `unhandledRejection` tanpa crash dan `uncaughtException` dengan graceful shutdown idempoten; koneksi autentikasi upstream tahan *half-open socket* & timeout sementara via non-keepAlive IPv4 agent + auto-retry cerdas; Frontend membungkus root & setiap tab utama dengan `ErrorBoundary.tsx` (anti *blank white screen*). |
 | **NFR-05** | **Performa & Responsivitas** | Tile GeoTIFF cached `< 5 ms` (cold render ~`35–45 ms`), polling interval `15s`, paginasi feed `+100`, bundle frontend code-split (`index`, `charts`, `map`), responsif penuh di Desktop (termasuk 2K/4K & zoom out), Tablet, dan Mobile. |
 | **NFR-06** | **Kesiapan Deployment** | Seluruh parameter runtime dapat diatur via `.env` tanpa ubah kode; fitur `[DEV ONLY]` `devMediaCacheCleanup.js` **wajib dihapus** saat deployment production (lihat checklist di [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md#10-checklist-wajib-sebelum-deployment-production)). |
 
@@ -236,8 +238,8 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **12 test suite / 41 skenario** lulus 100% mencakup:
-   - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, & pemetaan severity 21 alarm aktif (`ms06Client.test.js`)
+1. **Automated Test Suite (`npm test`):** Minimal **12 test suite / 45 skenario** lulus 100% mencakup:
+   - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, pemetaan severity 21 alarm aktif, & resiliensi auto-retry login upstream (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)
    - Shared `SessionManager` & password security invariant (`sessionManager.test.js`)
