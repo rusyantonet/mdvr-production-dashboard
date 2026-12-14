@@ -89,7 +89,14 @@ mdvr-production-dashboard/
 ├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
+├── DEPLOYMENT_PRODUCTION.md      # Panduan step-by-step deployment production (Ubuntu LTS + PM2 + Nginx + HTTPS)
 ├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.10
+├── deploy/                       # Artefak konfigurasi & otomasi deployment production (Ubuntu LTS + PM2 + Nginx)
+│   ├── ecosystem.config.cjs      # Konfigurasi PM2 single-instance (fork, max_memory_restart 2G, graceful shutdown)
+│   ├── nginx-minesafedrive.conf  # Template Nginx reverse proxy (SSE no-buffer, 32MB GeoTIFF chunk upload, video range, PWA no-cache)
+│   ├── .env.production.example   # Template .env production (bind 127.0.0.1, LOG_FORMAT=json, LOGIN_TRUST_PROXY=true)
+│   ├── backup-minesafedrive.sh   # Script backup harian SQLite WAL (.backup) + custom sounds (retensi 30 hari)
+│   └── deploy-update.sh          # Script update rilis otomatis (git pull, build SPA, npm test, pm2 restart, health check)
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
 │   └── custom-maps/
@@ -708,6 +715,8 @@ Suite di folder `tests/` mencakup 12 berkas uji (45 skenario): klasifikasi 4 kat
 > Di production, manajemen retensi media sebaiknya mengikuti kebijakan audit keselamatan perusahaan (misal arsip ke Object Storage / S3 / MinIO atau retensi jangka panjang sesuai regulasi tambang).
 
 ### Checklist Keamanan & Operasional Production Lainnya
+> Untuk panduan instalasi lengkap langkah-demi-langkah di VPS Ubuntu LTS + PM2 + Nginx + Let's Encrypt HTTPS, lihat **[DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md)** dan template siap pakai di folder [`deploy/`](./deploy/).
+
 - [ ] **HTTPS / Reverse Proxy & PWA:** Pasang Nginx / Caddy / Cloudflare Tunnel Named Route dengan sertifikat TLS valid di depan Node.js (`127.0.0.1:4000`). HTTPS sekaligus menjadi syarat agar fitur **Install App (PWA)** & Service Worker aktif di semua perangkat.
 - [ ] **Header `X-Forwarded-Proto` untuk Cookie `Secure`:** `buildSessionCookie()` sudah otomatis menyertakan flag `Secure` jika `req.socket.encrypted` atau header `x-forwarded-proto: https` terdeteksi — pastikan reverse proxy (Nginx/Caddy) mengirim `proxy_set_header X-Forwarded-Proto $scheme;`.
 - [ ] **Reverse Proxy Timeout, SSE & Sounds:** Pada Nginx, matikan buffering untuk `/api/stream` (`proxy_buffering off; proxy_read_timeout 3600s;`), set `client_max_body_size 32M;` (cukup untuk chunk 8 MB GeoTIFF), dan pastikan `/sounds/manifest.json` serta `/sw.js` tidak di-cache oleh proxy.

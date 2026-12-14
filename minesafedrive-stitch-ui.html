@@ -1,0 +1,1598 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MineSafeDrive — UI Design Reference (Google Stitch)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          gridTemplateColumns: {
+            24: 'repeat(24, minmax(0, 1fr))',
+          },
+        },
+      },
+    };
+  </script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      color-scheme: light;
+    }
+    html.dark {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .view-panel {
+      display: none;
+    }
+    .view-panel.active {
+      display: block;
+    }
+    .subtab-panel {
+      display: none;
+    }
+    .subtab-panel.active {
+      display: block;
+    }
+    /* Subtle tactical map grid pattern for Live Map canvas */
+    .mine-map-bg {
+      background-color: #0b1220;
+      background-image:
+        radial-gradient(circle at 38% 46%, rgba(16, 185, 129, 0.14) 0%, transparent 45%),
+        radial-gradient(circle at 68% 58%, rgba(14, 165, 233, 0.14) 0%, transparent 42%),
+        linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    }
+    html:not(.dark) .mine-map-bg {
+      background-color: #e2e8f0;
+      background-image:
+        radial-gradient(circle at 38% 46%, rgba(16, 185, 129, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 68% 58%, rgba(14, 165, 233, 0.16) 0%, transparent 42%),
+        linear-gradient(rgba(15, 23, 42, 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(15, 23, 42, 0.07) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased min-h-screen transition-colors duration-200">
+
+  <!-- ====================================================================== -->
+  <!-- STITCH PREVIEW UTILITY BAR (Memudahkan perpindahan layar & komponen)   -->
+  <!-- ====================================================================== -->
+  <div class="sticky top-0 z-50 bg-slate-900/95 dark:bg-black/90 text-slate-100 border-b border-slate-700/70 backdrop-blur-md">
+    <div class="max-w-[2400px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/30 font-semibold">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          Stitch UI Blueprint
+        </span>
+        <span class="text-slate-400 hidden sm:inline">MineSafeDrive v2.10 · Pilih layar untuk inspeksi / redesign:</span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button onclick="switchPage('login')" data-page-btn="login" class="page-switch-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700">
+          1. Login Screen
+        </button>
+        <button onclick="switchPage('live')" data-page-btn="live" class="page-switch-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer bg-sky-600 text-white">
+          2. Live Operations
+        </button>
+        <button onclick="switchPage('reports')" data-page-btn="reports" class="page-switch-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700">
+          3. Reports &amp; Analytics
+        </button>
+        <button onclick="switchPage('fleet')" data-page-btn="fleet" class="page-switch-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700">
+          4. Fleet Devices
+        </button>
+        <span class="w-px h-4 bg-slate-700 mx-1"></span>
+        <button onclick="toggleDrawer(true)" class="px-2.5 py-1 rounded-lg font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 transition cursor-pointer">
+          Preview Alarm Drawer
+        </button>
+        <button onclick="toggleToast()" class="px-2.5 py-1 rounded-lg font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 transition cursor-pointer">
+          Toggle Popup 60s
+        </button>
+        <button onclick="toggleTheme()" id="themeToggleTop" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          <i data-lucide="sun" class="w-3.5 h-3.5 hidden dark:inline"></i>
+          <i data-lucide="moon" class="w-3.5 h-3.5 inline dark:hidden"></i>
+          <span class="hidden md:inline">Dark / Light</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- PAGE 1: LOGIN SCREEN (Split-Screen 2 Kartu Terpisah & Proporsional)    -->
+  <!-- ====================================================================== -->
+  <section id="page-login" class="view-panel">
+    <div class="min-h-[calc(100vh-45px)] flex items-center justify-center p-4 sm:p-6 lg:p-10 bg-gradient-to-br from-slate-100 via-sky-50/40 to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+      <div class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 lg:items-stretch">
+        <!-- Kartu Kiri: Brand Showcase & Platform Capabilities -->
+        <div class="lg:col-span-7 rounded-3xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 p-7 sm:p-10 flex flex-col justify-between shadow-xl shadow-slate-900/5 dark:shadow-black/30 relative overflow-hidden">
+          <div class="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-sky-500/10 blur-3xl pointer-events-none"></div>
+          <div class="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-rose-500/10 blur-3xl pointer-events-none"></div>
+
+          <div class="relative z-10 space-y-6">
+            <!-- Brand Header -->
+            <div class="flex items-center justify-between gap-4">
+              <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-600 via-blue-700 to-slate-900 flex items-center justify-center shadow-lg shadow-sky-600/25 ring-1 ring-white/20">
+                  <svg class="w-7 h-7 text-white" viewBox="0 0 36 36" fill="none">
+                    <path d="M18 3L31 9.5V18.5C31 25.8 25.4 31.6 18 33.5C10.6 31.6 5 25.8 5 18.5V9.5L18 3Z" stroke="currentColor" stroke-width="2.4" fill="rgba(56,189,248,0.18)"/>
+                    <path d="M12.5 18.5L16.2 22.2L24 14.2" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      Mine<span class="text-sky-600 dark:text-sky-400">Safe</span>Drive
+                    </span>
+                    <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/25">
+                      PLATFORM
+                    </span>
+                  </div>
+                  <p class="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                    Fleet Safety &amp; Fatigue Monitoring Command Center
+                  </p>
+                </div>
+              </div>
+
+              <button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer">
+                <i data-lucide="download" class="w-3.5 h-3.5 text-sky-500"></i>
+                Install App
+              </button>
+            </div>
+
+            <div class="space-y-3 pt-2">
+              <h1 class="text-2xl sm:text-3xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">
+                Kontrol Keselamatan Armada Tambang <span class="text-sky-600 dark:text-sky-400">24/7 Realtime</span>
+              </h1>
+              <p class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+                Pantau pelanggaran DMS, ADAS, BSD, dan Overspeed secara langsung lengkap dengan bukti foto &amp; video MDVR, deteksi eskalasi fatigue berulang, peta drone GeoTIFF, serta laporan analitik siap manajemen.
+              </p>
+            </div>
+
+            <!-- 3 Highlight Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              <div class="rounded-2xl p-4 bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
+                <div class="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center mb-2.5">
+                  <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                </div>
+                <div class="text-xs font-bold text-slate-900 dark:text-slate-100">Fatigue Escalation</div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Peringatan dini otomatis untuk insiden kantuk berulang lintas shift malam.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
+                <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center mb-2.5">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                </div>
+                <div class="text-xs font-bold text-slate-900 dark:text-slate-100">Validasi 2 Arah</div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Review Mode cepat (T / F / Auto-Next) tersinkron langsung ke server pusat.</p>
+              </div>
+              <div class="rounded-2xl p-4 bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
+                <div class="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center mb-2.5">
+                  <i data-lucide="map" class="w-4 h-4"></i>
+                </div>
+                <div class="text-xs font-bold text-slate-900 dark:text-slate-100">Multi-Layer GeoTIFF</div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Overlay peta drone tambang resolusi tinggi + analitik Trip &amp; GeoFence.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer Status Strip -->
+          <div class="relative z-10 mt-8 pt-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              Sistem Operasional Aktif · WITA (UTC+8)
+            </span>
+            <span class="font-mono">Multi-Account Isolation · Anti-DDoS Shield</span>
+          </div>
+        </div>
+
+        <!-- Kartu Kanan: Form Login (Bersih tanpa URL upstream) -->
+        <div class="lg:col-span-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-7 sm:p-10 flex flex-col justify-center shadow-xl shadow-slate-900/5 dark:shadow-black/30">
+          <div class="space-y-6">
+            <div>
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 text-[11px] font-bold border border-sky-500/20 mb-3">
+                <i data-lucide="lock" class="w-3 h-3"></i>
+                MSD Auth · Sesi Terenkripsi
+              </div>
+              <h2 class="text-xl font-extrabold text-slate-900 dark:text-white">Masuk ke Akun MineSafeDrive</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Gunakan kredensial akun operasional Anda untuk mengakses armada &amp; laporan.
+              </p>
+            </div>
+
+            <form onsubmit="event.preventDefault(); switchPage('live');" class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Username / Account ID</label>
+                <div class="relative">
+                  <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input
+                    type="text"
+                    value="hse_command_center"
+                    placeholder="Masukkan Account ID"
+                    class="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Password</label>
+                <div class="relative">
+                  <i data-lucide="key-round" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input
+                    type="password"
+                    value="••••••••••••"
+                    placeholder="Masukkan Password"
+                    class="w-full pl-10 pr-10 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 text-slate-900 dark:text-slate-100"
+                  />
+                  <button type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                    <i data-lucide="eye" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                class="w-full py-3 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 shadow-lg shadow-sky-600/25 transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <i data-lucide="log-in" class="w-4 h-4"></i>
+                Masuk ke Command Center
+              </button>
+            </form>
+
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-start gap-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5"></i>
+              <span>Dilindungi <strong>Login Rate-Limit &amp; Anti-Brute-Force Shield</strong>. Data unit, alarm, media, dan peta drone terisolasi otomatis per akun aktif.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- APP SHELL (DIGUNAKAN OLEH LIVE OPERATIONS, REPORTS, & FLEET DEVICES)   -->
+  <!-- ====================================================================== -->
+  <div id="app-shell" class="min-h-[calc(100vh-45px)] flex flex-col">
+
+    <!-- MAIN STICKY HEADER (Fluid-with-Guardrail max-w-[2400px]) -->
+    <header class="sticky top-[45px] z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+      <div class="w-full max-w-[2400px] mx-auto px-4 lg:px-6 h-16 flex items-center justify-between gap-4">
+        <!-- Brand -->
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-600 via-blue-700 to-slate-900 flex items-center justify-center shadow-md shadow-sky-600/20">
+            <svg class="w-5 h-5 text-white" viewBox="0 0 36 36" fill="none">
+              <path d="M18 3L31 9.5V18.5C31 25.8 25.4 31.6 18 33.5C10.6 31.6 5 25.8 5 18.5V9.5L18 3Z" stroke="currentColor" stroke-width="2.5" fill="rgba(56,189,248,0.18)"/>
+              <path d="M12.5 18.5L16.2 22.2L24 14.2" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="leading-tight">
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">
+                Mine<span class="text-sky-600 dark:text-sky-400">Safe</span>Drive
+              </span>
+              <span class="hidden sm:inline-flex px-1.5 py-0.5 text-[10px] font-bold rounded bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+                PLATFORM
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span>SSE Live · Sync 12 dtk lalu</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center Navigation Tabs -->
+        <nav class="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold">
+          <button onclick="switchPage('live')" data-nav-tab="live" class="nav-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-sm">
+            <i data-lucide="activity" class="w-3.5 h-3.5"></i>
+            Live Operations
+            <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-rose-500/15 text-rose-500 font-bold tabular-nums">14</span>
+          </button>
+          <button onclick="switchPage('reports')" data-nav-tab="reports" class="nav-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200">
+            <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+            Reports &amp; Analytics
+          </button>
+          <button onclick="switchPage('fleet')" data-nav-tab="fleet" class="nav-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200">
+            <i data-lucide="truck" class="w-3.5 h-3.5"></i>
+            Fleet Devices
+            <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono tabular-nums">48</span>
+          </button>
+        </nav>
+
+        <!-- Right Action Controls -->
+        <div class="flex items-center gap-2">
+          <button title="Audio Alarm Aktif" class="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/20 transition cursor-pointer">
+            <i data-lucide="volume-2" class="w-4 h-4"></i>
+          </button>
+          <button title="Sinkronkan Sekarang" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Sync</span>
+          </button>
+          <button onclick="toggleTheme()" title="Ganti Tema" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition cursor-pointer">
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+            <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+          </button>
+          <div class="hidden sm:flex items-center gap-2 pl-2 ml-1 border-l border-slate-200 dark:border-slate-800">
+            <div class="text-right leading-tight">
+              <div class="text-xs font-bold text-slate-900 dark:text-white">HSE_Admin</div>
+              <div class="text-[10px] text-slate-500 dark:text-slate-400">Site Kaltim</div>
+            </div>
+            <button onclick="switchPage('login')" title="Keluar" class="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/20 transition cursor-pointer">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT WRAPPER -->
+    <main class="flex-1 w-full max-w-[2400px] mx-auto px-4 lg:px-6 py-5 space-y-5">
+
+      <!-- ================================================================== -->
+      <!-- PAGE 2: LIVE OPERATIONS COMMAND CENTER                             -->
+      <!-- ================================================================== -->
+      <section id="page-live" class="view-panel active space-y-5">
+
+        <!-- 1. High Risk Fatigue Escalation Banner -->
+        <div class="rounded-2xl bg-gradient-to-r from-rose-600/15 via-rose-500/10 to-amber-500/10 dark:from-rose-950/80 dark:via-rose-900/40 dark:to-amber-950/40 border border-rose-500/40 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div class="flex items-start sm:items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-rose-500 text-white flex items-center justify-center shrink-0 shadow-lg shadow-rose-500/30 animate-pulse">
+              <i data-lucide="alert-octagon" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-300">
+                  HIGH RISK FATIGUE ESCALATION
+                </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white tabular-nums">
+                  2 UNIT TERDETEKSI
+                </span>
+              </div>
+              <p class="text-xs text-slate-700 dark:text-slate-300 mt-0.5">
+                Terdeteksi ≥ 2 kejadian Fatigue Level 1/2 (#657 / #673) dalam jendela 30 menit terakhir. Segera hubungi pengawas pit untuk intervensi istirahat.
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="toggleDrawer(true)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-sm transition cursor-pointer">
+              DT-402 · 3x Fatigue (18m)
+            </button>
+            <button onclick="toggleDrawer(true)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/80 dark:bg-slate-900/90 hover:bg-white text-rose-600 dark:text-rose-300 border border-rose-500/30 transition cursor-pointer">
+              LV-118 · 2x Fatigue (24m)
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. 6 KPI Cards Sejajar -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <!-- Unit Online -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
+              <span>Unit Online</span>
+              <span class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-500 flex items-center justify-center"><i data-lucide="wifi" class="w-3.5 h-3.5"></i></span>
+            </div>
+            <div class="mt-2 flex items-baseline gap-1.5">
+              <span class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">41</span>
+              <span class="text-xs text-slate-400 font-mono">/ 48</span>
+            </div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">85.4% armada aktif</div>
+          </div>
+
+          <!-- Unit Offline -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
+              <span>Unit Offline</span>
+              <span class="w-7 h-7 rounded-lg bg-slate-500/15 text-slate-400 flex items-center justify-center"><i data-lucide="wifi-off" class="w-3.5 h-3.5"></i></span>
+            </div>
+            <div class="mt-2 text-2xl font-extrabold text-slate-700 dark:text-slate-200 tabular-nums">7</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Workshop &amp; parkir</div>
+          </div>
+
+          <!-- Alarm Open -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-rose-500/30 dark:border-rose-500/30 p-4 shadow-sm hover:border-rose-500 transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
+              <span>Alarm Open</span>
+              <span class="w-7 h-7 rounded-lg bg-rose-500/15 text-rose-500 flex items-center justify-center"><i data-lucide="bell-ring" class="w-3.5 h-3.5"></i></span>
+            </div>
+            <div class="mt-2 text-2xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">14</div>
+            <div class="text-[11px] text-rose-600/80 dark:text-rose-300/80 mt-1">Menunggu tindak lanjut</div>
+          </div>
+
+          <!-- Critical Alarm -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm hover:border-rose-500/50 transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
+              <span>Critical Alarm</span>
+              <span class="w-7 h-7 rounded-lg bg-rose-500/15 text-rose-500 flex items-center justify-center"><i data-lucide="flame" class="w-3.5 h-3.5"></i></span>
+            </div>
+            <div class="mt-2 text-2xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">19</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">5 open · 14 ditangani</div>
+          </div>
+
+          <!-- Overspeed -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm hover:border-orange-500/50 transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
+              <span>Overspeed</span>
+              <span class="w-7 h-7 rounded-lg bg-orange-500/15 text-orange-500 flex items-center justify-center"><i data-lucide="gauge" class="w-3.5 h-3.5"></i></span>
+            </div>
+            <div class="mt-2 text-2xl font-extrabold text-orange-600 dark:text-orange-400 tabular-nums">23</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">4 open · maks 68 km/h</div>
+          </div>
+
+          <!-- Belum Validasi -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm hover:border-amber-500/50 transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold">
+              <span>Belum Validasi</span>
+              <span class="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center"><i data-lucide="shield-question" class="w-3.5 h-3.5"></i></span>
+            </div>
+            <div class="mt-2 text-2xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">28</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">64 True · 12 False</div>
+          </div>
+        </div>
+
+        <!-- 3. Split-View 7/12 Alarm Feed vs 5/12 Map + Fleet Status -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 xl:h-[780px]">
+
+          <!-- KOLOM KIRI (7/12): Live Alarm Feed (Rolling 24 Jam) -->
+          <div class="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden shadow-sm">
+            <!-- Feed Header & Filters -->
+            <div class="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                    <i data-lucide="radio" class="w-4 h-4 text-rose-500"></i>
+                    Live Alarm Feed (Rolling 24 Jam)
+                    <span class="px-2 py-0.5 text-[11px] font-mono rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">104</span>
+                  </h2>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Hanya 4 kategori keselamatan aktif: DMS, ADAS, BSD, &amp; Overspeed</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 border border-amber-500/25 cursor-pointer">
+                    <i data-lucide="check-check" class="w-3.5 h-3.5"></i> Ack Semua Open
+                  </button>
+                  <button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm cursor-pointer">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Validasi Massal
+                  </button>
+                </div>
+              </div>
+
+              <!-- Status Tabs + Modern Dropdown Filters -->
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-[11px] font-semibold">
+                  <button class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-sm">Semua (104)</button>
+                  <button class="px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Open (14)</button>
+                  <button class="px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Ack (18)</button>
+                  <button class="px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-400">Resolved (72)</button>
+                </div>
+
+                <!-- Custom SelectDropdown Pills -->
+                <button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200">
+                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                  Semua Validasi
+                  <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                </button>
+                <button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200">
+                  Semua Kategori
+                  <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                </button>
+                <button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200">
+                  Semua Severity
+                  <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+                </button>
+
+                <div class="relative flex-1 min-w-[160px]">
+                  <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input type="text" placeholder="Cari unit, pemilik, jenis alarm..." class="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 focus:outline-none focus:border-sky-500" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Scrollable Alarm Cards -->
+            <div class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2.5">
+              <!-- Card 1: CRITICAL DMS Fatigue L2 -->
+              <article onclick="toggleDrawer(true)" class="group rounded-xl p-3 bg-rose-500/[0.04] dark:bg-rose-950/20 border border-rose-500/35 hover:border-rose-500 transition cursor-pointer flex gap-3">
+                <!-- Snapshot Thumbnail Mock -->
+                <div class="w-24 h-20 rounded-lg bg-slate-900 border border-slate-700/70 shrink-0 relative overflow-hidden flex flex-col items-center justify-center text-slate-400">
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-slate-800/40 to-slate-900"></div>
+                  <i data-lucide="camera" class="w-5 h-5 text-sky-400 relative z-10"></i>
+                  <span class="relative z-10 text-[9px] font-mono text-slate-300 mt-1">CH1 · DMS</span>
+                  <span class="absolute top-1 left-1 px-1 py-0.5 rounded text-[8px] font-bold bg-rose-600 text-white">REC</span>
+                </div>
+                <div class="flex-1 min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-600 text-white">CRITICAL</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/30">DMS · #673</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">OPEN</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300">Belum Validasi</span>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">2 mnt lalu · 22:32:10</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="truncate">
+                      <span class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-sky-500 transition">Fatigue Driving Level 2</span>
+                      <span class="mx-1.5 text-slate-400">·</span>
+                      <span class="text-xs font-bold text-sky-600 dark:text-sky-400">DT-402 (HD785)</span>
+                      <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300">PT Mitra Tambang A</span>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span class="inline-flex items-center gap-1"><i data-lucide="gauge" class="w-3 h-3 text-sky-500"></i> 38 km/h</span>
+                      <span class="inline-flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3 text-emerald-500"></i> Hauling Road KM 14</span>
+                      <span class="inline-flex items-center gap-1 text-emerald-500"><i data-lucide="video" class="w-3 h-3"></i> Foto + Video</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-300 font-semibold">ACK</span>
+                      <span class="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-300 font-semibold">Inspeksi →</span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Card 2: HIGH Overspeed -->
+              <article onclick="toggleDrawer(true)" class="group rounded-xl p-3 bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 hover:border-sky-500/60 transition cursor-pointer flex gap-3">
+                <div class="w-24 h-20 rounded-lg bg-slate-900 border border-slate-700/70 shrink-0 relative overflow-hidden flex flex-col items-center justify-center text-slate-400">
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-slate-800/40 to-slate-900"></div>
+                  <i data-lucide="gauge" class="w-5 h-5 text-orange-400 relative z-10"></i>
+                  <span class="relative z-10 text-[9px] font-mono text-orange-300 mt-1">68 km/h</span>
+                </div>
+                <div class="flex-1 min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-orange-500 text-white">HIGH</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30">OVERSPEED · #19</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300">ACK</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">True Alarm</span>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">14 mnt lalu · 22:20:04</span>
+                  </div>
+                  <div class="truncate">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-sky-500 transition">Overspeed Violation</span>
+                    <span class="mx-1.5 text-slate-400">·</span>
+                    <span class="text-xs font-bold text-sky-600 dark:text-sky-400">LV-209 (Hilux)</span>
+                    <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300">PT Kontraktor B</span>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span class="text-orange-500 font-bold">68 km/h (Limit 50)</span>
+                      <span>Main Access Pit Utara</span>
+                    </div>
+                    <span class="text-[10px] text-emerald-500 font-semibold">✓ Tersinkron</span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Card 3: HIGH ADAS Forward Collision -->
+              <article onclick="toggleDrawer(true)" class="group rounded-xl p-3 bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 hover:border-sky-500/60 transition cursor-pointer flex gap-3">
+                <div class="w-24 h-20 rounded-lg bg-slate-900 border border-slate-700/70 shrink-0 relative overflow-hidden flex flex-col items-center justify-center text-slate-400">
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-slate-800/40 to-slate-900"></div>
+                  <i data-lucide="car-front" class="w-5 h-5 text-sky-400 relative z-10"></i>
+                  <span class="relative z-10 text-[9px] font-mono text-slate-300 mt-1">CH2 · ADAS</span>
+                </div>
+                <div class="flex-1 min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-orange-500 text-white">HIGH</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 text-sky-600 dark:text-sky-300 border border-sky-500/30">ADAS · #648</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">RESOLVED</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-500/15 text-slate-500 dark:text-slate-300">False Alarm</span>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">31 mnt lalu · 22:03:45</span>
+                  </div>
+                  <div class="truncate">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-sky-500 transition">Forward Collision Warning (FCW)</span>
+                    <span class="mx-1.5 text-slate-400">·</span>
+                    <span class="text-xs font-bold text-sky-600 dark:text-sky-400">WT-08 (Water Truck)</span>
+                    <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300">Site Kaltim (Langsung)</span>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span>24 km/h</span>
+                      <span>ROM Stockpile 2</span>
+                    </div>
+                    <span class="italic">Catatan: Refleksi debu penyiraman</span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Card 4: HIGH BSD Left -->
+              <article onclick="toggleDrawer(true)" class="group rounded-xl p-3 bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 hover:border-sky-500/60 transition cursor-pointer flex gap-3">
+                <div class="w-24 h-20 rounded-lg bg-slate-900 border border-slate-700/70 shrink-0 relative overflow-hidden flex flex-col items-center justify-center text-slate-400">
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-slate-800/40 to-slate-900"></div>
+                  <i data-lucide="radar" class="w-5 h-5 text-amber-400 relative z-10"></i>
+                  <span class="relative z-10 text-[9px] font-mono text-slate-300 mt-1">CH3 · BSD</span>
+                </div>
+                <div class="flex-1 min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-orange-500 text-white">HIGH</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">BSD · #671</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">OPEN</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300">Belum Validasi</span>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">42 mnt lalu · 21:52:18</span>
+                  </div>
+                  <div class="truncate">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-sky-500 transition">Blind Spot Detection — Left</span>
+                    <span class="mx-1.5 text-slate-400">·</span>
+                    <span class="text-xs font-bold text-sky-600 dark:text-sky-400">DT-415 (CAT 777)</span>
+                    <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300">PT Mitra Tambang A</span>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div class="flex items-center gap-3 font-mono tabular-nums">
+                      <span>19 km/h</span>
+                      <span>Disposal Timur Blok C</span>
+                    </div>
+                    <span class="text-sky-500 font-semibold">Inspeksi →</span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Card 5: MEDIUM Distracted Driving -->
+              <article onclick="toggleDrawer(true)" class="group rounded-xl p-3 bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 hover:border-sky-500/60 transition cursor-pointer flex gap-3">
+                <div class="w-24 h-20 rounded-lg bg-slate-900 border border-slate-700/70 shrink-0 relative overflow-hidden flex flex-col items-center justify-center text-slate-400">
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-slate-800/40 to-slate-900"></div>
+                  <i data-lucide="eye-off" class="w-5 h-5 text-violet-400 relative z-10"></i>
+                  <span class="relative z-10 text-[9px] font-mono text-slate-300 mt-1">CH1 · DMS</span>
+                </div>
+                <div class="flex-1 min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-amber-500 text-slate-950">MEDIUM</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/30">DMS · #659</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">RESOLVED</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">True Alarm</span>
+                    </div>
+                    <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">1 jam lalu · 21:28:09</span>
+                  </div>
+                  <div class="truncate">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-sky-500 transition">Distracted Driving</span>
+                    <span class="mx-1.5 text-slate-400">·</span>
+                    <span class="text-xs font-bold text-sky-600 dark:text-sky-400">LV-118 (Triton)</span>
+                    <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300">PT Kontraktor B</span>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    <span>44 km/h · Simpang Crusher 1</span>
+                    <span class="text-emerald-500">✓ Tersinkron</span>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- KOLOM KANAN (5/12): Live Fleet Map + Fleet Status Panel -->
+          <div class="xl:col-span-5 flex flex-col gap-4 h-full min-h-0">
+
+            <!-- Live Fleet Map Card -->
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col h-[340px] shrink-0">
+              <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="map-pin" class="w-4 h-4 text-sky-500"></i>
+                  <span class="text-xs font-extrabold text-slate-900 dark:text-white">Live Fleet Map</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">GeoTIFF Aktif (2)</span>
+                </div>
+                <div class="flex items-center gap-1.5 text-[11px]">
+                  <span class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">Peta</span>
+                  <span class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">Satelit</span>
+                  <span class="px-2 py-1 rounded-lg bg-sky-600 text-white font-semibold">Dark</span>
+                  <button class="px-2 py-1 rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/30 font-semibold">Custom Map</button>
+                </div>
+              </div>
+
+              <!-- Tactical Map Visual -->
+              <div class="relative flex-1 mine-map-bg overflow-hidden">
+                <!-- Drone GeoTIFF Polygon Overlay -->
+                <svg class="absolute inset-0 w-full h-full" viewBox="0 0 600 280" preserveAspectRatio="none">
+                  <polygon points="110,45 430,30 490,195 160,240 85,150" fill="rgba(14,165,233,0.12)" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="6 4"/>
+                  <!-- Hauling road polyline -->
+                  <path d="M 60 220 C 160 190, 210 110, 310 120 S 470 155, 545 80" fill="none" stroke="rgba(251,191,36,0.55)" stroke-width="3" stroke-linecap="round"/>
+                  <!-- GeoFence Pit Area -->
+                  <polygon points="340,70 465,65 480,155 355,165" fill="rgba(139,92,246,0.16)" stroke="#a78bfa" stroke-width="1.5"/>
+                  <text x="362" y="88" fill="#c4b5fd" font-size="10" font-weight="700">GEOFENCE: PIT UTARA</text>
+                  <text x="125" y="64" fill="#7dd3fc" font-size="10" font-weight="700">ORTHOPHOTO DRONE COG (v2)</text>
+                </svg>
+
+                <!-- Unit Markers -->
+                <div class="absolute left-[34%] top-[44%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
+                  <div class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold shadow-lg flex items-center gap-1 animate-bounce">
+                    <span class="w-1.5 h-1.5 rounded-full bg-white"></span> DT-402 · 38 km/h
+                  </div>
+                </div>
+                <div class="absolute left-[63%] top-[42%] -translate-x-1/2 -translate-y-1/2">
+                  <div class="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold shadow-lg">
+                    LV-209 · 68 km/h
+                  </div>
+                </div>
+                <div class="absolute left-[48%] top-[68%] -translate-x-1/2 -translate-y-1/2">
+                  <div class="px-2 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-bold shadow-lg">
+                    WT-08 · 24 km/h
+                  </div>
+                </div>
+
+                <!-- Floating Layer Pill -->
+                <div class="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 text-[10px]">
+                  <div class="flex items-center gap-1.5 bg-slate-950/80 text-slate-200 px-2.5 py-1 rounded-lg border border-slate-700/80 backdrop-blur-sm">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Online
+                    <span class="w-2 h-2 rounded-full bg-rose-500 ml-1.5"></span> Alarm Kritis
+                    <span class="w-2 h-2 rounded-full bg-slate-400 ml-1.5"></span> Offline
+                  </div>
+                  <div class="bg-slate-950/80 text-sky-300 px-2.5 py-1 rounded-lg border border-slate-700/80 font-mono">
+                    -0.4912, 117.1436
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Fleet Status Panel -->
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex-1 min-h-0 flex flex-col overflow-hidden shadow-sm">
+              <div class="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <i data-lucide="truck" class="w-3.5 h-3.5 text-sky-500"></i>
+                    Status Unit Armada
+                  </h3>
+                  <!-- Akun Pemilik Dropdown -->
+                  <button class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
+                    <i data-lucide="building-2" class="w-3 h-3 text-sky-500"></i>
+                    Semua Akun Pemilik
+                    <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
+                  </button>
+                </div>
+                <div class="flex items-center gap-2">
+                  <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 text-[11px] font-semibold border border-slate-200 dark:border-slate-800">
+                    <button class="px-2 py-1 rounded-md bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400">Semua (48)</button>
+                    <button class="px-2 py-1 rounded-md text-slate-500">Online (41)</button>
+                    <button class="px-2 py-1 rounded-md text-slate-500">Offline (7)</button>
+                  </div>
+                  <input type="text" placeholder="Cari unit..." class="flex-1 px-2.5 py-1 rounded-lg text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:outline-none focus:border-sky-500" />
+                </div>
+              </div>
+
+              <div class="flex-1 overflow-y-auto custom-scroll p-2.5 space-y-2">
+                <!-- Unit Row 1 -->
+                <div class="p-2.5 rounded-xl bg-rose-500/[0.05] border border-rose-500/30 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                      <span class="text-xs font-bold text-slate-900 dark:text-white truncate">DT-402 (HD785)</span>
+                      <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-600 text-white">FATIGUE RISK</span>
+                    </div>
+                    <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
+                      <span>PT Mitra Tambang A</span>
+                      <span>·</span>
+                      <span class="font-mono">Mobile network(FDD LTE)</span>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-xs font-bold font-mono text-slate-900 dark:text-white tabular-nums">38 km/h</div>
+                    <div class="text-[10px] font-semibold text-rose-500 tabular-nums">9 alarm / 24j</div>
+                  </div>
+                </div>
+
+                <!-- Unit Row 2 -->
+                <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                      <span class="text-xs font-bold text-slate-900 dark:text-white truncate">LV-209 (Hilux)</span>
+                    </div>
+                    <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
+                      <span>PT Kontraktor B</span>
+                      <span>·</span>
+                      <span class="font-mono">Mobile network(FDD LTE)</span>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-xs font-bold font-mono text-orange-500 tabular-nums">68 km/h</div>
+                    <div class="text-[10px] text-slate-500 tabular-nums">5 alarm / 24j</div>
+                  </div>
+                </div>
+
+                <!-- Unit Row 3 -->
+                <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                      <span class="text-xs font-bold text-slate-900 dark:text-white truncate">WT-08 (Water Truck)</span>
+                    </div>
+                    <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
+                      <span>Site Kaltim (Langsung)</span>
+                      <span>·</span>
+                      <span class="font-mono">WIFI</span>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-xs font-bold font-mono text-slate-900 dark:text-white tabular-nums">24 km/h</div>
+                    <div class="text-[10px] text-slate-500 tabular-nums">2 alarm / 24j</div>
+                  </div>
+                </div>
+
+                <!-- Unit Row 4 -->
+                <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 opacity-75">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                      <span class="text-xs font-bold text-slate-900 dark:text-white truncate">DT-411 (HD785)</span>
+                    </div>
+                    <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
+                      <span>PT Mitra Tambang A</span>
+                      <span>·</span>
+                      <span class="font-mono">No network</span>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-xs font-bold font-mono text-slate-400">Offline</div>
+                    <div class="text-[10px] text-slate-500 tabular-nums">0 alarm / 24j</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================== -->
+      <!-- PAGE 3: REPORTS & ANALYTICS (3 SUB-TABS: SAFETY | TRIP | GEOFENCE) -->
+      <!-- ================================================================== -->
+      <section id="page-reports" class="view-panel space-y-5">
+
+        <!-- ReportsFilterToolbar -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-sm">
+          <!-- Baris 0: 3 Sub-Tabs -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
+            <div class="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
+              <button onclick="switchReportSubTab('safety')" data-subtab-btn="safety" class="subtab-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-sm">
+                <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i> Safety &amp; Alarm Report
+              </button>
+              <button onclick="switchReportSubTab('trip')" data-subtab-btn="trip" class="subtab-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-600 dark:text-slate-400">
+                <i data-lucide="route" class="w-3.5 h-3.5"></i> Trip Report
+              </button>
+              <button onclick="switchReportSubTab('geofence')" data-subtab-btn="geofence" class="subtab-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-600 dark:text-slate-400">
+                <i data-lucide="map-pinned" class="w-3.5 h-3.5"></i> GeoFence Report
+              </button>
+            </div>
+            <div id="report-subtab-desc" class="text-[11px] text-slate-500 dark:text-slate-400">
+              Analitik alarm keselamatan, validasi AI, kecepatan &amp; safety scorecard
+            </div>
+          </div>
+
+          <!-- Baris 1: Preset Periode (Hari Ini | 24 Jam | Custom) & Aksi -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400 ml-1.5 mr-0.5"></i>
+              <button class="px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-300">Hari Ini</button>
+              <button class="px-2.5 py-1 rounded-lg font-semibold bg-sky-600 text-white shadow-sm">24 Jam</button>
+              <button class="px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-300">Custom (≤31h)</button>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
+              </button>
+              <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm cursor-pointer">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export CSV
+              </button>
+              <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm cursor-pointer">
+                <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print / PDF
+              </button>
+            </div>
+          </div>
+
+          <!-- Baris 2: Filter Dimensi -->
+          <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800/80 text-xs">
+            <i data-lucide="filter" class="w-3.5 h-3.5 text-slate-400"></i>
+            <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 font-medium">
+              <i data-lucide="building-2" class="w-3.5 h-3.5 text-sky-500"></i> Semua Akun Pemilik <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+            </button>
+            <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 font-medium">
+              <i data-lucide="truck" class="w-3.5 h-3.5 text-slate-400"></i> Semua Unit (48) <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+            </button>
+            <button id="geofence-area-filter" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/10 border border-violet-500/30 text-violet-600 dark:text-violet-300 font-medium">
+              <i data-lucide="map-pinned" class="w-3.5 h-3.5"></i> Semua Area GeoFence (6) <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+            </button>
+            <button id="safety-extra-filters" class="inline-flex items-center gap-2">
+              <span class="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 font-medium">Semua Kategori ▾</span>
+              <span class="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 font-medium">Semua Severity ▾</span>
+              <span class="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700/80 font-medium">Semua Validasi ▾</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SUB-TAB A: SAFETY & ALARM REPORT -->
+        <div id="subtab-safety" class="subtab-panel active space-y-5">
+          <!-- 8 KPI Cards (4 Operasional + 4 Validasi & AI Accuracy) -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Alarm Keselamatan</div>
+              <div class="text-2xl font-extrabold text-slate-900 dark:text-white mt-1.5 tabular-nums">342</div>
+              <div class="text-[11px] text-slate-500 mt-1">31 unit tercatat aktif</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Handled Rate</div>
+              <div class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5 tabular-nums">86.5%</div>
+              <div class="text-[11px] text-slate-500 mt-1">296 ditangani · 46 open</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">True vs False Alarm</div>
+              <div class="text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1.5 tabular-nums">214 <span class="text-sm text-slate-400">/ 58</span></div>
+              <div class="text-[11px] text-slate-500 mt-1">70 belum divalidasi</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-emerald-500/30 p-4">
+              <div class="text-xs font-semibold text-slate-500 dark:text-slate-400">Akurasi Deteksi AI</div>
+              <div class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5 tabular-nums">78.7%</div>
+              <div class="text-[11px] text-emerald-600/80 dark:text-emerald-400/80 mt-1">True / (True + False)</div>
+            </div>
+          </div>
+
+          <!-- Analitik Jam Rawan DMS & Shift Siang vs Malam + 24h Heatmap -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Analitik Jam Rawan DMS &amp; Perbandingan Shift (WITA)</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Shift Siang (06:00–18:00) vs Shift Malam (18:00–06:00)</p>
+              </div>
+              <div class="flex items-center gap-2 text-xs font-semibold">
+                <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300">Shift Siang: 62 (37%)</span>
+                <span class="px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">Shift Malam: 106 (63%) · Jam Rawan 02:00–04:00</span>
+              </div>
+            </div>
+
+            <!-- 24-Hour Intensity Heatmap -->
+            <div class="grid grid-cols-6 sm:grid-cols-12 xl:grid-cols-24 gap-1.5">
+              <div class="rounded-lg p-2 text-center bg-indigo-500/20 border border-indigo-500/30"><div class="text-[10px] font-mono text-slate-400">00</div><div class="text-xs font-bold">8</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/35 border border-indigo-500/40"><div class="text-[10px] font-mono text-slate-300">01</div><div class="text-xs font-bold">14</div></div>
+              <div class="rounded-lg p-2 text-center bg-rose-500/45 border border-rose-500/60"><div class="text-[10px] font-mono text-rose-100">02</div><div class="text-xs font-extrabold text-white">21</div></div>
+              <div class="rounded-lg p-2 text-center bg-rose-500/55 border border-rose-500/70"><div class="text-[10px] font-mono text-rose-100">03</div><div class="text-xs font-extrabold text-white">24</div></div>
+              <div class="rounded-lg p-2 text-center bg-rose-500/30 border border-rose-500/40"><div class="text-[10px] font-mono text-slate-200">04</div><div class="text-xs font-bold">15</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/20 border border-indigo-500/25"><div class="text-[10px] font-mono text-slate-400">05</div><div class="text-xs font-bold">7</div></div>
+              <div class="rounded-lg p-2 text-center bg-slate-100 dark:bg-slate-800"><div class="text-[10px] font-mono text-slate-400">06</div><div class="text-xs font-bold">3</div></div>
+              <div class="rounded-lg p-2 text-center bg-slate-100 dark:bg-slate-800"><div class="text-[10px] font-mono text-slate-400">07</div><div class="text-xs font-bold">2</div></div>
+              <div class="rounded-lg p-2 text-center bg-amber-500/15 border border-amber-500/25"><div class="text-[10px] font-mono text-slate-400">08</div><div class="text-xs font-bold">5</div></div>
+              <div class="rounded-lg p-2 text-center bg-amber-500/15 border border-amber-500/25"><div class="text-[10px] font-mono text-slate-400">09</div><div class="text-xs font-bold">6</div></div>
+              <div class="rounded-lg p-2 text-center bg-amber-500/20 border border-amber-500/30"><div class="text-[10px] font-mono text-slate-400">10</div><div class="text-xs font-bold">7</div></div>
+              <div class="rounded-lg p-2 text-center bg-amber-500/25 border border-amber-500/35"><div class="text-[10px] font-mono text-slate-400">11</div><div class="text-xs font-bold">8</div></div>
+              <div class="rounded-lg p-2 text-center bg-amber-500/30 border border-amber-500/40"><div class="text-[10px] font-mono text-slate-300">12</div><div class="text-xs font-bold">9</div></div>
+              <div class="rounded-lg p-2 text-center bg-amber-500/35 border border-amber-500/45"><div class="text-[10px] font-mono text-slate-300">13</div><div class="text-xs font-bold">11</div></div>
+              <div class="rounded-lg p-2 text-center bg-amber-500/20 border border-amber-500/30"><div class="text-[10px] font-mono text-slate-400">14</div><div class="text-xs font-bold">6</div></div>
+              <div class="rounded-lg p-2 text-center bg-slate-100 dark:bg-slate-800"><div class="text-[10px] font-mono text-slate-400">15</div><div class="text-xs font-bold">3</div></div>
+              <div class="rounded-lg p-2 text-center bg-slate-100 dark:bg-slate-800"><div class="text-[10px] font-mono text-slate-400">16</div><div class="text-xs font-bold">2</div></div>
+              <div class="rounded-lg p-2 text-center bg-slate-100 dark:bg-slate-800"><div class="text-[10px] font-mono text-slate-400">17</div><div class="text-xs font-bold">0</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/15 border border-indigo-500/25"><div class="text-[10px] font-mono text-slate-400">18</div><div class="text-xs font-bold">3</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/15 border border-indigo-500/25"><div class="text-[10px] font-mono text-slate-400">19</div><div class="text-xs font-bold">4</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/20 border border-indigo-500/25"><div class="text-[10px] font-mono text-slate-400">20</div><div class="text-xs font-bold">5</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/20 border border-indigo-500/25"><div class="text-[10px] font-mono text-slate-400">21</div><div class="text-xs font-bold">6</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/25 border border-indigo-500/35"><div class="text-[10px] font-mono text-slate-300">22</div><div class="text-xs font-bold">9</div></div>
+              <div class="rounded-lg p-2 text-center bg-indigo-500/30 border border-indigo-500/40"><div class="text-[10px] font-mono text-slate-300">23</div><div class="text-xs font-bold">10</div></div>
+            </div>
+          </div>
+
+          <!-- Grid 2 Chart: Tren Agregat Harian & Average Speed Armada (Default Tren Harian) -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Tren Agregat Alarm Harian</h3>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Rata-rata 48.8/hari · Puncak 74 (11 Des)</p>
+                </div>
+                <span class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400">Total &amp; Validasi</span>
+              </div>
+              <svg viewBox="0 0 480 175" class="w-full h-44">
+                <g stroke="currentColor" class="text-slate-200 dark:text-slate-800" stroke-dasharray="3 3">
+                  <line x1="36" y1="25" x2="465" y2="25"/>
+                  <line x1="36" y1="65" x2="465" y2="65"/>
+                  <line x1="36" y1="105" x2="465" y2="105"/>
+                  <line x1="36" y1="145" x2="465" y2="145"/>
+                </g>
+                <polyline fill="none" stroke="#0ea5e9" stroke-width="3" points="55,100 120,82 185,95 250,42 315,60 380,74 445,52"/>
+                <polyline fill="none" stroke="#10b981" stroke-width="2.5" points="55,118 120,104 185,112 250,74 315,85 380,96 445,78"/>
+                <polyline fill="none" stroke="#f43f5e" stroke-width="2" stroke-dasharray="4 3" points="55,134 120,130 185,132 250,115 315,124 380,129 445,122"/>
+                <g fill="currentColor" class="text-slate-400 text-[10px] font-mono">
+                  <text x="44" y="164">07 Des</text><text x="109" y="164">08 Des</text><text x="174" y="164">09 Des</text>
+                  <text x="239" y="164">10 Des</text><text x="304" y="164">11 Des</text><text x="369" y="164">12 Des</text><text x="434" y="164">13 Des</text>
+                </g>
+              </svg>
+            </div>
+
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Average Speed Armada &amp; Deteksi Overspeed</h3>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Default tampilan: Tren Harian · Puncak 68 km/h</p>
+                </div>
+                <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 text-[11px] font-semibold">
+                  <span class="px-2 py-0.5 rounded-md bg-sky-600 text-white">Tren Harian</span>
+                  <span class="px-2 py-0.5 text-slate-500">Per Unit</span>
+                </div>
+              </div>
+              <svg viewBox="0 0 480 175" class="w-full h-44">
+                <g stroke="currentColor" class="text-slate-200 dark:text-slate-800" stroke-dasharray="3 3">
+                  <line x1="36" y1="25" x2="465" y2="25"/>
+                  <line x1="36" y1="65" x2="465" y2="65"/>
+                  <line x1="36" y1="105" x2="465" y2="105"/>
+                  <line x1="36" y1="145" x2="465" y2="145"/>
+                </g>
+                <!-- Overspeed Bars -->
+                <rect x="46" y="108" width="20" height="37" rx="4" fill="#ef4444" fill-opacity="0.35"/>
+                <rect x="111" y="96" width="20" height="49" rx="4" fill="#ef4444" fill-opacity="0.35"/>
+                <rect x="176" y="114" width="20" height="31" rx="4" fill="#ef4444" fill-opacity="0.35"/>
+                <rect x="241" y="68" width="20" height="77" rx="4" fill="#ef4444" fill-opacity="0.45"/>
+                <rect x="306" y="88" width="20" height="57" rx="4" fill="#ef4444" fill-opacity="0.35"/>
+                <rect x="371" y="102" width="20" height="43" rx="4" fill="#ef4444" fill-opacity="0.35"/>
+                <rect x="436" y="84" width="20" height="61" rx="4" fill="#ef4444" fill-opacity="0.35"/>
+                <!-- Avg Speed Line -->
+                <polyline fill="none" stroke="#38bdf8" stroke-width="3" points="56,92 121,88 186,95 251,78 316,84 381,90 446,82"/>
+                <g fill="currentColor" class="text-slate-400 text-[10px] font-mono">
+                  <text x="44" y="164">07 Des</text><text x="109" y="164">08 Des</text><text x="174" y="164">09 Des</text>
+                  <text x="239" y="164">10 Des</text><text x="304" y="164">11 Des</text><text x="369" y="164">12 Des</text><text x="434" y="164">13 Des</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Safety Scorecard Armada (Tepat setelah Average Speed) -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+            <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Safety Scorecard Armada</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Seluruh baris tercetak penuh saat Export PDF</p>
+              </div>
+              <span class="text-xs font-mono text-slate-500">Top Risiko Tertinggi</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-50 dark:bg-slate-950/70 text-[11px] uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th class="px-4 py-3">Unit &amp; Akun Pemilik</th>
+                    <th class="px-4 py-3 text-right">Total</th>
+                    <th class="px-4 py-3 text-right">Critical</th>
+                    <th class="px-4 py-3 text-right">DMS</th>
+                    <th class="px-4 py-3 text-right">Overspeed</th>
+                    <th class="px-4 py-3 text-right">True Alarm</th>
+                    <th class="px-4 py-3 text-right">Skor Risiko</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 tabular-nums">
+                  <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td class="px-4 py-3 font-bold text-slate-900 dark:text-white">DT-402 (HD785) <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-medium text-slate-500">PT Mitra Tambang A</span></td>
+                    <td class="px-4 py-3 text-right font-mono font-bold">29</td>
+                    <td class="px-4 py-3 text-right font-mono text-rose-500 font-bold">6</td>
+                    <td class="px-4 py-3 text-right font-mono">18</td>
+                    <td class="px-4 py-3 text-right font-mono">5</td>
+                    <td class="px-4 py-3 text-right font-mono text-emerald-500">22</td>
+                    <td class="px-4 py-3 text-right"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/15 text-rose-500">HIGH RISK · 84</span></td>
+                  </tr>
+                  <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td class="px-4 py-3 font-bold text-slate-900 dark:text-white">LV-209 (Hilux) <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-medium text-slate-500">PT Kontraktor B</span></td>
+                    <td class="px-4 py-3 text-right font-mono font-bold">17</td>
+                    <td class="px-4 py-3 text-right font-mono text-rose-500 font-bold">1</td>
+                    <td class="px-4 py-3 text-right font-mono">6</td>
+                    <td class="px-4 py-3 text-right font-mono text-orange-500 font-bold">9</td>
+                    <td class="px-4 py-3 text-right font-mono text-emerald-500">14</td>
+                    <td class="px-4 py-3 text-right"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/15 text-amber-500">MEDIUM · 56</span></td>
+                  </tr>
+                  <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td class="px-4 py-3 font-bold text-slate-900 dark:text-white">WT-08 (Water Truck) <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-medium text-slate-500">Site Kaltim</span></td>
+                    <td class="px-4 py-3 text-right font-mono font-bold">8</td>
+                    <td class="px-4 py-3 text-right font-mono">0</td>
+                    <td class="px-4 py-3 text-right font-mono">3</td>
+                    <td class="px-4 py-3 text-right font-mono">1</td>
+                    <td class="px-4 py-3 text-right font-mono text-emerald-500">5</td>
+                    <td class="px-4 py-3 text-right"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-500">SAFE · 22</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-TAB B: TRIP REPORT (5 KPI + SCATTER/BUBBLE MINING SPEED ZONES) -->
+        <div id="subtab-trip" class="subtab-panel space-y-5">
+          <!-- 5 KPI Cards -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Trip Count</div>
+              <div class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5 tabular-nums">418</div>
+              <div class="text-[11px] text-slate-500 mt-1">41 unit beroperasi</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Total Mileage</div>
+              <div class="text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1.5 tabular-nums">6.842 <span class="text-xs font-semibold">km</span></div>
+              <div class="text-[11px] text-slate-500 mt-1">Rata-rata 166.9 km/unit</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Driving Duration</div>
+              <div class="text-2xl font-extrabold text-slate-900 dark:text-white mt-1.5 font-mono tabular-nums">214:35:10</div>
+              <div class="text-[11px] text-slate-500 mt-1">Akumulasi jam operasi</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Average Speed</div>
+              <div class="text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1.5 tabular-nums">31.9 <span class="text-xs font-semibold">km/h</span></div>
+              <div class="text-[11px] text-emerald-500 font-semibold mt-1">Zona Safe Driving (≤35)</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-rose-500/30 p-4">
+              <div class="text-xs font-semibold text-slate-500">Max Speed</div>
+              <div class="text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-1.5 tabular-nums">68.0 <span class="text-xs font-semibold">km/h</span></div>
+              <div class="text-[11px] text-rose-500 mt-1">Unit LV-209 (Hilux)</div>
+            </div>
+          </div>
+
+          <!-- Scatter Plot / Bubble Chart Keselamatan Kecepatan Tambang -->
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Perbandingan Jarak Tempuh (km) &amp; Durasi Mengemudi</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Ukuran bubble = jumlah trip · Warna = akun pemilik · Garis diagonal batas kecepatan tambang (35 &amp; 50 km/h)</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">● Safe Driving ≤35 (28)</span>
+                <span class="px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30">● Normal 35–50 (9)</span>
+                <span class="px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">● High Speed ≥50 (4)</span>
+              </div>
+            </div>
+
+            <!-- Scatter SVG Chart -->
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-4">
+              <svg viewBox="0 0 760 270" class="w-full h-64">
+                <g stroke="currentColor" class="text-slate-200 dark:text-slate-800" stroke-dasharray="3 3">
+                  <line x1="55" y1="30" x2="730" y2="30"/><line x1="55" y1="85" x2="730" y2="85"/>
+                  <line x1="55" y1="140" x2="730" y2="140"/><line x1="55" y1="195" x2="730" y2="195"/>
+                  <line x1="55" y1="240" x2="730" y2="240"/>
+                </g>
+                <!-- Diagonal Reference Lines: 35 km/h & 50 km/h -->
+                <line x1="55" y1="240" x2="610" y2="30" stroke="#f43f5e" stroke-width="1.8" stroke-dasharray="6 4"/>
+                <text x="580" y="24" fill="#f43f5e" font-size="11" font-weight="700">Batas 50 km/h (High Speed)</text>
+                <line x1="55" y1="240" x2="725" y2="85" stroke="#10b981" stroke-width="1.8" stroke-dasharray="6 4"/>
+                <text x="605" y="104" fill="#10b981" font-size="11" font-weight="700">Batas 35 km/h (Safe)</text>
+
+                <!-- Bubbles -->
+                <circle cx="230" cy="180" r="14" fill="#10b981" fill-opacity="0.65" stroke="#10b981" stroke-width="2"/>
+                <circle cx="340" cy="162" r="18" fill="#0ea5e9" fill-opacity="0.65" stroke="#0ea5e9" stroke-width="2"/>
+                <circle cx="490" cy="148" r="22" fill="#10b981" fill-opacity="0.55" stroke="#10b981" stroke-width="2"/>
+                <circle cx="290" cy="108" r="11" fill="#f43f5e" fill-opacity="0.75" stroke="#f43f5e" stroke-width="2"/>
+                <text x="305" y="106" fill="#fda4af" font-size="10" font-weight="700">LV-209 (54.2 km/h)</text>
+                <circle cx="410" cy="122" r="13" fill="#38bdf8" fill-opacity="0.65" stroke="#38bdf8" stroke-width="2"/>
+                <circle cx="585" cy="130" r="16" fill="#10b981" fill-opacity="0.65" stroke="#10b981" stroke-width="2"/>
+                <circle cx="170" cy="205" r="10" fill="#a855f7" fill-opacity="0.65" stroke="#a855f7" stroke-width="2"/>
+
+                <g fill="currentColor" class="text-slate-400 text-[10px] font-mono">
+                  <text x="14" y="34">400</text><text x="14" y="144">200</text><text x="26" y="244">0</text>
+                  <text x="55" y="260">0 jam</text><text x="220" y="260">3 jam</text><text x="390" y="260">6 jam</text><text x="560" y="260">9 jam</text><text x="695" y="260">12 jam</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-TAB C: GEOFENCE REPORT (IN/OUT AREA) -->
+        <div id="subtab-geofence" class="subtab-panel space-y-5">
+          <!-- 4 KPI Cards -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Total Masuk / Keluar</div>
+              <div class="text-2xl font-extrabold text-violet-600 dark:text-violet-400 mt-1.5 tabular-nums">126</div>
+              <div class="text-[11px] text-slate-500 mt-1">Kejadian tercatat di periode</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Unit Aktif GeoFence</div>
+              <div class="text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1.5 tabular-nums">28 <span class="text-xs text-slate-400">/ 48</span></div>
+              <div class="text-[11px] text-slate-500 mt-1">Unit melintasi area terpantau</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Area Terpantau</div>
+              <div class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5 tabular-nums">6</div>
+              <div class="text-[11px] text-slate-500 mt-1">Tersibuk: Pit Utara (44x)</div>
+            </div>
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div class="text-xs font-semibold text-slate-500">Total Durasi di Area</div>
+              <div class="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1.5 font-mono tabular-nums">38:42:15</div>
+              <div class="text-[11px] text-slate-500 mt-1">Rata-rata 18m 26d / kunjungan</div>
+            </div>
+          </div>
+
+          <!-- Horizontal Bar Chart + Riwayat Masuk/Keluar -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+              <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Aktivitas per Area GeoFence</h3>
+              <div class="space-y-3 text-xs pt-1">
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-semibold">Pit Utara (Polygon)</span><span class="font-mono font-bold text-violet-500">44x</span></div>
+                  <div class="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-violet-500 rounded-full" style="width: 100%"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-semibold">ROM Stockpile 2</span><span class="font-mono font-bold text-violet-500">31x</span></div>
+                  <div class="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-violet-500/85 rounded-full" style="width: 70%"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-semibold">Crusher Station 1</span><span class="font-mono font-bold text-violet-500">24x</span></div>
+                  <div class="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-sky-500 rounded-full" style="width: 55%"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1"><span class="font-semibold">Workshop &amp; Fuel Bay</span><span class="font-mono font-bold text-violet-500">16x</span></div>
+                  <div class="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-emerald-500 rounded-full" style="width: 36%"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Riwayat Masuk / Keluar Kronologis</h3>
+                <span class="text-[11px] font-mono text-slate-500">Menampilkan 3 dari 126</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 dark:bg-slate-950/70 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th class="px-4 py-2.5">Unit</th>
+                      <th class="px-4 py-2.5">Area GeoFence</th>
+                      <th class="px-4 py-2.5">Masuk</th>
+                      <th class="px-4 py-2.5">Keluar</th>
+                      <th class="px-4 py-2.5 text-right">Durasi</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono text-[11px] tabular-nums">
+                    <tr>
+                      <td class="px-4 py-2.5 font-sans font-bold text-slate-900 dark:text-white">DT-402</td>
+                      <td class="px-4 py-2.5 font-sans"><span class="px-2 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300 font-semibold">Pit Utara</span></td>
+                      <td class="px-4 py-2.5">21:40:12</td>
+                      <td class="px-4 py-2.5">21:58:44</td>
+                      <td class="px-4 py-2.5 text-right font-bold text-emerald-500">0:18:32</td>
+                    </tr>
+                    <tr>
+                      <td class="px-4 py-2.5 font-sans font-bold text-slate-900 dark:text-white">DT-415</td>
+                      <td class="px-4 py-2.5 font-sans"><span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-300 font-semibold">ROM Stockpile 2</span></td>
+                      <td class="px-4 py-2.5">21:15:05</td>
+                      <td class="px-4 py-2.5">21:24:18</td>
+                      <td class="px-4 py-2.5 text-right font-bold text-emerald-500">0:09:13</td>
+                    </tr>
+                    <tr>
+                      <td class="px-4 py-2.5 font-sans font-bold text-slate-900 dark:text-white">WT-08</td>
+                      <td class="px-4 py-2.5 font-sans"><span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-semibold">Workshop &amp; Fuel Bay</span></td>
+                      <td class="px-4 py-2.5">20:30:00</td>
+                      <td class="px-4 py-2.5">20:55:40</td>
+                      <td class="px-4 py-2.5 text-right font-bold text-emerald-500">0:25:40</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================== -->
+      <!-- PAGE 4: FLEET DEVICES INVENTORY                                    -->
+      <!-- ================================================================== -->
+      <section id="page-fleet" class="view-panel space-y-5">
+        <!-- Summary Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5">
+            <div class="text-[11px] font-semibold text-slate-500">Total Armada</div>
+            <div class="text-xl font-extrabold mt-1 tabular-nums">48</div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5">
+            <div class="text-[11px] font-semibold text-slate-500">Online</div>
+            <div class="text-xl font-extrabold text-emerald-500 mt-1 tabular-nums">41</div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5">
+            <div class="text-[11px] font-semibold text-slate-500">Offline</div>
+            <div class="text-xl font-extrabold text-slate-400 mt-1 tabular-nums">7</div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5">
+            <div class="text-[11px] font-semibold text-slate-500">Driving</div>
+            <div class="text-xl font-extrabold text-sky-500 mt-1 tabular-nums">29</div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5">
+            <div class="text-[11px] font-semibold text-slate-500">Parking / Idle</div>
+            <div class="text-xl font-extrabold text-amber-500 mt-1 tabular-nums">12</div>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-rose-500/30 p-3.5">
+            <div class="text-[11px] font-semibold text-slate-500">Expiring ≤ 30h</div>
+            <div class="text-xl font-extrabold text-rose-500 mt-1 tabular-nums">3</div>
+          </div>
+        </div>
+
+        <!-- Fleet Toolbar & Table -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+          <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 font-semibold">
+                <i data-lucide="building-2" class="w-3.5 h-3.5 text-sky-500"></i> Semua Akun Pemilik (3) ▾
+              </button>
+              <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30 font-semibold">
+                <i data-lucide="layers" class="w-3.5 h-3.5"></i> Grup Akun: Aktif
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="text" placeholder="Cari unit, IMEI, pemilik, jaringan..." class="px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 w-60" />
+              <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 text-xs border border-slate-200 dark:border-slate-800">
+                <span class="px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 font-semibold">Tabel</span>
+                <span class="px-2.5 py-1 text-slate-500">Grid</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-50 dark:bg-slate-950/70 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th class="px-4 py-3">Unit / IMEI</th>
+                  <th class="px-4 py-3">Akun Pemilik</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3">Jaringan / Signal</th>
+                  <th class="px-4 py-3 text-right">Kecepatan</th>
+                  <th class="px-4 py-3 text-right">Masa Berlaku</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 tabular-nums">
+                <tr>
+                  <td class="px-4 py-3"><div class="font-bold text-slate-900 dark:text-white">DT-402 (HD785)</div><div class="text-[11px] font-mono text-slate-400">869244040192831</div></td>
+                  <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-300 font-semibold">PT Mitra Tambang A</span></td>
+                  <td class="px-4 py-3"><span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online · Driving</span></td>
+                  <td class="px-4 py-3 font-mono text-[11px]">Mobile network(FDD LTE) · ▂▄▆█</td>
+                  <td class="px-4 py-3 text-right font-mono font-bold">38 km/h</td>
+                  <td class="px-4 py-3 text-right font-mono text-emerald-500">2027-08-15</td>
+                </tr>
+                <tr>
+                  <td class="px-4 py-3"><div class="font-bold text-slate-900 dark:text-white">LV-209 (Hilux)</div><div class="text-[11px] font-mono text-slate-400">869244040192904</div></td>
+                  <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-300 font-semibold">PT Kontraktor B</span></td>
+                  <td class="px-4 py-3"><span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online · Driving</span></td>
+                  <td class="px-4 py-3 font-mono text-[11px]">Mobile network(FDD LTE) · ▂▄▆_</td>
+                  <td class="px-4 py-3 text-right font-mono font-bold text-orange-500">68 km/h</td>
+                  <td class="px-4 py-3 text-right font-mono text-amber-500">2027-01-05 (23h)</td>
+                </tr>
+                <tr>
+                  <td class="px-4 py-3"><div class="font-bold text-slate-900 dark:text-white">DT-411 (HD785)</div><div class="text-[11px] font-mono text-slate-400">869244040192775</div></td>
+                  <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-300 font-semibold">PT Mitra Tambang A</span></td>
+                  <td class="px-4 py-3"><span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-400 font-bold"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Offline</span></td>
+                  <td class="px-4 py-3 font-mono text-[11px] text-slate-400">No network</td>
+                  <td class="px-4 py-3 text-right font-mono text-slate-400">0 km/h</td>
+                  <td class="px-4 py-3 text-right font-mono text-emerald-500">2027-08-15</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- INTERACTIVE ALARM DETAIL DRAWER (Review Mode + Sticky Validation)      -->
+  <!-- ====================================================================== -->
+  <div id="alarm-drawer" class="fixed inset-0 z-50 hidden">
+    <div onclick="toggleDrawer(false)" class="absolute inset-0 bg-slate-950/65 backdrop-blur-sm"></div>
+    <aside class="absolute right-0 top-0 bottom-0 w-full max-w-xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col">
+      <!-- Sticky Header -->
+      <div class="p-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-rose-600 text-white">CRITICAL</span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-violet-500">DMS · #673</span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-500">OPEN</span>
+            </div>
+            <h3 class="text-base font-extrabold text-slate-900 dark:text-white mt-1">Fatigue Driving Level 2</h3>
+            <div class="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+              <span class="font-bold text-sky-600 dark:text-sky-400">DT-402 (HD785)</span>
+              <span>·</span>
+              <span class="font-mono">IMEI 869244040192831</span>
+            </div>
+            <div class="text-[11px] mt-1 flex items-center gap-1.5">
+              <span class="text-slate-400">Pemilik:</span>
+              <span class="px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-300 font-semibold border border-sky-500/20">PT Mitra Tambang A</span>
+            </div>
+          </div>
+          <button onclick="toggleDrawer(false)" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Review Mode Bar -->
+        <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+          <div class="flex items-center gap-1.5">
+            <button class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-semibold">← Prev</button>
+            <span class="font-mono text-slate-500 px-1">1 / 104</span>
+            <button class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-semibold">Next →</button>
+          </div>
+          <label class="inline-flex items-center gap-1.5 font-semibold text-sky-600 dark:text-sky-400">
+            <input type="checkbox" checked class="accent-sky-500" /> Auto-Next (Belum Validasi)
+          </label>
+        </div>
+      </div>
+
+      <!-- Scrollable Body -->
+      <div class="flex-1 overflow-y-auto custom-scroll p-4 space-y-4">
+        <!-- Media Preview -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="aspect-video rounded-xl bg-slate-950 border border-slate-800 flex flex-col items-center justify-center text-slate-400 relative">
+            <i data-lucide="image" class="w-7 h-7 text-sky-400 mb-1"></i>
+            <span class="text-[11px] font-semibold">Snapshot DMS (Zoom)</span>
+            <span class="absolute bottom-1.5 right-1.5 text-[9px] font-mono bg-black/70 text-slate-300 px-1.5 py-0.5 rounded">CH1 · 1280×720</span>
+          </div>
+          <div class="aspect-video rounded-xl bg-slate-950 border border-slate-800 flex flex-col items-center justify-center text-slate-400 relative">
+            <i data-lucide="play-circle" class="w-8 h-8 text-emerald-400 mb-1"></i>
+            <span class="text-[11px] font-semibold">Video Bukti (.mp4)</span>
+            <span class="absolute bottom-1.5 right-1.5 text-[9px] font-mono bg-black/70 text-emerald-300 px-1.5 py-0.5 rounded">00:15 · Ready</span>
+          </div>
+        </div>
+
+        <!-- Telemetry Grid -->
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Waktu Kejadian</div>
+            <div class="font-mono font-bold mt-0.5">13 Des 2026, 22:32:10</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Kecepatan &amp; Jaringan</div>
+            <div class="font-mono font-bold mt-0.5">38 km/h · FDD LTE</div>
+          </div>
+          <div class="col-span-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div>
+              <div class="text-[10px] text-slate-400 uppercase font-semibold">Koordinat GPS</div>
+              <div class="font-mono font-bold mt-0.5">-0.49124, 117.14362 · Hauling Road KM 14</div>
+            </div>
+            <span class="text-sky-500 font-semibold text-[11px]">Google Maps ↗</span>
+          </div>
+        </div>
+
+        <!-- Catatan Operator -->
+        <div class="space-y-2">
+          <label class="text-xs font-bold text-slate-700 dark:text-slate-300">Catatan Tindak Lanjut Dispatcher</label>
+          <textarea rows="2" placeholder="Contoh: Pengawas pit dihubungi, unit diarahkan istirahat 15 menit..." class="w-full p-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"></textarea>
+        </div>
+      </div>
+
+      <!-- Sticky Validation Footer (T / F) -->
+      <div class="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/90 grid grid-cols-2 gap-3">
+        <button onclick="toggleDrawer(false)" class="py-2.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          True Alarm <kbd class="px-1.5 py-0.5 rounded bg-black/20 text-[10px]">T</kbd>
+        </button>
+        <button onclick="toggleDrawer(false)" class="py-2.5 rounded-xl text-xs font-extrabold bg-slate-700 hover:bg-slate-600 text-white flex items-center justify-center gap-2 cursor-pointer">
+          <i data-lucide="x-circle" class="w-4 h-4"></i>
+          False Alarm <kbd class="px-1.5 py-0.5 rounded bg-black/25 text-[10px]">F</kbd>
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- REALTIME ALARM POPUP TOAST (60 DETIK — DESKTOP BOTTOM-RIGHT)           -->
+  <!-- ====================================================================== -->
+  <div id="alarm-toast" class="fixed bottom-5 right-5 z-40 w-[calc(100%-2.5rem)] sm:w-96 rounded-2xl bg-white dark:bg-slate-900 border-2 border-rose-500 shadow-2xl shadow-rose-950/40 overflow-hidden">
+    <div class="p-3.5 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-rose-600 text-white">
+          <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span> CRITICAL ALARM BARU
+        </span>
+        <div class="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+          <span>54s</span>
+          <button onclick="toggleToast()" class="hover:text-slate-200 cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+      <div>
+        <div class="text-sm font-extrabold text-slate-900 dark:text-white">Fatigue Driving Level 2 (#673)</div>
+        <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">DT-402 (HD785) · PT Mitra Tambang A · 38 km/h</div>
+      </div>
+      <div class="flex items-center gap-2 pt-1">
+        <button onclick="toggleDrawer(true); toggleToast();" class="flex-1 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer">
+          Buka Detail &amp; Validasi
+        </button>
+        <button onclick="toggleToast()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer">
+          Tutup
+        </button>
+      </div>
+    </div>
+    <div class="h-1 bg-rose-500/20">
+      <div class="h-full bg-rose-500 w-4/5"></div>
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    function switchPage(page) {
+      const loginEl = document.getElementById('page-login');
+      const shellEl = document.getElementById('app-shell');
+      const pages = ['live', 'reports', 'fleet'];
+
+      if (page === 'login') {
+        loginEl.classList.add('active');
+        shellEl.style.display = 'none';
+      } else {
+        loginEl.classList.remove('active');
+        shellEl.style.display = 'flex';
+        pages.forEach((p) => {
+          document.getElementById('page-' + p).classList.toggle('active', p === page);
+        });
+      }
+
+      // Update Stitch bar buttons
+      document.querySelectorAll('.page-switch-btn').forEach((btn) => {
+        const active = btn.dataset.pageBtn === page;
+        btn.className = active
+          ? 'page-switch-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer bg-sky-600 text-white'
+          : 'page-switch-btn px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+
+      // Update app header nav tabs
+      document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+        const active = btn.dataset.navTab === page;
+        btn.className = active
+          ? 'nav-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-sm'
+          : 'nav-tab-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200';
+      });
+    }
+
+    function switchReportSubTab(tab) {
+      ['safety', 'trip', 'geofence'].forEach((t) => {
+        document.getElementById('subtab-' + t).classList.toggle('active', t === tab);
+      });
+
+      const colors = {
+        safety: 'text-sky-600 dark:text-sky-400',
+        trip: 'text-emerald-600 dark:text-emerald-400',
+        geofence: 'text-violet-600 dark:text-violet-400',
+      };
+      const descs = {
+        safety: 'Analitik alarm keselamatan, validasi AI, kecepatan & safety scorecard',
+        trip: 'Ringkasan perjalanan armada: trip count, mileage (km), durasi & kecepatan',
+        geofence: 'Riwayat armada masuk & keluar area GeoFence beserta durasi tinggal (dwell time)',
+      };
+
+      document.getElementById('report-subtab-desc').textContent = descs[tab];
+      document.getElementById('safety-extra-filters').style.display = tab === 'safety' ? 'inline-flex' : 'none';
+      document.getElementById('geofence-area-filter').classList.toggle('hidden', tab !== 'geofence');
+
+      document.querySelectorAll('.subtab-btn').forEach((btn) => {
+        const t = btn.dataset.subtabBtn;
+        const active = t === tab;
+        btn.className = active
+          ? `subtab-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer bg-white dark:bg-slate-800 ${colors[t]} shadow-sm`
+          : 'subtab-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer text-slate-600 dark:text-slate-400';
+      });
+    }
+
+    function toggleDrawer(open) {
+      document.getElementById('alarm-drawer').classList.toggle('hidden', !open);
+    }
+
+    function toggleToast() {
+      document.getElementById('alarm-toast').classList.toggle('hidden');
+    }
+
+    function toggleTheme() {
+      document.documentElement.classList.toggle('dark');
+    }
+  </script>
+</body>
+</html>

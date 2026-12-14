@@ -752,7 +752,7 @@ export function App() {
                     : 'bg-amber-500'
                 }`}
               />
-              <span className="font-semibold">PLATFORM</span>
+              <span className="font-semibold">SERVER</span>
               <span className="text-slate-400">|</span>
               <span className="text-slate-500">
                 Sync {formatRelativeTime(health?.lastSyncAt)}
