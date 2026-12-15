@@ -13,6 +13,7 @@ const { SessionManager } = require('./sessionManager');
 const { CustomMapEngine } = require('./customMapEngine');
 const { LoginRateLimiter } = require('./loginRateLimiter');
 const { LiveStreamManager, deriveDefaultDvrWsUrl } = require('./liveStreamManager');
+const { OutboundWebhookNotifier } = require('./webhookNotifier');
 const { startDevMediaCacheCleanup } = require('./devMediaCacheCleanup');
 
 const { createAuthRoutes } = require('./routes/authRoutes');
@@ -22,6 +23,7 @@ const { createMediaRoutes } = require('./routes/mediaRoutes');
 const { createCustomMapRoutes } = require('./routes/customMapRoutes');
 const { createStreamRoutes } = require('./routes/streamRoutes');
 const { createLiveStreamRoutes } = require('./routes/liveStreamRoutes');
+const { createWebhookRoutes } = require('./routes/webhookRoutes');
 
 ensureRuntimeDirs();
 
@@ -100,6 +102,7 @@ function createRequestHandler(sessionManager, deps = {}) {
     customMapEngine,
     loginRateLimiter,
     liveStreamManager,
+    webhookNotifier: deps.webhookNotifier || null,
     logger,
   });
   const handleReportRoutes = createReportRoutes();
@@ -121,6 +124,11 @@ function createRequestHandler(sessionManager, deps = {}) {
     liveStreamManager,
     logger,
   });
+  const handleWebhookRoutes = createWebhookRoutes({
+    webhookNotifier: deps.webhookNotifier || null,
+    workflowDb: deps.workflowDb || null,
+    logger,
+  });
 
   const protectedHandlers = [
     handleAlarmRoutes,
@@ -129,6 +137,7 @@ function createRequestHandler(sessionManager, deps = {}) {
     handleCustomMapRoutes,
     handleStreamRoutes,
     liveStreamRoutes.handleLiveStreamHttp,
+    handleWebhookRoutes,
   ];
 
   const handler = async (req, res) => {
@@ -175,13 +184,18 @@ function createRequestHandler(sessionManager, deps = {}) {
     }
 
     try {
-      // --- STATIC PRODUCTION SPA (selalu bisa diakses agar halaman Login tampil) ---
-      if (req.method === 'GET' && !pathname.startsWith('/api/')) {
-        if (staticServer.tryServeSpa(pathname, res)) return;
+      // --- STATIC PRODUCTION SPA (selalu bisa diakses agar halaman Login tampil; dukung GET & HEAD) ---
+      if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/api/')) {
+        const headOnly = req.method === 'HEAD';
+        if (staticServer.tryServeSpa(pathname, res, { headOnly })) return;
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(
-          '<h2>MineSafeDrive BFF Ready</h2><p>Jalankan <code>npm run build:web</code> terlebih dahulu.</p>'
-        );
+        if (headOnly) {
+          res.end();
+        } else {
+          res.end(
+            '<h2>MineSafeDrive BFF Ready</h2><p>Jalankan <code>npm run build:web</code> terlebih dahulu.</p>'
+          );
+        }
         return;
       }
 
@@ -276,13 +290,34 @@ function startServer() {
   });
   loginRateLimiter.startCleanup();
 
+  const webhookNotifier = new OutboundWebhookNotifier({
+    workflowDb,
+    mediaCacheDir: config.MEDIA_CACHE_DIR,
+    enabled: config.WEBHOOK_ENABLED,
+    timeoutMs: config.WEBHOOK_TIMEOUT_MS,
+    maxRetries: config.WEBHOOK_MAX_RETRIES,
+    maxQueue: config.WEBHOOK_MAX_QUEUE,
+    sendDelayMs: config.WEBHOOK_SEND_DELAY_MS,
+    snapshotWaitMs: config.WEBHOOK_SNAPSHOT_WAIT_MS,
+    maxSnapshotBytes: config.WEBHOOK_MAX_SNAPSHOT_BYTES,
+    allowPrivateUrls: config.WEBHOOK_ALLOW_PRIVATE_URLS,
+    timezoneOffsetHours: config.TIMEZONE_OFFSET_HOURS,
+    fatigueWindowMin: config.FATIGUE_ESCALATION_WINDOW_MIN,
+    fatigueThreshold: config.FATIGUE_ESCALATION_THRESHOLD,
+    logger,
+  });
+
   const sessionManager = new SessionManager({
     baseUrl: config.MS06_BASE_URL,
     strictSsl: config.MS06_STRICT_SSL,
     sessionTtlMs: config.SESSION_TTL_MS,
     loginTimeoutMs: config.MS06_LOGIN_TIMEOUT_MS,
     loginMaxAttempts: config.MS06_LOGIN_MAX_RETRIES,
-    createBridge: (client) => new ProductionBridge(client, workflowDb, { logger }),
+    createBridge: (client) => {
+      const bridge = new ProductionBridge(client, workflowDb, { logger });
+      webhookNotifier.attachBridge(client.userId, bridge);
+      return bridge;
+    },
     logger,
   });
   sessionManager.startCleanup();
@@ -308,12 +343,14 @@ function startServer() {
   });
 
   const requestHandler = createRequestHandler(sessionManager, {
+    workflowDb,
     customMapEngine,
     customMapsDir: config.CUSTOM_MAPS_DIR,
     mediaCacheDir: config.MEDIA_CACHE_DIR,
     mediaTranscoder,
     loginRateLimiter,
     liveStreamManager,
+    webhookNotifier,
     logger,
   });
   const server = http.createServer(requestHandler);
@@ -335,6 +372,9 @@ function startServer() {
     );
     console.log(
       `Live Stream   : Max ${config.LIVE_STREAM_MAX_CONCURRENT} stream aktif (shared WS proxy, compat FFmpeg max ${config.LIVE_STREAM_MAX_COMPAT_FFMPEG})`
+    );
+    console.log(
+      `Webhook Alert : ${config.WEBHOOK_ENABLED ? 'Aktif (per-account HTTP POST + HMAC-SHA256)' : 'Nonaktif (WEBHOOK_ENABLED=false)'}`
     );
     console.log(
       `Logging       : level=${config.LOG_LEVEL}, format=${config.LOG_FORMAT}${
@@ -361,6 +401,7 @@ function startServer() {
     mediaCleanup.stop();
     loginRateLimiter.stop();
     liveStreamManager.stopAll();
+    webhookNotifier.stop();
     requestHandler.closeWss();
     sessionManager.stopAll();
     customMapEngine.closeAll().catch(() => {});
@@ -398,6 +439,7 @@ module.exports = {
   LoginRateLimiter,
   MediaTranscoder,
   LiveStreamManager,
+  OutboundWebhookNotifier,
   Logger,
   config,
   createRequestHandler,

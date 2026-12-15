@@ -177,6 +177,529 @@ function formatMs06LocalPlus8(dateInput) {
   );
 }
 
+function formatMs06LocalPlus8Space(dateInput) {
+  return formatMs06LocalPlus8(dateInput).replace('+', ' ');
+}
+
+function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function buildMultipartFormData(fields) {
+  const boundary = `----MineSafeDriveBoundary${crypto.randomBytes(8).toString('hex')}`;
+  const chunks = [];
+  for (const [name, value] of fields) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${String(value ?? '')}\r\n`,
+        'utf8'
+      )
+    );
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`, 'utf8'));
+  return {
+    boundary,
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    body: Buffer.concat(chunks),
+  };
+}
+
+function extractHistoryItemMedia(item, imei) {
+  let snapshotFile = null;
+  let videoFile = null;
+  let channel = null;
+
+  // Catatan: MS06 menggunakan typo "meidaInfo" di respons /Location/GetHistories
+  const mediaInfo = item?.meidaInfo || item?.mediaInfo || null;
+  if (mediaInfo && typeof mediaInfo === 'object') {
+    const picList = Array.isArray(mediaInfo.picList) ? mediaInfo.picList : [];
+    for (const pic of picList) {
+      const candidate =
+        (pic?.path && /\.(jpg|jpeg|png)$/i.test(String(pic.path)) ? String(pic.path) : null) ||
+        (pic?.path1 ? String(pic.path1).split(/[\\/]/).pop() : null);
+      if (candidate && /\.(jpg|jpeg|png)$/i.test(candidate)) {
+        snapshotFile = candidate.trim();
+        if (channel === null && Number.isFinite(Number(pic?.chno))) {
+          channel = Number(pic.chno);
+        }
+        break;
+      }
+    }
+    const videoList = Array.isArray(mediaInfo.videoList) ? mediaInfo.videoList : [];
+    for (const vid of videoList) {
+      const candidate =
+        (vid?.path1 ? String(vid.path1).split(/[\\/]/).pop() : null) ||
+        (vid?.path && /\.(mp4|avmsg|avi)$/i.test(String(vid.path)) ? String(vid.path) : null);
+      if (candidate && /\.(mp4|avmsg|avi)$/i.test(candidate)) {
+        videoFile = candidate.trim();
+        if (channel === null && Number.isFinite(Number(vid?.chno))) {
+          channel = Number(vid.chno);
+        }
+        break;
+      }
+    }
+  }
+
+  // Fallback ke extendAlarmInfo (format: "xxx.jpg,2,1,2,xxx.mp4")
+  const extInfo = String(item?.extendAlarmInfo || '').trim();
+  if (extInfo && (!snapshotFile || !videoFile)) {
+    for (const token of extInfo.split(',')) {
+      const t = token.trim();
+      if (!snapshotFile && /\.(jpg|jpeg|png)$/i.test(t)) snapshotFile = t;
+      if (!videoFile && /\.(avmsg|mp4|avi)$/i.test(t)) videoFile = t;
+    }
+  }
+
+  if (!snapshotFile && !videoFile) return null;
+  const cleanImei = String(imei || '').trim();
+  return {
+    channel,
+    snapshotFile,
+    snapshotUrl: snapshotFile
+      ? `/api/media/download?imei=${encodeURIComponent(cleanImei)}&file=${encodeURIComponent(snapshotFile)}`
+      : null,
+    videoFile,
+    videoUrl: videoFile
+      ? `/api/media/download?imei=${encodeURIComponent(cleanImei)}&file=${encodeURIComponent(videoFile)}&playable=1`
+      : null,
+    videoDownloadUrl: videoFile
+      ? `/api/media/download?imei=${encodeURIComponent(cleanImei)}&file=${encodeURIComponent(videoFile)}&download=1`
+      : null,
+  };
+}
+
+function angularDiffDeg(a, b) {
+  const diff = Math.abs(((Number(a) || 0) - (Number(b) || 0) + 540) % 360 - 180);
+  return diff;
+}
+
+function speedZoneBand(speedKmh) {
+  if (speedKmh > 50) return 2;
+  if (speedKmh > 35) return 1;
+  return 0;
+}
+
+/**
+ * Meringkas titik rute padat (mis. interval 1 detik / 40.000+ titik dalam 24 jam) ke maks. `maxRenderPoints`
+ * agar Leaflet & playback tetap mulus 60 FPS sambil mempertahankan 100% titik awal/akhir, semua Stop,
+ * semua Alarm Safety, transisi ACC, belokan tajam, perubahan zona kecepatan, dan pemetaan pointIndex.
+ */
+function simplifyHistoryTrackPoints(points, stops, alarmPins, maxRenderPoints = 3000) {
+  const cap = Math.max(0, Number(maxRenderPoints) || 0);
+  if (cap <= 0 || points.length <= cap) {
+    return {
+      points,
+      stops,
+      alarmPins,
+      simplified: false,
+      originalValidPoints: points.length,
+    };
+  }
+
+  const n = points.length;
+  const keep = new Set([0, n - 1]);
+
+  // 1. Wajib simpan 100% titik Stop, Alarm Safety, dan perubahan ACC ON/OFF
+  for (let i = 1; i < n - 1; i += 1) {
+    const p = points[i];
+    if (p.isStop || p.isSafetyAlarm || p.accOn !== points[i - 1].accOn) {
+      keep.add(i);
+    }
+  }
+
+  // 2. Kumpulkan kandidat titik penting (belokan >= 18°, pindah zona kecepatan, lonjakan speed >= 10 km/h)
+  const important = [];
+  for (let i = 1; i < n - 1; i += 1) {
+    if (keep.has(i)) continue;
+    const prev = points[i - 1];
+    const cur = points[i];
+    const headingJump = angularDiffDeg(cur.headingDeg, prev.headingDeg);
+    const speedJump = Math.abs(cur.speedKmh - prev.speedKmh);
+    const bandChanged = speedZoneBand(cur.speedKmh) !== speedZoneBand(prev.speedKmh);
+    if (bandChanged || headingJump >= 18 || speedJump >= 10) {
+      important.push(i);
+    }
+  }
+
+  const remainingAfterMandatory = Math.max(0, cap - keep.size);
+  if (remainingAfterMandatory > 0 && important.length > 0) {
+    // Sisakan minimal 30% slot untuk distribusi merata sepanjang timeline bila kandidat penting sangat banyak
+    const importantBudget = Math.max(
+      Math.floor(remainingAfterMandatory * 0.7),
+      remainingAfterMandatory - Math.floor(cap * 0.3)
+    );
+    if (important.length <= importantBudget) {
+      for (const idx of important) keep.add(idx);
+    } else if (importantBudget > 0) {
+      const stride = important.length / importantBudget;
+      for (let k = 0; k < importantBudget; k += 1) {
+        keep.add(important[Math.min(important.length - 1, Math.floor(k * stride))]);
+      }
+    }
+  }
+
+  // 3. Isi sisa kuota secara merata sepanjang timeline agar scrubbing halus dari awal sampai akhir
+  const remainingUniform = Math.max(0, cap - keep.size);
+  if (remainingUniform > 0) {
+    const step = (n - 1) / (remainingUniform + 1);
+    for (let k = 1; k <= remainingUniform; k += 1) {
+      const idx = Math.min(n - 2, Math.max(1, Math.round(k * step)));
+      keep.add(idx);
+    }
+  }
+
+  const sortedIndices = Array.from(keep).sort((a, b) => a - b);
+  const oldToNew = new Map();
+  const simplifiedPoints = sortedIndices.map((oldIdx, newIdx) => {
+    oldToNew.set(oldIdx, newIdx);
+    return {
+      ...points[oldIdx],
+      index: newIdx,
+    };
+  });
+
+  const remappedStops = stops.map((st) => ({
+    ...st,
+    pointIndex: oldToNew.get(st.pointIndex) ?? 0,
+  }));
+  const remappedAlarms = alarmPins.map((pin) => ({
+    ...pin,
+    pointIndex: oldToNew.get(pin.pointIndex) ?? 0,
+  }));
+
+  return {
+    points: simplifiedPoints,
+    stops: remappedStops,
+    alarmPins: remappedAlarms,
+    simplified: true,
+    originalValidPoints: n,
+  };
+}
+
+function parseHistoryTrackPayload(rawItems, options = {}) {
+  const imei = String(options.imei || '').trim();
+  const trackerName = String(options.trackerName || '').trim();
+  const totalRawRecords = Number(options.totalRawRecords) || (Array.isArray(rawItems) ? rawItems.length : 0);
+  const pageCount = Math.max(0, Number(options.pageCount) || 0);
+  const truncated = Boolean(options.truncated);
+  const maxRenderPoints =
+    options.maxRenderPoints !== undefined ? Number(options.maxRenderPoints) : 3000;
+
+  const list = Array.isArray(rawItems) ? rawItems : [];
+  const seenKeys = new Set();
+  const normalized = [];
+  let filteredInvalidPoints = 0;
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const lat = Number(item.latitude);
+    const lng = Number(item.longitude);
+    const gpsValid =
+      item.gpsAvailable !== false &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180 &&
+      !(lat === 0 && lng === 0);
+
+    if (!gpsValid) {
+      filteredInvalidPoints += 1;
+      continue;
+    }
+
+    const rawTimeStr = String(item.gpsTime || item.timestamp || '').trim();
+    const occurredMs = parseMs06Plus8ToMs(rawTimeStr);
+    if (occurredMs === null) {
+      filteredInvalidPoints += 1;
+      continue;
+    }
+
+    const dedupKey =
+      item.id !== undefined && item.id !== null
+        ? `id:${item.id}`
+        : `pt:${occurredMs}|${lat.toFixed(6)}|${lng.toFixed(6)}|${item.eventId || 0}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+
+    const occurredAt = new Date(occurredMs).toISOString();
+    const speedKmh = Number.isFinite(Number(item.speed)) ? Math.max(0, toFixedNum(item.speed, 1)) : 0;
+    const headingDeg = Number.isFinite(Number(item.direction)) ? Math.round(Number(item.direction)) : 0;
+    const altitudeM =
+      item.altitude !== null && item.altitude !== undefined && Number.isFinite(Number(item.altitude))
+        ? Math.round(Number(item.altitude))
+        : null;
+    const satellites =
+      item.satellites !== null && item.satellites !== undefined && Number.isFinite(Number(item.satellites))
+        ? Math.round(Number(item.satellites))
+        : null;
+    const hdop =
+      item.hdop !== null && item.hdop !== undefined && Number.isFinite(Number(item.hdop))
+        ? toFixedNum(item.hdop, 1)
+        : null;
+    const gsmSignal =
+      item.gsmsignal !== null && item.gsmsignal !== undefined && Number.isFinite(Number(item.gsmsignal))
+        ? Math.round(Number(item.gsmsignal))
+        : null;
+    const mileageM =
+      item.journey !== null && item.journey !== undefined && Number.isFinite(Number(item.journey))
+        ? Number(item.journey)
+        : null;
+    const accOn = parseAccStatus(item.trackerState);
+
+    const isStop = Boolean(item.isStop || item.isParking);
+    let stopStartTime = null;
+    let stopEndTime = null;
+    let stopStartMs = null;
+    let stopEndMs = null;
+    let stopDurationSec = 0;
+    let stopDuration = '';
+    if (isStop) {
+      const startRaw = String(item.parkingStartTime || item.timestamp || item.gpsTime || '').trim();
+      const endRaw = String(item.parkingEndTime || item.gpsTime || item.timestamp || '').trim();
+      stopStartMs = parseMs06Plus8ToMs(startRaw);
+      stopEndMs = parseMs06Plus8ToMs(endRaw);
+      stopStartTime = stopStartMs !== null ? new Date(stopStartMs).toISOString() : occurredAt;
+      stopEndTime = stopEndMs !== null ? new Date(stopEndMs).toISOString() : occurredAt;
+      // Catatan: MS06 menggunakan typo "parkingDurtion"
+      const parsedDur = parseHmsToSeconds(item.parkingDurtion ?? item.parkingDuration ?? '');
+      if (parsedDur > 0) {
+        stopDurationSec = parsedDur;
+      } else if (stopStartMs !== null && stopEndMs !== null && stopEndMs >= stopStartMs) {
+        stopDurationSec = Math.round((stopEndMs - stopStartMs) / 1000);
+      }
+      stopDuration = formatSecondsToHms(stopDurationSec);
+    }
+
+    // Aturan ketat AGENTS.md: hanya 4 kategori safety (DMS, ADAS, BSD [669-672 sebelum DMS], OVERSPEED [19])
+    const eventCode = Number(item.eventId) || 0;
+    const alarmCat = getAlarmCategory(eventCode);
+    const isSafetyAlarm = isAllowedAlarmCategory(alarmCat);
+    const eventName = eventCode ? getEventName(eventCode) : '';
+    const alarmSeverity = isSafetyAlarm ? getAlarmSeverity(eventCode) : null;
+    const media = isSafetyAlarm ? extractHistoryItemMedia(item, imei) : null;
+
+    normalized.push({
+      id: item.id ?? null,
+      occurredMs,
+      occurredAt,
+      localTime: rawTimeStr,
+      lat: Number(lat.toFixed(6)),
+      lng: Number(lng.toFixed(6)),
+      speedKmh,
+      headingDeg,
+      altitudeM,
+      satellites,
+      hdop,
+      gsmSignal,
+      accOn,
+      mileageM,
+      isStop,
+      stopStartMs,
+      stopEndMs,
+      stopStartTime,
+      stopEndTime,
+      stopDurationSec,
+      stopDuration,
+      address: String(item.address || '').trim() || `${lat.toFixed(6)},${lng.toFixed(6)}`,
+      eventCode,
+      eventName,
+      isSafetyAlarm,
+      alarmCategory: isSafetyAlarm ? alarmCat : null,
+      alarmSeverity,
+      media,
+    });
+  }
+
+  normalized.sort((a, b) => {
+    if (a.occurredMs !== b.occurredMs) return a.occurredMs - b.occurredMs;
+    return (Number(a.id) || 0) - (Number(b.id) || 0);
+  });
+
+  // Hitung jarak akumulasi (prioritaskan odometer jika valid & monoton, fallback ke Haversine)
+  let firstValidMileageM = null;
+  let lastValidMileageM = null;
+  for (const p of normalized) {
+    if (p.mileageM !== null && p.mileageM > 0) {
+      if (firstValidMileageM === null) firstValidMileageM = p.mileageM;
+      lastValidMileageM = p.mileageM;
+    }
+  }
+  const odometerDeltaKm =
+    firstValidMileageM !== null &&
+    lastValidMileageM !== null &&
+    lastValidMileageM >= firstValidMileageM &&
+    (lastValidMileageM - firstValidMileageM) / 1000 <= 3000
+      ? (lastValidMileageM - firstValidMileageM) / 1000
+      : null;
+
+  let haversineCumKm = 0;
+  let maxSpeedKmh = 0;
+  let movingSpeedSum = 0;
+  let movingSpeedCount = 0;
+  let stoppedDurationSec = 0;
+  const stops = [];
+  const alarmPins = [];
+  const points = [];
+
+  for (let i = 0; i < normalized.length; i += 1) {
+    const p = normalized[i];
+    if (i > 0) {
+      const prev = normalized[i - 1];
+      const segKm = haversineDistanceKm(prev.lat, prev.lng, p.lat, p.lng);
+      const dtSec = Math.max(1, (p.occurredMs - prev.occurredMs) / 1000);
+      // Abaikan lonjakan GPS ekstrem (> 200 km/h dan > 2 km dalam satu lompatan)
+      if (segKm <= 2 || segKm / (dtSec / 3600) <= 200) {
+        haversineCumKm += segKm;
+      }
+    }
+
+    let cumDistanceKm = toFixedNum(haversineCumKm, 2);
+    if (
+      odometerDeltaKm !== null &&
+      p.mileageM !== null &&
+      firstValidMileageM !== null &&
+      p.mileageM >= firstValidMileageM
+    ) {
+      cumDistanceKm = toFixedNum((p.mileageM - firstValidMileageM) / 1000, 2);
+    }
+
+    if (p.speedKmh > maxSpeedKmh) maxSpeedKmh = p.speedKmh;
+    if (p.speedKmh > 0) {
+      movingSpeedSum += p.speedKmh;
+      movingSpeedCount += 1;
+    }
+
+    const cleanPoint = {
+      index: i,
+      id: p.id,
+      occurredAt: p.occurredAt,
+      localTime: p.localTime,
+      lat: p.lat,
+      lng: p.lng,
+      speedKmh: p.speedKmh,
+      headingDeg: p.headingDeg,
+      altitudeM: p.altitudeM,
+      satellites: p.satellites,
+      hdop: p.hdop,
+      gsmSignal: p.gsmSignal,
+      accOn: p.accOn,
+      cumDistanceKm,
+      isStop: p.isStop,
+      stopStartTime: p.stopStartTime,
+      stopEndTime: p.stopEndTime,
+      stopDurationSec: p.stopDurationSec,
+      stopDuration: p.stopDuration,
+      eventCode: p.eventCode,
+      eventName: p.eventName,
+      isSafetyAlarm: p.isSafetyAlarm,
+      alarmCategory: p.alarmCategory,
+      alarmSeverity: p.alarmSeverity,
+    };
+    points.push(cleanPoint);
+
+    if (p.isStop) {
+      stoppedDurationSec += p.stopDurationSec;
+      stops.push({
+        pointIndex: i,
+        id: p.id,
+        lat: p.lat,
+        lng: p.lng,
+        startTime: p.stopStartTime || p.occurredAt,
+        endTime: p.stopEndTime || p.occurredAt,
+        durationSec: p.stopDurationSec,
+        duration: p.stopDuration || '00:00:00',
+        accOn: p.accOn,
+        address: p.address,
+      });
+    }
+
+    if (p.isSafetyAlarm) {
+      const alarmKey = `${imei}:${p.id || p.occurredAt}:${p.eventCode}`;
+      alarmPins.push({
+        pointIndex: i,
+        id: p.id,
+        alarmKey,
+        imei,
+        trackerName,
+        occurredAt: p.occurredAt,
+        localTime: p.localTime,
+        lat: p.lat,
+        lng: p.lng,
+        speedKmh: p.speedKmh,
+        headingDeg: p.headingDeg,
+        satellites: p.satellites,
+        gsmSignal: p.gsmSignal,
+        eventCode: p.eventCode,
+        eventName: p.eventName,
+        category: p.alarmCategory,
+        severity: p.alarmSeverity,
+        media: p.media,
+      });
+    }
+  }
+
+  let drivingDurationSec = 0;
+  let startTime = null;
+  let endTime = null;
+  if (normalized.length > 0) {
+    const first = normalized[0];
+    const last = normalized[normalized.length - 1];
+    const firstSpanMs =
+      first.isStop && first.stopStartMs !== null ? Math.min(first.stopStartMs, first.occurredMs) : first.occurredMs;
+    const lastSpanMs =
+      last.isStop && last.stopEndMs !== null ? Math.max(last.stopEndMs, last.occurredMs) : last.occurredMs;
+    const totalSpanSec = Math.max(0, Math.round((lastSpanMs - firstSpanMs) / 1000));
+    drivingDurationSec = Math.max(0, totalSpanSec - stoppedDurationSec);
+    startTime = new Date(firstSpanMs).toISOString();
+    endTime = new Date(lastSpanMs).toISOString();
+  }
+
+  const totalDistanceKm =
+    odometerDeltaKm !== null ? toFixedNum(odometerDeltaKm, 2) : toFixedNum(haversineCumKm, 2);
+  const avgMovingSpeedKmh =
+    movingSpeedCount > 0 ? toFixedNum(movingSpeedSum / movingSpeedCount, 1) : 0;
+
+  // Semua KPI, Stop, dan Alarm Safety sudah dihitung dari 100% data valid;
+  // sederhanakan hanya array titik visual bila terlalu padat (> maxRenderPoints)
+  const thinned = simplifyHistoryTrackPoints(points, stops, alarmPins, maxRenderPoints);
+
+  return {
+    summary: {
+      totalPoints: thinned.points.length,
+      originalValidPoints: thinned.originalValidPoints,
+      simplified: thinned.simplified,
+      rawRecords: totalRawRecords,
+      filteredInvalidPoints,
+      stopCount: thinned.stops.length,
+      alarmCount: thinned.alarmPins.length,
+      totalDistanceKm,
+      maxSpeedKmh: toFixedNum(maxSpeedKmh, 1),
+      avgMovingSpeedKmh,
+      drivingDurationSec,
+      drivingDuration: formatSecondsToHms(drivingDurationSec),
+      stoppedDurationSec,
+      stoppedDuration: formatSecondsToHms(stoppedDurationSec),
+      startTime,
+      endTime,
+      pageCount,
+      truncated,
+    },
+    points: thinned.points,
+    stops: thinned.stops,
+    alarmPins: thinned.alarmPins,
+  };
+}
+
 function parseMs06Plus8ToMs(str) {
   if (!str || str === '-') return null;
   const iso = String(str).trim().replace(' ', 'T') + '+08:00';
@@ -1992,6 +2515,129 @@ class Ms06Client {
     const flatChunks = nestedChunks.flat();
     return mergeGeofenceReportChunks(flatChunks);
   }
+
+  // Ambil History Tracking (GPS Route Playback) resmi dari MS06 Web API (POST /Location/GetHistories)
+  // Catatan: halaman 1 mendeteksi totalCount & ukuran step aktual (endIndex - beginIndex + 1),
+  // lalu halaman sisanya ditarik paralel terbatas (runWithConcurrency) agar 24 jam penuh (60.000+ record)
+  // selesai dalam beberapa detik tanpa terpotong.
+  async getHistoryTrack({
+    trackerSssid,
+    beginDate,
+    endDate,
+    pageSize = 5000,
+    maxPages = 120,
+    concurrency = 4,
+    timeoutMs = 45000,
+  }) {
+    const cleanSssid = String(trackerSssid || '').trim();
+    if (!cleanSssid) {
+      throw new Error('MS06_HISTORY_TRACK_MISSING_SSSID');
+    }
+    const safePageSize = Math.max(100, Math.min(10000, Number(pageSize) || 5000));
+    const safeMaxPages = Math.max(1, Math.min(200, Number(maxPages) || 120));
+    const safeConcurrency = Math.max(1, Math.min(6, Number(concurrency) || 4));
+    const fromTimeStr = formatMs06LocalPlus8Space(beginDate);
+    const toTimeStr = formatMs06LocalPlus8Space(endDate);
+
+    const fetchPage = async (fromIndex) => {
+      const form = buildMultipartFormData([
+        ['sssidArray[]', cleanSssid],
+        ['fromTime', fromTimeStr],
+        ['toTime', toTimeStr],
+        ['sssid', cleanSssid],
+        ['pageSize', String(safePageSize)],
+        ['fromIndex', String(fromIndex)],
+        ['alarmIds', '0'],
+        ['platFormFuel', '0'],
+        ['selectMode', '1'],
+        ['speedCompare', '>=0'],
+      ]);
+
+      const exec = async (forceRefresh) => {
+        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+        const res = await this._request(`${this.baseUrl}/Location/GetHistories`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'x-account': sssid,
+            'Content-Type': form.contentType,
+            'Content-Length': String(form.body.length),
+            Accept: 'application/json, text/plain, */*',
+            language: 'en-us',
+          },
+          body: form.body,
+          timeoutMs,
+        });
+        const text = res.body.toString('utf8');
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new Error(`MS06_HISTORY_TRACK_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+        }
+        return { status: res.status, json };
+      };
+
+      let result = await exec(false);
+      if (result.status === 401) {
+        result = await exec(true);
+      }
+      if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+        throw new Error(`MS06_HISTORY_TRACK_FAILED (HTTP ${result.status})`);
+      }
+      return result.json;
+    };
+
+    // Halaman 1: tentukan totalCount & ukuran step aktual yang dikembalikan server
+    const firstJson = await fetchPage(0);
+    const firstItems = firstJson.value;
+    const pag = firstJson.pagination || null;
+    const totalCount = Number(pag?.totalCount ?? firstJson.total ?? firstItems.length);
+    const beginIndex = pag && Number.isFinite(Number(pag.beginIndex)) ? Number(pag.beginIndex) : 0;
+    const endIndex = pag && Number.isFinite(Number(pag.endIndex)) ? Number(pag.endIndex) : -1;
+
+    if (endIndex < 0 || endIndex < beginIndex || endIndex + 1 >= totalCount || firstItems.length === 0) {
+      return {
+        rawItems: firstItems,
+        totalRawRecords: totalCount || firstItems.length,
+        pageCount: 1,
+        truncated: false,
+      };
+    }
+
+    const actualStep = Math.max(1, endIndex - beginIndex + 1);
+    const remainingOffsets = [];
+    for (let nextIdx = endIndex + 1; nextIdx < totalCount; nextIdx += actualStep) {
+      remainingOffsets.push(nextIdx);
+    }
+
+    let truncated = false;
+    const maxRemainingPages = Math.max(0, safeMaxPages - 1);
+    let targetOffsets = remainingOffsets;
+    if (remainingOffsets.length > maxRemainingPages) {
+      truncated = true;
+      targetOffsets = remainingOffsets.slice(0, maxRemainingPages);
+    }
+
+    const restPages =
+      targetOffsets.length > 0
+        ? await runWithConcurrency(targetOffsets, safeConcurrency, (offset) => fetchPage(offset))
+        : [];
+
+    const allItems = [...firstItems];
+    for (const pageJson of restPages) {
+      if (Array.isArray(pageJson?.value)) {
+        allItems.push(...pageJson.value);
+      }
+    }
+
+    return {
+      rawItems: allItems,
+      totalRawRecords: totalCount || allItems.length,
+      pageCount: 1 + restPages.length,
+      truncated,
+    };
+  }
 }
 
 module.exports = {
@@ -2017,6 +2663,11 @@ module.exports = {
   mergeTripReportChunks,
   parseGeofenceReportPayload,
   mergeGeofenceReportChunks,
+  formatMs06LocalPlus8Space,
+  haversineDistanceKm,
+  buildMultipartFormData,
+  simplifyHistoryTrackPoints,
+  parseHistoryTrackPayload,
   getAlarmSeverity,
   formatMs06Utc,
   splitDateRange,

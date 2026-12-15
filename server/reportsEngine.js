@@ -198,6 +198,72 @@ function buildGeofenceReportCsv(geofenceReport) {
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
+function buildHistoryTrackCsv(trackData) {
+  const header = [
+    'Unit',
+    'IMEI',
+    'Akun Pemilik',
+    'Waktu (WITA)',
+    'Status Titik',
+    'Kecepatan (km/h)',
+    'ACC',
+    'Arah (deg)',
+    'Jarak Akumulasi (km)',
+    'Latitude',
+    'Longitude',
+    'Google Maps',
+    'Satelit',
+    'Durasi Berhenti',
+    'Alarm Safety',
+    'Kategori Safety',
+  ];
+  const dev = trackData?.device || {};
+  const ownerLabel =
+    Array.isArray(dev.ownerAccounts) && dev.ownerAccounts.length > 0
+      ? dev.ownerAccounts.join('; ')
+      : dev.primaryOwner || '';
+  const points = Array.isArray(trackData?.points) ? trackData.points : [];
+  const lines = [header.map(csvEscape).join(',')];
+
+  for (const p of points) {
+    const maps =
+      typeof p.lat === 'number' && typeof p.lng === 'number'
+        ? `https://www.google.com/maps?q=${p.lat},${p.lng}`
+        : '';
+    const statusLabel = p.isStop
+      ? 'BERHENTI'
+      : p.isSafetyAlarm
+        ? 'ALARM'
+        : p.speedKmh > 0
+          ? 'BERGERAK'
+          : 'DIAM';
+    const accLabel = p.accOn === true ? 'ON' : p.accOn === false ? 'OFF' : '-';
+    lines.push(
+      [
+        dev.trackerName || '',
+        dev.imei || '',
+        ownerLabel,
+        p.localTime || p.occurredAt || '',
+        statusLabel,
+        p.speedKmh ?? 0,
+        accLabel,
+        p.headingDeg ?? 0,
+        p.cumDistanceKm ?? 0,
+        p.lat ?? '',
+        p.lng ?? '',
+        maps,
+        p.satellites ?? '',
+        p.isStop ? p.stopDuration || '00:00:00' : '',
+        p.isSafetyAlarm ? p.eventName || '' : '',
+        p.isSafetyAlarm ? p.alarmCategory || '' : '',
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+  }
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
 function getLocalHour(isoStr, offsetHours = config.TIMEZONE_OFFSET_HOURS) {
   if (!isoStr) return null;
   const ms = new Date(isoStr).getTime();
@@ -792,6 +858,7 @@ module.exports = {
   buildAlarmsCsv,
   buildTripReportCsv,
   buildGeofenceReportCsv,
+  buildHistoryTrackCsv,
   getLocalHour,
   getLocalDateKey,
   getShiftForHour,

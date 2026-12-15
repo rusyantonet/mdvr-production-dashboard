@@ -7,8 +7,10 @@ import type {
   AlarmSeverity,
   AlarmStatus,
   AlarmValidationFilter,
+  CustomMapLayer,
   FleetDevice,
   GeofenceReportData,
+  HistoryTrackData,
   ReportSummary,
   TripReportData,
 } from '../types';
@@ -25,6 +27,7 @@ import {
   computeRange,
   formatBucketLabel,
   formatDayShort,
+  MAX_HISTORY_TRACK_HOURS,
   MAX_REPORT_RANGE_DAYS,
   type RangePreset,
   toLocalDateTimeInput,
@@ -32,12 +35,15 @@ import {
 import { SafetyScorecardTable } from './reports/SafetyScorecardTable';
 import { SeverityAndEventCharts } from './reports/SeverityAndEventCharts';
 import { SpeedAnalyticsCard } from './reports/SpeedAnalyticsCard';
+import { TrackingHistoryCard } from './reports/TrackingHistoryCard';
 import { TripReportCard } from './reports/TripReportCard';
 
 interface ReportsViewProps {
   devices: FleetDevice[];
   accountGroups: AccountGroup[];
   darkMode: boolean;
+  cartoDarkUrl?: string | null;
+  customMaps?: CustomMapLayer[];
   refreshToken: number;
   onInspectAlarm: (alarm: AlarmRecord, queue?: AlarmRecord[]) => void;
 }
@@ -46,6 +52,8 @@ export function ReportsView({
   devices,
   accountGroups,
   darkMode,
+  cartoDarkUrl = null,
+  customMaps = [],
   refreshToken,
   onInspectAlarm,
 }: ReportsViewProps) {
@@ -74,6 +82,9 @@ export function ReportsView({
   const [tripError, setTripError] = useState<string | null>(null);
   const [geofenceReport, setGeofenceReport] = useState<GeofenceReportData | null>(null);
   const [geofenceError, setGeofenceError] = useState<string | null>(null);
+  const [historyTrack, setHistoryTrack] = useState<HistoryTrackData | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyLoadedSig, setHistoryLoadedSig] = useState<string | null>(null);
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [activeBlockingCount, setActiveBlockingCount] = useState(0);
   const [activeSilentCount, setActiveSilentCount] = useState(0);
@@ -84,6 +95,7 @@ export function ReportsView({
   const requestSeqRef = useRef(0);
   const tripRequestSeqRef = useRef(0);
   const geofenceRequestSeqRef = useRef(0);
+  const historyRequestSeqRef = useRef(0);
 
   const blockingLoading = activeBlockingCount > 0;
   const loading = blockingLoading || activeSilentCount > 0;
@@ -271,7 +283,69 @@ export function ReportsView({
     geofenceAreaName,
   ]);
 
-  // Fetch utama (dengan overlay layar penuh) hanya untuk sub-tab laporan yang sedang aktif
+  const currentHistorySig = `${imei}|${appliedPreset}|${appliedCustomFrom}|${appliedCustomTo}`;
+  const historyHasLoaded = Boolean(historyTrack && historyLoadedSig);
+  const historyNeedsLoad = Boolean(imei && historyLoadedSig !== currentHistorySig);
+
+  const loadHistoryTrack = useCallback(async () => {
+    if (!imei) {
+      setHistoryTrack(null);
+      setHistoryError(null);
+      setHistoryLoadedSig(null);
+      setRangeError(null);
+      return;
+    }
+    const r = computeRange(
+      appliedPreset,
+      appliedCustomFrom,
+      appliedCustomTo,
+      MAX_HISTORY_TRACK_HOURS
+    );
+    if (r.invalidOrder) {
+      const msg = 'Waktu mulai "Dari" tidak boleh lebih besar dari waktu selesai "Sampai".';
+      setRangeError(msg);
+      setHistoryError(msg);
+      return;
+    }
+    if (r.exceedsMaxRange) {
+      const msg = `Rentang Tracking History maksimal adalah ${MAX_HISTORY_TRACK_HOURS} jam. Silakan perkecil rentang waktu.`;
+      setRangeError(msg);
+      setHistoryError(msg);
+      return;
+    }
+    setRangeError(null);
+    setHistoryError(null);
+    const seq = ++historyRequestSeqRef.current;
+    const reqSig = `${imei}|${appliedPreset}|${appliedCustomFrom}|${appliedCustomTo}`;
+
+    blockingCountRef.current += 1;
+    setActiveBlockingCount(blockingCountRef.current);
+    try {
+      const res = await api.getHistoryTrack({
+        imei,
+        from: r.from,
+        to: r.to,
+      });
+      if (seq !== historyRequestSeqRef.current) return;
+      setHistoryTrack(res.data);
+      setHistoryLoadedSig(reqSig);
+    } catch (err) {
+      console.error('History track load failed:', err);
+      if (seq === historyRequestSeqRef.current) {
+        setHistoryError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memuat data Tracking History dari server.'
+        );
+      }
+    } finally {
+      blockingCountRef.current = Math.max(0, blockingCountRef.current - 1);
+      setActiveBlockingCount(blockingCountRef.current);
+    }
+  }, [appliedPreset, appliedCustomFrom, appliedCustomTo, imei]);
+
+  // Fetch utama (dengan overlay layar penuh) untuk Safety, Trip, & GeoFence.
+  // Khusus Tracking History: sengaja TIDAK auto-fetch saat klik unit/periode — menunggu tombol "Tampilkan Tracking".
   useEffect(() => {
     if (reportTab === 'safety') {
       loadReport(false);
@@ -289,6 +363,15 @@ export function ReportsView({
       loadGeofenceReport();
     }
   }, [reportTab, loadGeofenceReport]);
+
+  // Bersihkan hasil Tracking History bila unit dikosongkan
+  useEffect(() => {
+    if (!imei) {
+      setHistoryTrack(null);
+      setHistoryError(null);
+      setHistoryLoadedSig(null);
+    }
+  }, [imei]);
 
   // Refresh silent di latar belakang saat ada alarm baru / update SSE (khusus Safety & Alarm Report)
   useEffect(() => {
@@ -325,6 +408,19 @@ export function ReportsView({
     imei: imei || undefined,
     areaName: geofenceAreaName || undefined,
   });
+  const historyExportUrl = api.getHistoryTrackCsvUrl({
+    imei: historyTrack?.device.imei || imei || undefined,
+    from: historyTrack?.range.from || range.from,
+    to: historyTrack?.range.to || range.to,
+  });
+  const historyPeriodLabel =
+    appliedPreset === 'today'
+      ? 'Hari Ini'
+      : appliedPreset === '24h'
+        ? '24 Jam Terakhir'
+        : appliedCustomFrom && appliedCustomTo
+          ? `${appliedCustomFrom.replace('T', ' ')} – ${appliedCustomTo.replace('T', ' ')}`
+          : 'Custom';
 
   const ownerScopedDevices = useMemo(() => {
     if (!owner) return devices;
@@ -339,7 +435,7 @@ export function ReportsView({
 
   const chartTheme = buildChartTheme(darkMode);
   const hasDimensionFilters =
-    reportTab === 'trip'
+    reportTab === 'trip' || reportTab === 'history'
       ? Boolean(owner || imei)
       : reportTab === 'geofence'
         ? Boolean(owner || imei || geofenceAreaName)
@@ -451,12 +547,16 @@ export function ReportsView({
         hasDimensionFilters={hasDimensionFilters}
         loading={loading}
         blockingLoading={blockingLoading}
+        historyHasLoaded={historyHasLoaded}
+        historyNeedsLoad={historyNeedsLoad}
         exportUrl={
           reportTab === 'trip'
             ? tripExportUrl
             : reportTab === 'geofence'
               ? geofenceExportUrl
-              : exportUrl
+              : reportTab === 'history'
+                ? historyExportUrl
+                : exportUrl
         }
         onSelectPreset={(k) => {
           if (k === 'custom') {
@@ -485,6 +585,7 @@ export function ReportsView({
           setPage(1);
         }}
         onRefresh={() => setManualFetchSeq((n) => n + 1)}
+        onLoadHistoryTrack={loadHistoryTrack}
         onOwnerChange={(val) => {
           setOwner(val);
           setImei('');
@@ -536,16 +637,22 @@ export function ReportsView({
               ? geofenceReport
                 ? 'Memperbarui GeoFence Report armada...'
                 : 'Memuat GeoFence Report armada...'
-              : summary
-                ? 'Memperbarui laporan & analitik...'
-                : 'Memuat laporan & analitik periode...'
+              : reportTab === 'history'
+                ? historyTrack
+                  ? 'Memperbarui Tracking History rute unit...'
+                  : 'Memuat Tracking History rute unit...'
+                : summary
+                  ? 'Memperbarui laporan & analitik...'
+                  : 'Memuat laporan & analitik periode...'
         }
         sublabel={
           reportTab === 'trip'
             ? 'Menghitung trip count, total mileage (km), durasi berkendara, dan kecepatan armada'
             : reportTab === 'geofence'
               ? 'Mengumpulkan aktivitas masuk/keluar area GeoFence & durasi tinggal (dwell time) armada'
-              : 'Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada'
+              : reportTab === 'history'
+                ? 'Mengunduh titik GPS, segmen berhenti, profil kecepatan, dan pin alarm safety sepanjang rute'
+                : 'Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada'
         }
       />
 
@@ -570,6 +677,23 @@ export function ReportsView({
           onRetry={() => setManualFetchSeq((n) => n + 1)}
           onSelectImei={(nextImei) => setImei(nextImei)}
           onSelectAreaName={(nextArea) => setGeofenceAreaName(nextArea)}
+        />
+      ) : reportTab === 'history' ? (
+        <TrackingHistoryCard
+          trackData={historyTrack}
+          error={historyError}
+          selectedImei={imei}
+          devices={ownerScopedDevices}
+          darkMode={darkMode}
+          cartoDarkUrl={cartoDarkUrl}
+          customMaps={customMaps}
+          chartTheme={chartTheme}
+          needsLoad={historyNeedsLoad}
+          periodLabel={historyPeriodLabel}
+          blockingLoading={blockingLoading}
+          onLoadTrack={loadHistoryTrack}
+          onSelectImei={(nextImei) => setImei(nextImei)}
+          onInspectAlarm={onInspectAlarm}
         />
       ) : (
         <>

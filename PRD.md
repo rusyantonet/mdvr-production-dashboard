@@ -1,7 +1,7 @@
 # MineSafeDrive — Product Requirements Document (PRD)
 
 > **Nama Produk:** **MineSafeDrive** — Fleet Safety & Fatigue Monitoring Command Center  
-> **Versi Spesifikasi:** 2.11 (Baseline Produksi Lengkap)  
+> **Versi Spesifikasi:** 2.13 (Baseline Produksi Lengkap)  
 > **Tanggal Pembaruan:** 2026-12-15  
 > **Status:** Implemented & Verified Baseline  
 > **Dokumen Pendamping:** [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) · [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) · [CHANGELOG.md](./CHANGELOG.md)
@@ -191,6 +191,15 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 - `manifest.webmanifest` (`display: standalone`, ikon standard & maskable `192`/`512`, `apple-touch-icon`), tombol **Install App** (`PwaInstallButton.tsx`) khusus di halaman login (termasuk panduan *Add to Home Screen* iOS Safari) agar header dashboard tetap ringkas.
 - Service Worker (`web/public/sw.js`) dengan strategi Network-First untuk HTML, Cache-First untuk aset statis hashed, handler `notificationclick`, serta **bypass ketat** untuk `/api/*` dan `/sounds/*` (dan header `no-cache, no-store` untuk `.webmanifest` & `sw.js`).
 
+### FR-13: Generic Outbound Webhook Notifier (`n8n / Make / Webhook Custom → WAHA / WhatsApp`)
+- **Engine Non-Blocking (`server/webhookNotifier.js`):** Antrean FIFO berbatas (`WEBHOOK_MAX_QUEUE=100`), timeout `10s`, auto-retry `2×`, jeda pacing `500ms`, pemicu terkonfigurasi per akun (**Critical**, **Overspeed `#19`**, **Fatigue Escalation `#657`/`#673`**), deduplikasi persisten per `alarmKey`, cooldown anti-spam per `(akun + IMEI + eventCode)`, HMAC-SHA256 signing (`X-MineSafeDrive-Signature`), Custom HTTP Headers, proteksi SSRF cloud metadata (`169.254.169.254`), serta **inline Base64 snapshot** (tunggu maks. `8s` dengan fallback teks otomatis) 100% white-label.
+- **Konfigurasi & Audit (`WebhookSettingsModal.tsx` & `workflowDb.js`):** Terisolasi per akun di tabel SQLite `webhook_settings` & `webhook_logs` (200 riwayat terbaru), tombol ikon Webhook di header, pratinjau payload JSON, dan tombol **Kirim Tes Webhook**.
+
+### FR-14: Sub-Menu `Tracking History` (GPS Route Playback Maks. 24 Jam) di `Report & Analytics`
+- **Alur *Explicit Load*:** Sub-tab ke-4 **`Tracking History`** di dalam **Report & Analytics** tidak melakukan auto-fetch saat operator memilih unit atau mengubah periode; rute baru ditarik saat operator menekan tombol **`Tampilkan Tracking`** (dengan batas rentang ketat **`HISTORY_TRACK_MAX_RANGE_HOURS=24`** pada backend & `DateTimeRangePicker`).
+- **Tarik Penuh 24 Jam & Optimasi Render:** Menggunakan `POST /Location/GetHistories` dengan deteksi adaptif ukuran halaman + **parallel pagination** (`4` worker hingga `120` halaman) sehingga unit berfrekuensi 1 Hz (`63.000+` rekaman/24 jam) tampil utuh; `simplifyHistoryTrackPoints()` mempertahankan 100% KPI asli, 100% titik berhenti (`stops`), 100% pin alarm safety (ketat 4 kategori: `DMS`, `ADAS`, `BSD`, `OVERSPEED`), transisi ACC, dan belokan tajam sambil meringkas titik lurus ke maks. `3.000` titik agar playback mulus 60 FPS.
+- **Peta Playback & Analitik Rute (`HistoryPlaybackMap.tsx` & `TrackingHistoryCard.tsx`):** Peta Leaflet mendukung **Multi-Layer Custom GeoTIFF**, basemap switcher, garis warna **Zona Kecepatan** vs Solid, marker Start/End/Stop/Alarm, kontrol playback `1×–16×` + scrubber + *Ikuti Unit*, strip telemetri live (Kecepatan, **ACC ON/OFF**, Arah, Jarak, Satelit, Koordinat), grafik **Profil Kecepatan** klik-untuk-lompat, daftar interaktif **Titik Berhenti** & **Alarm Safety** (terhubung ke `AlarmDetailDrawer`), serta **Export CSV** white-label (`minesafedrive-tracking-history-*.csv`).
+
 ---
 
 ## 5. Kebutuhan Arsitektur & Kontrak Teknis
@@ -205,7 +214,8 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 ### 5.2 Endpoint BFF Wajib (`/api/*` & `/sounds/*`)
 - **Auth:** `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout`
 - **Operasional:** `GET /api/health` (+ blok `diagnostics`), `POST /api/sync`, `GET /api/fleet`, `GET /api/alarms`, `PATCH /api/alarms/item/:alarmKey`, `POST /api/alarms/item/:alarmKey/validate`, `POST /api/alarms/bulk-acknowledge`, `POST /api/alarms/bulk-validate`, `GET /api/stream` (SSE)
-- **Reports:** `GET /api/reports/summary`, `GET /api/reports/export.csv`, `GET /api/reports/trips`, `GET /api/reports/trips/export.csv`, `GET /api/reports/geofence`, `GET /api/reports/geofence/export.csv`
+- **Reports & Tracking History:** `GET /api/reports/summary`, `GET /api/reports/export.csv`, `GET /api/reports/trips`, `GET /api/reports/trips/export.csv`, `GET /api/reports/geofence`, `GET /api/reports/geofence/export.csv`, `GET /api/reports/history-track`, `GET /api/reports/history-track/export.csv`
+- **Outbound Webhook:** `GET/PUT /api/webhook/settings`, `POST /api/webhook/test`, `GET/DELETE /api/webhook/logs`
 - **Media, Sounds & Live Video:** `GET /api/media/download`, `WS /api/live-stream/ws`, `GET /api/live-stream/mjpeg`, `GET /api/live-stream/status`, `GET /sounds/manifest.json`, `GET /sounds/:filename`
 - **Custom Maps:** `GET /api/custom-maps`, `POST /api/custom-maps/upload/{init,chunk,complete}`, `DELETE /api/custom-maps/upload/:uploadId`, `PATCH /api/custom-maps/:id`, `DELETE /api/custom-maps/:id`, `GET /api/custom-maps/:id/tiles/:z/:x/:y.png`
 
@@ -218,6 +228,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 6. `GET /Report/Base/Trip`: wajib header `X-Imeis`, validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`), dan pencocokan unit menggunakan `monitor_object` (karena `imei` di `Trip.Detail` terenkripsi base64).
 7. `GET /Report/Geofence/InOutArea`: wajib parameter query `account=<userId>` (plain) + header `Authorization: Bearer`, `x-account`, dan `X-Imeis`; validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`); `InOutArea.Sum.rows[0].in_out_area_sum` bertipe string sehingga harus di-cast numerik, sedangkan `activeDeviceCount` dihitung dari unit unik beraktivitas (`entryExitCount > 0`).
 8. **Transport Keep-Alive & Half-Open Socket Node.js:** Koneksi ke server upstream MS06 rawan mengalami *silent drop* pada socket keep-alive idle (`MS06_TIMEOUT` 20s saat login). `Ms06Client` wajib memakai dedicated agent `keepAlive: false` + `Connection: close` + `family: 4` + *hard overall deadline timer* + auto-retry cerdas khusus error jaringan sementara pada OpenAPI & Web API login.
+9. **`POST /Location/GetHistories` (Tracking History):** Menggunakan `multipart/form-data` dengan `fromTime`/`toTime` lokal UTC+8 berspasi; segmen parkir panjang dikompresi menjadi 1 item `isStop: true` (dengan typo field upstream `parkingDurtion` & `meidaInfo`) sehingga pagination **wajib** memakai `pagination.endIndex + 1 < totalCount` (bukan `value.length === pageSize`) dan validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`).
 
 ---
 
@@ -238,7 +249,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **13 test suite / 53 skenario** lulus 100% mencakup:
+1. **Automated Test Suite (`npm test`):** Minimal **15 test suite / 63 skenario** lulus 100% mencakup:
    - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, pemetaan severity 21 alarm aktif, & resiliensi auto-retry login upstream (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)
@@ -251,6 +262,8 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
    - Hierarki akun pemilik multi-owner & CSV kolom `Akun Pemilik` (`accountHierarchy.test.js`)
    - Trip Report parser, `HH:MM:SS`, multi-chunk aggregation, SQLite cache, in-flight dedup & white-label Trip CSV (`tripReport.test.js`)
    - GeoFence In/Out Area parser, multi-chunk merge, `account` param, `areaName` filter & white-label GeoFence CSV (`geofenceReport.test.js`)
+   - Tracking History multipart builder, parser GPS invalid/stop/ACC/strict 4-category alarm pins, parallel pagination 65.000 rekaman + smart simplification remapping, guard 24 jam & white-label CSV (`historyTracking.test.js`)
+   - Generic Outbound Webhook SSRF guard, trigger evaluation, HMAC signing + inline snapshot + dedup/cooldown & retry `502` (`webhookNotifier.test.js`)
    - HTTP integration `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`)
 2. **Type Safety & Production Build:** `npm --prefix web run build` (`tsc --noEmit && vite build`) lulus dengan **0 error**.
 3. **White-Label Audit:** Nol kemunculan teks `MS06` / `Meitrack` atau URL server upstream di seluruh tampilan UI pengguna & output CSV.
@@ -264,9 +277,9 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
 
 ## 8. Out of Scope Saat Ini (Roadmap Fase Berikutnya)
 
-Fitur berikut **sengaja belum termasuk** pada baseline v2.11 dan dicadangkan untuk fase pengembangan lanjutan:
+Fitur berikut **sengaja belum termasuk** pada baseline v2.13 dan dicadangkan untuk fase pengembangan lanjutan:
 1. Migrasi ke multi-node High Availability (PostgreSQL + Redis session + S3/MinIO object storage).
-2. Integrasi webhook notifikasi eksternal (WhatsApp / Telegram / Email) untuk *Fatigue Escalation*.
+2. Integrasi notifikasi langsung multi-channel native tambahan (Telegram Bot / SMTP Email) di luar Generic Outbound Webhook (`n8n / Make / WAHA`).
 3. *Two-Way Voice Intercom* (`intercomPort: 34005`) & *Remote SD-Card Video Playback* sebagai ekstensi fitur Live Video & Audio Streaming (menu **Streaming** multi-device hingga **16 grid / 4×4** & multi-channel per unit sudah aktif di v2.11).
 4. Audit Trail persisten (`audit_logs`) & pemisahan peran RBAC (*Admin Site* vs *Dispatcher*).
 5. Web Push VAPID (notifikasi saat browser tertutup penuh) & pembungkusan native store (Tauri / Capacitor).

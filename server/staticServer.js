@@ -119,8 +119,8 @@ function createStaticServer({ webDistDir, customSoundsDir, logger = null }) {
     return true;
   }
 
-  function tryServeSpa(reqPath, res) {
-    if (tryServeCustomSound(reqPath, res)) return true;
+  function tryServeSpa(reqPath, res, { headOnly = false } = {}) {
+    if (!headOnly && tryServeCustomSound(reqPath, res)) return true;
     if (!fs.existsSync(webDistDir)) return false;
     const safeRel = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
     let filePath = path.join(webDistDir, safeRel === '/' || safeRel === '\\' ? 'index.html' : safeRel);
@@ -142,6 +142,10 @@ function createStaticServer({ webDistDir, customSoundsDir, logger = null }) {
         ? 'public, max-age=31536000, immutable'
         : 'no-cache',
     });
+    if (headOnly) {
+      res.end();
+      return true;
+    }
     pipeFileSafe(filePath, res, undefined, logger);
     return true;
   }

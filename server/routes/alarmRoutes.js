@@ -10,6 +10,7 @@ function createAlarmRoutes({
   customMapEngine,
   loginRateLimiter,
   liveStreamManager,
+  webhookNotifier,
   logger,
 }) {
   return async function handleAlarmRoutes({ req, res, urlObj, pathname, session, bridge, sseClients }) {
@@ -55,6 +56,10 @@ function createAlarmRoutes({
             liveStreams:
               liveStreamManager && typeof liveStreamManager.getStats === 'function'
                 ? liveStreamManager.getStats()
+                : null,
+            webhook:
+              webhookNotifier && typeof webhookNotifier.getStats === 'function'
+                ? webhookNotifier.getStats()
                 : null,
           },
           localIps: getLocalIPv4s(),

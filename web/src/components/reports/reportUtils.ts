@@ -1,6 +1,7 @@
 export type RangePreset = 'today' | '24h' | 'custom';
 
 export const MAX_REPORT_RANGE_DAYS = 31;
+export const MAX_HISTORY_TRACK_HOURS = 24;
 const MAX_REPORT_RANGE_MS = MAX_REPORT_RANGE_DAYS * 24 * 3600 * 1000 + 60 * 1000;
 
 export interface ChartTheme {
@@ -62,7 +63,12 @@ export function toLocalDateTimeInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function computeRange(preset: RangePreset, customFrom: string, customTo: string) {
+export function computeRange(
+  preset: RangePreset,
+  customFrom: string,
+  customTo: string,
+  maxRangeHours?: number
+) {
   const now = new Date();
   if (preset === 'custom') {
     const fDate = customFrom ? new Date(customFrom) : null;
@@ -70,11 +76,15 @@ export function computeRange(preset: RangePreset, customFrom: string, customTo: 
     const fromValid = fDate && !Number.isNaN(fDate.getTime()) ? fDate : null;
     const toValid = tDate && !Number.isNaN(tDate.getTime()) ? tDate : null;
     const invalidOrder = Boolean(fromValid && toValid && fromValid.getTime() > toValid.getTime());
+    const limitMs =
+      typeof maxRangeHours === 'number' && maxRangeHours > 0
+        ? maxRangeHours * 3600 * 1000 + 60 * 1000
+        : MAX_REPORT_RANGE_MS;
     const exceedsMaxRange = Boolean(
       fromValid &&
         toValid &&
         !invalidOrder &&
-        toValid.getTime() - fromValid.getTime() > MAX_REPORT_RANGE_MS
+        toValid.getTime() - fromValid.getTime() > limitMs
     );
     return {
       from: fromValid ? fromValid.toISOString() : undefined,

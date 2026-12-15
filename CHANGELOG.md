@@ -4,6 +4,35 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.13.0] — 2026-12-15
+### Added
+- **Sub-Menu `Tracking History` (GPS Route Playback Maks. 24 Jam) di `Report & Analytics`:**
+  - **Backend (`server/ms06Client.js`, `server/productionBridge.js`, `server/routes/reportRoutes.js`, `server/reportsEngine.js`, `server/config.js`):**
+    - Integrasi resmi `POST /Location/GetHistories` (`multipart/form-data`, waktu lokal `UTC+8`, auto-retry `401`, deteksi adaptif ukuran step halaman 1 + **parallel pagination** 4 worker hingga `MS06_HISTORY_TRACK_MAX_PAGES=120` agar unit 1 Hz / `63.000+` rekaman dalam 24 jam tertarik utuh tanpa terpotong, serta normalisasi typo field `parkingDurtion` & `meidaInfo`).
+    - Pemetaan internal `trackerSssidByImei` dari `/Location/GetAllLastLocations` + validasi kepemilikan IMEI (`403 Forbidden`), batas rentang ketat **`HISTORY_TRACK_MAX_RANGE_HOURS=24`** (`400 Bad Request` bila `> 24 jam`), in-flight deduplication, & bounded LRU cache (`HISTORY_TRACK_CACHE_MAX_ENTRIES=10`).
+    - Parser `parseHistoryTrackPayload()` + `simplifyHistoryTrackPoints()` menyaring titik GPS invalid, mendekode status **ACC ON/OFF** (`parseAccStatus`), menghitung 100% KPI asli (jarak odometer/Haversine, durasi, kecepatan), mengekstrak 100% **Titik Berhenti (`stops`)** & **Pin Alarm Safety (`alarmPins`)** ketat 4 kategori (`DMS`, `ADAS`, `BSD` sebelum `DMS`, `OVERSPEED` `#19`) lengkap dengan URL media `/api/media/download`, lalu meringkas otomatis titik lurus padat ke maks. `HISTORY_TRACK_MAX_RENDER_POINTS=3000` (dengan remapping akurat `pointIndex`) agar playback di browser tetap 60 FPS.
+    - Endpoint baru `GET /api/reports/history-track` dan `GET /api/reports/history-track/export.csv` (`minesafedrive-tracking-history-*.csv`, 100% white-label).
+  - **Frontend (`web/src/components/reports/TrackingHistoryCard.tsx`, `HistoryPlaybackMap.tsx`, `ReportsFilterToolbar.tsx`, `ReportsView.tsx`, `DateTimeRangePicker.tsx`, `App.tsx`):**
+    - Menambahkan sub-tab ke-4 **`Tracking History`** di dalam **Report & Analytics** dengan alur **explicit load** (memilih unit & periode tidak langsung auto-fetch; rute baru dimuat saat klik tombol **`Tampilkan Tracking`**), dukungan `maxRangeHours={24}` pada `DateTimeRangePicker` Custom (tanpa memicu loading screen sebelum klik **Terapkan**), serta 5 kartu KPI rute (Jarak Tempuh, Durasi Berkendara, Durasi Berhenti, Kecepatan Maks/Rata-rata, Alarm Safety).
+    - Peta Leaflet **Route Playback** interaktif mendukung **Multi-Layer Custom GeoTIFF**, basemap switcher (Peta/Satelit/Dark), pewarnaan polyline **Zona Kecepatan** (`≤35` / `35–50` / `>50 km/h`) vs Solid, marker Start/End/Stop/Alarm, kontrol playback (`1×`–`16×`, scrubber, step, reset, *Ikuti Unit*), strip telemetri live (**Waktu WITA**, **Kecepatan**, **ACC ON/OFF**, **Arah**, **Jarak**, **Satelit**, **Koordinat**), grafik **Profil Kecepatan** sinkron klik-untuk-lompat, serta daftar interaktif **Titik Berhenti** & **Alarm Safety** (terhubung langsung ke `AlarmDetailDrawer`).
+  - **Unit Tests (`tests/historyTracking.test.js`):** 6 test baru mencakup multipart builder, parser GPS invalid/stop/ACC/filter ketat 4 kategori alarm, pagination `endIndex + 1` + retry `401`, parallel pagination 65.000 rekaman + smart simplification remapping, guard 24 jam & kepemilikan IMEI, CSV white-label, serta verifikasi fixture nyata (total **63/63 PASS** across 15 suites).
+
+---
+
+## [2.12.0] — 2026-12-15
+### Added
+- **Generic Outbound Webhook Notifier (`MineSafeDrive → n8n / Make / Webhook Custom → WAHA / WhatsApp`):**
+  - **`server/webhookNotifier.js`:** Engine pengiriman HTTP POST JSON *non-blocking* (antrean FIFO berbatas `WEBHOOK_MAX_QUEUE=100`, timeout `10s`, auto-retry 2× pada `5xx`/network error, jeda pacing `500ms`), default pemicu **Critical**, **Overspeed (`#19`)**, dan **Fatigue Escalation (`#657`/`#673`)**, deduplikasi persisten per `alarmKey`, cooldown anti-spam per `(akun + IMEI + eventCode)` (default 5 menit), penandatanganan opsional **HMAC-SHA256** (`X-MineSafeDrive-Signature`, `X-MineSafeDrive-Event`, `X-MineSafeDrive-Delivery`, `X-MineSafeDrive-Timestamp`), dukungan *Custom HTTP Headers* (mis. n8n Header Auth), validasi URL SSRF (selalu blokir cloud metadata `169.254.169.254`), serta **inline snapshot Base64** otomatis (menunggu maks. 8 detik cache foto MDVR siap lalu melampirkan `media.snapshotBase64` & `message.text` 100% white-label siap kirim ke WAHA `/api/sendImage` / `/api/sendText`).
+  - **`server/workflowDb.js`:** Menambahkan tabel SQLite `webhook_settings` (terisolasi per akun login) dan `webhook_logs` (deduplikasi + audit log hingga 200 pengiriman terbaru per akun).
+  - **`server/routes/webhookRoutes.js` & `server/index.js`:** Endpoint `GET/PUT /api/webhook/settings` (secret di-mask sebagai `hasSecret`), `POST /api/webhook/test`, `GET/DELETE /api/webhook/logs`, hook otomatis pada `ProductionBridge` per akun, serta metrik diagnostik `diagnostics.webhook` di `/api/health`.
+  - **`web/src/components/WebhookSettingsModal.tsx` & `App.tsx`:** Tombol ikon **Webhook** pada header dashboard + modal 2-tab (**Konfigurasi** & **Log Pengiriman**) bertema *Real-Time Monitoring* lengkap dengan toggle pemicu, Cooldown, HMAC Secret, Custom Headers, pratinjau payload JSON n8n→WAHA, dan tombol **Kirim Tes Webhook**.
+  - **Unit Tests (`tests/webhookNotifier.test.js`):** 4 test baru untuk validasi URL SSRF, evaluasi filter Critical/Overspeed/Escalation, pengiriman bertanda tangan HMAC + snapshot base64 + deduplikasi + cooldown, dan retry `502` pada `sendTestWebhook` (total **57/57 PASS** across 14 suites).
+
+### Fixed
+- **Dukungan HTTP `HEAD` pada Static SPA (`server/index.js`, `server/staticServer.js`):** Permintaan `HEAD /` (seperti `curl -I https://dashboard.msd.snctechnologies.com` atau uptime monitor eksternal) kini langsung mengembalikan `200 OK` tanpa body, tidak lagi jatuh ke auth guard API (`401`).
+
+---
+
 ## [2.11.2] — 2026-12-15
 ### Added
 - **Integrasi Skill Desain `ui-ux-pro-max` & Design System Master (`MASTER.md`):**

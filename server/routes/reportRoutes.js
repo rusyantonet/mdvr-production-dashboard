@@ -5,6 +5,7 @@ const {
   buildAlarmsCsv,
   buildTripReportCsv,
   buildGeofenceReportCsv,
+  buildHistoryTrackCsv,
   buildReportSummary,
   matchesValidationFilter,
 } = require('../reportsEngine');
@@ -195,6 +196,65 @@ function createReportRoutes() {
         corsHeaders(req, {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': `attachment; filename="minesafedrive-geofence-report-${safeUser}-${tag}.csv"`,
+          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+        })
+      );
+      res.end(csv);
+      return true;
+    }
+
+    // --- TRACKING HISTORY (ROUTE PLAYBACK, MAX 24 JAM) ---
+    if (req.method === 'GET' && pathname === '/api/reports/history-track') {
+      const imei = urlObj.searchParams.get('imei') || '';
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      if (!imei) {
+        sendJson(
+          res,
+          400,
+          { error: 'BAD_REQUEST', message: 'Pilih satu unit terlebih dahulu untuk memuat Tracking History.' },
+          {},
+          req
+        );
+        return true;
+      }
+      if (!bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const data = await bridge.fetchHistoryTrack({ imei, from, to });
+      sendJson(res, 200, { data }, {}, req);
+      return true;
+    }
+
+    // --- TRACKING HISTORY CSV EXPORT ---
+    if (req.method === 'GET' && pathname === '/api/reports/history-track/export.csv') {
+      const imei = urlObj.searchParams.get('imei') || '';
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      if (!imei) {
+        sendJson(
+          res,
+          400,
+          { error: 'BAD_REQUEST', message: 'Pilih satu unit terlebih dahulu untuk mengekspor Tracking History.' },
+          {},
+          req
+        );
+        return true;
+      }
+      if (!bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const trackData = await bridge.fetchHistoryTrack({ imei, from, to });
+      const csv = buildHistoryTrackCsv(trackData);
+      const tag = new Date().toISOString().slice(0, 10);
+      const safeUnit = String(trackData?.device?.trackerName || imei).replace(/[^0-9A-Za-z_-]/g, '_');
+      res.writeHead(
+        200,
+        corsHeaders(req, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="minesafedrive-tracking-history-${safeUnit}-${tag}.csv"`,
           ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
         })
       );

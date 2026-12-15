@@ -7,6 +7,7 @@ interface DateTimeRangePickerProps {
   toValue: string;   // YYYY-MM-DDTHH:mm (local)
   defaultOpen?: boolean;
   maxRangeDays?: number;
+  maxRangeHours?: number;
   onApply: (from: string, to: string) => void;
 }
 
@@ -71,6 +72,7 @@ export function DateTimeRangePicker({
   toValue,
   defaultOpen = false,
   maxRangeDays = 31,
+  maxRangeHours,
   onApply,
 }: DateTimeRangePickerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -147,10 +149,14 @@ export function DateTimeRangePicker({
   const fromYmd = toYmd(draftFrom);
   const toYmdStr = toYmd(draftTo);
   const isInvalidOrder = draftFrom.getTime() > draftTo.getTime();
+  const maxSpanMs =
+    typeof maxRangeHours === 'number' && maxRangeHours > 0
+      ? maxRangeHours * 3600 * 1000 + 60 * 1000
+      : maxRangeDays > 0
+        ? maxRangeDays * 24 * 3600 * 1000 + 60 * 1000
+        : 0;
   const isExceedingMaxRange =
-    maxRangeDays > 0 &&
-    !isInvalidOrder &&
-    draftTo.getTime() - draftFrom.getTime() > maxRangeDays * 24 * 3600 * 1000 + 60 * 1000;
+    maxSpanMs > 0 && !isInvalidOrder && draftTo.getTime() - draftFrom.getTime() > maxSpanMs;
 
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
@@ -535,7 +541,9 @@ export function DateTimeRangePicker({
 
               {isExceedingMaxRange && (
                 <div className="text-[11px] font-medium text-critical bg-critical-soft border border-critical-line rounded-lg px-2.5 py-1.5">
-                  Rentang maksimal adalah {maxRangeDays} hari. Perkecil rentang tanggal untuk melanjutkan.
+                  {typeof maxRangeHours === 'number' && maxRangeHours > 0
+                    ? `Rentang maksimal adalah ${maxRangeHours} jam. Perkecil rentang waktu untuk melanjutkan.`
+                    : `Rentang maksimal adalah ${maxRangeDays} hari. Perkecil rentang tanggal untuk melanjutkan.`}
                 </div>
               )}
 

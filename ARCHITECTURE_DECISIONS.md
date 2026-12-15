@@ -360,8 +360,48 @@ Inspeksi wire-protocol langsung pada DVR Media Server MS06 (`wss://<host>:34011/
 
 ---
 
+## ADR-017: Generic Outbound Webhook Notifier untuk Integrasi Eksternal (`n8n / Make → WAHA / WhatsApp`)
+
+- **Status:** Accepted *(2026-12-15)*
+- **Modul Terkait:** `server/webhookNotifier.js`, `server/routes/webhookRoutes.js`, `server/workflowDb.js`, `web/src/components/WebhookSettingsModal.tsx`, `tests/webhookNotifier.test.js`
+
+### Konteks
+Operator membutuhkan notifikasi alarm keselamatan kritis (**Critical**, **Overspeed**, dan **Fatigue Escalation**) terkirim otomatis ke grup WhatsApp melalui **WAHA** yang dikelola terpisah oleh tim otomasi menggunakan **n8n**. Menanamkan kredensial/client WAHA secara ketat di dalam MineSafeDrive akan menciptakan ketergantungan kuat ke satu vendor WhatsApp gateway dan menyulitkan perubahan alur orkestrasi oleh tim eksternal.
+
+### Keputusan
+1. Membangun **Generic Outbound Webhook Engine** (`server/webhookNotifier.js`) dengan antrean *non-blocking* FIFO berbatas (`WEBHOOK_MAX_QUEUE=100`), pacing `500ms`, timeout `10s`, auto-retry `2×`, deduplikasi persisten per `alarmKey`, cooldown per `(akun + IMEI + eventCode)`, penandatanganan opsional **HMAC-SHA256** (`X-MineSafeDrive-Signature`), dukungan *Custom HTTP Headers*, dan proteksi SSRF cloud metadata (`169.254.169.254`).
+2. Melampirkan `message.text` siap kirim (100% white-label) serta **inline Base64 snapshot** (`media.snapshotBase64`, menunggu cache foto MDVR siap maks. `8s` lalu otomatis fallback ke teks bila foto belum terunggah) agar workflow n8n → WAHA dapat langsung memanggil `/api/sendImage` atau `/api/sendText` tanpa login ulang ke MineSafeDrive.
+
+### Alasan (*Reasoning*)
+- Pemisahan tanggung jawab (*loose coupling*): tim n8n/WAHA bebas mengatur routing grup, jam operasional, atau berpindah gateway tanpa ubah kode MineSafeDrive.
+- Pengiriman *non-blocking* + bounded queue menjamin gangguan jaringan di pihak webhook tidak pernah memperlambat polling 15 detik maupun SSE dashboard.
+
+---
+
+## ADR-018: Tracking History (GPS Route Playback Maks. 24 Jam) dengan Adaptive Parallel Pagination, Smart Simplification & Explicit Load
+
+- **Status:** Accepted *(2026-12-15)*
+- **Modul Terkait:** `server/ms06Client.js`, `server/productionBridge.js`, `server/routes/reportRoutes.js`, `server/reportsEngine.js`, `web/src/components/reports/TrackingHistoryCard.tsx`, `web/src/components/reports/HistoryPlaybackMap.tsx`, `tests/historyTracking.test.js`
+
+### Konteks
+Operator memerlukan fitur pemutaran ulang rute GPS (**Tracking History**) di dalam **Report & Analytics** dengan batas maksimal **24 jam**. Pengujian pada armada produksi menunjukkan:
+1. `POST /Location/GetHistories` mengompresi segmen parkir panjang menjadi 1 item `isStop: true` (`parkingDurtion`, `meidaInfo`), sehingga `value.length` jauh lebih kecil daripada `pageSize`.
+2. Unit aktif dengan interval pelaporan 1 Hz menghasilkan **`63.000+` rekaman** dalam 24 jam — pagination sekuensial `20 × 1.000` memotong rute di ~30% awal, sedangkan mengirim 60.000 objek mentah ke Leaflet membuat browser tersendat.
+3. Auto-fetch seketika saat klik unit memicu beban query besar sebelum operator sempat mengatur periode waktu.
+
+### Keputusan
+1. **Adaptive Parallel Pagination (`getHistoryTrack`):** Halaman 1 membaca `totalCount` dan ukuran step aktual (`endIndex - beginIndex + 1`), lalu halaman sisanya ditarik paralel terbatas (`4` worker hingga `MS06_HISTORY_TRACK_MAX_PAGES=120`, default `pageSize=5000`) sehingga 24 jam penuh (`63.000–120.000` rekaman) tertarik utuh dalam beberapa detik.
+2. **Backend Smart Track Simplification (`simplifyHistoryTrackPoints`):** Seluruh KPI (jarak, durasi, kecepatan), **100% titik berhenti (`stops`)**, dan **100% pin alarm safety (`alarmPins`, ketat 4 kategori `DMS`/`ADAS`/`BSD`/`OVERSPEED`)** dihitung dari 100% data valid asli. Array titik visual diringkas ke maks. `3.000` titik (`HISTORY_TRACK_MAX_RENDER_POINTS=3000`) sambil mempertahankan 100% titik awal/akhir, semua Stop, semua Alarm Safety, transisi ACC, belokan tajam (`≥ 18°`), dan perpindahan zona kecepatan, dengan remapping presisi `pointIndex`.
+3. **Explicit Load UX:** Pemilihan unit maupun perubahan periode di sub-tab `Tracking History` **tidak** memicu fetch otomatis — rute hanya ditarik saat operator menekan tombol **`Tampilkan Tracking`**.
+
+### Trade-off / Alternatif
+- **Alternatif ditolak:** Mengirim seluruh 60.000 titik mentah ke browser (boros memori & lag saat scrubbing) atau memotong di 20.000 record (kehilangan ~16 jam terakhir rute).
+- **Trade-off diterima:** Titik lurus 1-detik antar belokan diringkas di peta & CSV playback, sementara seluruh angka KPI, daftar berhenti, dan seluruh pin alarm safety tetap 100% presisi dari data penuh.
+
+---
+
 ## Panduan Menambah ADR Baru
-Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-017`, `ADR-018`, ...** yang mencakup:
+Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-019`, `ADR-020`, ...** yang mencakup:
 1. **Status & Modul Terkait**
 2. **Konteks** (masalah nyata yang dihadapi)
 3. **Keputusan** (apa yang dipilih)

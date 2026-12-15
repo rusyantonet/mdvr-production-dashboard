@@ -13,6 +13,7 @@ import {
   Video,
   Volume2,
   VolumeX,
+  Webhook,
   X,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
@@ -26,6 +27,7 @@ import { LiveVideoModal } from './components/LiveVideoModal';
 import { LoginPage } from './components/LoginPage';
 import { ReportsView } from './components/ReportsView';
 import { SnapshotThumbnail } from './components/SnapshotThumbnail';
+import { WebhookSettingsModal } from './components/WebhookSettingsModal';
 import { StreamingView } from './components/streaming/StreamingView';
 import type {
   AccountGroup,
@@ -77,6 +79,8 @@ export function App() {
     device: FleetDevice;
     channel?: number;
   } | null>(null);
+  const [webhookModalOpen, setWebhookModalOpen] = useState(false);
+  const [webhookActive, setWebhookActive] = useState(false);
   const [accountGroups, setAccountGroups] = useState<AccountGroup[]>([]);
   const [escalations, setEscalations] = useState<FatigueEscalation[]>([]);
   const [customMaps, setCustomMaps] = useState<CustomMapLayer[]>([]);
@@ -121,6 +125,24 @@ export function App() {
   const knownAlarmKeysRef = useRef<Set<string>>(new Set());
   const hasInitializedAlarmsRef = useRef(false);
   const [sseReconnectSeq, setSseReconnectSeq] = useState(0);
+
+  useEffect(() => {
+    if (!user) {
+      setWebhookActive(false);
+      setWebhookModalOpen(false);
+      return;
+    }
+    let active = true;
+    api
+      .getWebhookSettings()
+      .then((res) => {
+        if (active) setWebhookActive(Boolean(res.data.enabled && res.data.url));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const showSystemNotification = useCallback((alarm: AlarmRecord) => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -808,6 +830,30 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setWebhookModalOpen(true)}
+              aria-label="Pengaturan Outbound Webhook (WhatsApp / n8n)"
+              title={
+                webhookActive
+                  ? 'Outbound Webhook Aktif — klik untuk pengaturan & log'
+                  : 'Pengaturan Outbound Webhook (WhatsApp / n8n)'
+              }
+              className={`relative p-2 rounded-lg border transition-colors cursor-pointer flex items-center justify-center ${
+                webhookActive
+                  ? 'bg-live-soft border-live-line text-live'
+                  : 'bg-surface-subtle border-line text-ink-secondary hover:text-accent hover:border-accent-line'
+              }`}
+            >
+              <Webhook className="w-4 h-4" aria-hidden="true" />
+              {webhookActive && (
+                <span
+                  className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-live"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleForceSync}
               disabled={syncing}
               aria-busy={syncing}
@@ -923,6 +969,8 @@ export function App() {
               devices={devices}
               accountGroups={accountGroups}
               darkMode={darkMode}
+              cartoDarkUrl={cartoDarkUrl}
+              customMaps={customMaps}
               refreshToken={reportRefreshToken}
               onInspectAlarm={handleInspectAlarm}
             />
@@ -1040,6 +1088,13 @@ export function App() {
         }
         initialChannel={liveVideoTarget?.channel || 1}
         onClose={() => setLiveVideoTarget(null)}
+      />
+
+      <WebhookSettingsModal
+        open={webhookModalOpen}
+        userId={user.userId}
+        onClose={() => setWebhookModalOpen(false)}
+        onStatusChanged={setWebhookActive}
       />
 
       {/* Popup Alarm Toast — Mobile: banner atas di bawah header (z-60); Desktop: sudut kanan bawah */}

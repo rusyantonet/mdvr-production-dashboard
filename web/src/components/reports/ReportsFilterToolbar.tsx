@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   Filter,
   MapPinned,
+  Navigation,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -25,7 +26,11 @@ import { ALARM_CATEGORIES, formatEventLabel } from '../../utils/format';
 import { AppLoader } from '../AppLoader';
 import { DateTimeRangePicker } from '../DateTimeRangePicker';
 import { SelectDropdown, type SelectOption } from '../SelectDropdown';
-import { MAX_REPORT_RANGE_DAYS, type RangePreset } from './reportUtils';
+import {
+  MAX_HISTORY_TRACK_HOURS,
+  MAX_REPORT_RANGE_DAYS,
+  type RangePreset,
+} from './reportUtils';
 
 const CATEGORY_DOT_CLASS: Record<string, string> = {
   DMS: 'bg-violet-500',
@@ -65,7 +70,7 @@ const STATUS_OPTIONS: SelectOption[] = [
   { value: 'resolved', label: 'RESOLVED', dotClass: 'bg-emerald-500' },
 ];
 
-export type ReportSubTab = 'safety' | 'trip' | 'geofence';
+export type ReportSubTab = 'safety' | 'trip' | 'geofence' | 'history';
 
 interface ReportsFilterToolbarProps {
   reportTab: ReportSubTab;
@@ -90,9 +95,12 @@ interface ReportsFilterToolbarProps {
   loading: boolean;
   blockingLoading: boolean;
   exportUrl: string;
+  historyHasLoaded?: boolean;
+  historyNeedsLoad?: boolean;
   onSelectPreset: (next: RangePreset) => void;
   onApplyCustomRange: (nextFrom: string, nextTo: string) => void;
   onRefresh: () => void;
+  onLoadHistoryTrack?: () => void;
   onOwnerChange: (next: string) => void;
   onImeiChange: (next: string) => void;
   onAreaNameChange: (next: string) => void;
@@ -127,9 +135,12 @@ export function ReportsFilterToolbar({
   loading,
   blockingLoading,
   exportUrl,
+  historyHasLoaded = false,
+  historyNeedsLoad = false,
   onSelectPreset,
   onApplyCustomRange,
   onRefresh,
+  onLoadHistoryTrack,
   onOwnerChange,
   onImeiChange,
   onAreaNameChange,
@@ -157,7 +168,13 @@ export function ReportsFilterToolbar({
 
   const deviceOptions = useMemo<SelectOption[]>(
     () => [
-      { value: '', label: `Semua Unit (${devices.length})` },
+      {
+        value: '',
+        label:
+          reportTab === 'history'
+            ? `Pilih Unit (${devices.length})`
+            : `Semua Unit (${devices.length})`,
+      },
       ...devices.map((d) => ({
         value: d.imei,
         label: d.trackerName,
@@ -166,7 +183,7 @@ export function ReportsFilterToolbar({
         keywords: d.imei,
       })),
     ],
-    [devices]
+    [devices, reportTab]
   );
 
   const eventSelectOptions = useMemo<SelectOption[]>(
@@ -248,6 +265,20 @@ export function ReportsFilterToolbar({
             <MapPinned className="w-3.5 h-3.5" aria-hidden="true" />
             GeoFence Report
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={reportTab === 'history'}
+            onClick={() => onReportTabChange('history')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+              reportTab === 'history'
+                ? 'bg-surface-elevated text-sky-600 dark:text-sky-400 shadow-card border border-line/70'
+                : 'text-ink-secondary hover:text-ink border border-transparent'
+            }`}
+          >
+            <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+            Tracking History
+          </button>
         </div>
 
         <div className="text-[11px] text-ink-secondary">
@@ -255,7 +286,9 @@ export function ReportsFilterToolbar({
             ? 'Analitik alarm keselamatan, validasi AI, kecepatan & safety scorecard'
             : reportTab === 'trip'
               ? 'Ringkasan perjalanan armada: trip count, mileage (km), durasi & kecepatan'
-              : 'Riwayat armada masuk & keluar area GeoFence beserta durasi tinggal (dwell time)'}
+              : reportTab === 'geofence'
+                ? 'Riwayat armada masuk & keluar area GeoFence beserta durasi tinggal (dwell time)'
+                : `Pemutaran ulang rute GPS unit (playback), titik berhenti & alarm safety (maks. ${MAX_HISTORY_TRACK_HOURS} jam)`}
         </div>
       </div>
 
@@ -287,27 +320,60 @@ export function ReportsFilterToolbar({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={blockingLoading}
-            aria-busy={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-subtle hover:border-line-strong text-ink border border-line transition-colors disabled:opacity-70 cursor-pointer"
-          >
-            {loading ? (
-              <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
-            ) : (
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            )}
-            Refresh
-          </button>
-          <a
-            href={exportUrl}
-            download
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
-          </a>
+          {reportTab === 'history' ? (
+            <button
+              type="button"
+              onClick={onLoadHistoryTrack}
+              disabled={!imei || blockingLoading}
+              aria-busy={blockingLoading}
+              title={!imei ? 'Pilih satu unit terlebih dahulu' : 'Muat rute GPS Tracking History'}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                !historyHasLoaded || historyNeedsLoad
+                  ? 'bg-accent-solid hover:bg-accent-hover text-white shadow-card'
+                  : 'bg-surface-subtle hover:border-line-strong text-ink border border-line'
+              }`}
+            >
+              {blockingLoading ? (
+                <AppLoader variant="orbit" size="xs" color="#ffffff" />
+              ) : (
+                <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {!historyHasLoaded || historyNeedsLoad ? 'Tampilkan Tracking' : 'Muat Ulang Tracking'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={blockingLoading}
+              aria-busy={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-subtle hover:border-line-strong text-ink border border-line transition-colors disabled:opacity-70 cursor-pointer"
+            >
+              {loading ? (
+                <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              Refresh
+            </button>
+          )}
+          {reportTab === 'history' && !historyHasLoaded ? (
+            <button
+              type="button"
+              disabled
+              title="Muat Tracking History terlebih dahulu untuk mengekspor CSV"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/40 text-white/80 cursor-not-allowed"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
+            </button>
+          ) : (
+            <a
+              href={exportUrl}
+              download
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
+            </a>
+          )}
           <button
             type="button"
             onClick={() => window.print()}
@@ -426,13 +492,22 @@ export function ReportsFilterToolbar({
       {preset === 'custom' && (
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-line text-xs">
           <span className="text-ink-secondary font-medium">
-            Rentang Custom <span className="text-[11px] text-ink-muted">(maks. {MAX_REPORT_RANGE_DAYS} hari)</span>:
+            Rentang Custom{' '}
+            <span className="text-[11px] text-ink-muted">
+              (maks.{' '}
+              {reportTab === 'history'
+                ? `${MAX_HISTORY_TRACK_HOURS} jam`
+                : `${MAX_REPORT_RANGE_DAYS} hari`}
+              )
+            </span>
+            :
           </span>
           <DateTimeRangePicker
             fromValue={customFrom}
             toValue={customTo}
             defaultOpen
             maxRangeDays={MAX_REPORT_RANGE_DAYS}
+            maxRangeHours={reportTab === 'history' ? MAX_HISTORY_TRACK_HOURS : undefined}
             onApply={onApplyCustomRange}
           />
           {rangeError && <span className="text-xs font-medium text-critical">{rangeError}</span>}
@@ -474,6 +549,26 @@ export function ReportsFilterToolbar({
               key={href}
               href={href}
               className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-300 text-ink-secondary font-medium whitespace-nowrap transition-colors"
+            >
+              {label}
+            </a>
+          ))}
+        </div>
+      )}
+
+      {reportTab === 'history' && historyHasLoaded && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-line text-[11px]">
+          <span className="text-ink-muted font-semibold shrink-0 mr-1">Lompat ke:</span>
+          {[
+            ['#sec-history-kpi', 'Ringkasan Rute'],
+            ['#sec-history-map', 'Peta Playback'],
+            ['#sec-history-speed', 'Profil Kecepatan'],
+            ['#sec-history-events', 'Stop & Alarm Safety'],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line hover:bg-accent-soft hover:text-accent hover:border-accent-line text-ink-secondary font-medium whitespace-nowrap transition-colors"
             >
               {label}
             </a>

@@ -69,6 +69,42 @@ class WorkflowDb {
       );
 
       CREATE INDEX IF NOT EXISTS idx_trip_daily_user_day ON trip_daily_cache (user_id, day_ymd);
+
+      CREATE TABLE IF NOT EXISTS webhook_settings (
+        user_id TEXT PRIMARY KEY,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        url TEXT NOT NULL DEFAULT '',
+        secret TEXT NOT NULL DEFAULT '',
+        notify_critical INTEGER NOT NULL DEFAULT 1,
+        notify_overspeed INTEGER NOT NULL DEFAULT 1,
+        notify_fatigue_escalation INTEGER NOT NULL DEFAULT 1,
+        include_snapshot INTEGER NOT NULL DEFAULT 1,
+        cooldown_sec INTEGER NOT NULL DEFAULT 300,
+        custom_headers_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS webhook_logs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        alarm_key TEXT DEFAULT '',
+        event_type TEXT NOT NULL,
+        imei TEXT DEFAULT '',
+        tracker_name TEXT DEFAULT '',
+        severity TEXT DEFAULT '',
+        category TEXT DEFAULT '',
+        event_name TEXT DEFAULT '',
+        target_url TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        http_status INTEGER DEFAULT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 1,
+        error_message TEXT DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_webhook_logs_user_created ON webhook_logs (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_webhook_logs_user_alarm ON webhook_logs (user_id, alarm_key);
     `);
 
     // Migrasi aman kolom validasi MS06 (True/False Alarm) untuk DB yang sudah ada
@@ -506,6 +542,237 @@ class WorkflowDb {
     const res = this.db
       .prepare(`DELETE FROM trip_daily_cache WHERE day_ymd < ?`)
       .run(cutoff);
+    return Number(res?.changes || 0);
+  }
+
+  _normalizeWebhookRow(row, userId) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!row) {
+      return {
+        userId: cleanUser,
+        enabled: false,
+        url: '',
+        secret: '',
+        notifyCritical: true,
+        notifyOverspeed: true,
+        notifyFatigueEscalation: true,
+        includeSnapshot: true,
+        cooldownSec: 300,
+        customHeaders: {},
+        updatedAt: null,
+      };
+    }
+    let customHeaders = {};
+    try {
+      const parsed = JSON.parse(row.custom_headers_json || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        customHeaders = parsed;
+      }
+    } catch (_) {}
+    return {
+      userId: row.user_id,
+      enabled: Boolean(row.enabled),
+      url: String(row.url || ''),
+      secret: String(row.secret || ''),
+      notifyCritical: Boolean(row.notify_critical),
+      notifyOverspeed: Boolean(row.notify_overspeed),
+      notifyFatigueEscalation: Boolean(row.notify_fatigue_escalation),
+      includeSnapshot: Boolean(row.include_snapshot),
+      cooldownSec: Math.max(0, Math.min(86400, Number(row.cooldown_sec) || 0)),
+      customHeaders,
+      updatedAt: row.updated_at || null,
+    };
+  }
+
+  getWebhookSettings(userId) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!cleanUser) return this._normalizeWebhookRow(null, '');
+    const row = this.db
+      .prepare(`SELECT * FROM webhook_settings WHERE user_id = ?`)
+      .get(cleanUser);
+    return this._normalizeWebhookRow(row, cleanUser);
+  }
+
+  upsertWebhookSettings(userId, patch = {}) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!cleanUser) throw new Error('userId wajib diisi');
+    const existing = this.getWebhookSettings(cleanUser);
+    const now = new Date().toISOString();
+
+    const enabled = patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : existing.enabled ? 1 : 0;
+    const url = patch.url !== undefined ? String(patch.url || '').trim() : existing.url;
+    let secret = existing.secret;
+    if (patch.clearSecret === true) {
+      secret = '';
+    } else if (typeof patch.secret === 'string' && patch.secret.trim() !== '') {
+      secret = patch.secret.trim();
+    }
+    const notifyCritical =
+      patch.notifyCritical !== undefined ? (patch.notifyCritical ? 1 : 0) : existing.notifyCritical ? 1 : 0;
+    const notifyOverspeed =
+      patch.notifyOverspeed !== undefined ? (patch.notifyOverspeed ? 1 : 0) : existing.notifyOverspeed ? 1 : 0;
+    const notifyFatigueEscalation =
+      patch.notifyFatigueEscalation !== undefined
+        ? patch.notifyFatigueEscalation
+          ? 1
+          : 0
+        : existing.notifyFatigueEscalation
+          ? 1
+          : 0;
+    const includeSnapshot =
+      patch.includeSnapshot !== undefined ? (patch.includeSnapshot ? 1 : 0) : existing.includeSnapshot ? 1 : 0;
+    const cooldownSec =
+      patch.cooldownSec !== undefined
+        ? Math.max(0, Math.min(86400, Math.round(Number(patch.cooldownSec) || 0)))
+        : existing.cooldownSec;
+
+    let customHeaders = existing.customHeaders;
+    if (patch.customHeaders !== undefined && patch.customHeaders && typeof patch.customHeaders === 'object') {
+      const cleaned = {};
+      for (const [k, v] of Object.entries(patch.customHeaders)) {
+        const key = String(k || '').trim();
+        const val = String(v ?? '').trim();
+        if (!key || !val) continue;
+        if (key.length > 64 || val.length > 512) continue;
+        cleaned[key] = val;
+      }
+      customHeaders = cleaned;
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO webhook_settings (
+           user_id, enabled, url, secret,
+           notify_critical, notify_overspeed, notify_fatigue_escalation,
+           include_snapshot, cooldown_sec, custom_headers_json, updated_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           url = excluded.url,
+           secret = excluded.secret,
+           notify_critical = excluded.notify_critical,
+           notify_overspeed = excluded.notify_overspeed,
+           notify_fatigue_escalation = excluded.notify_fatigue_escalation,
+           include_snapshot = excluded.include_snapshot,
+           cooldown_sec = excluded.cooldown_sec,
+           custom_headers_json = excluded.custom_headers_json,
+           updated_at = excluded.updated_at`
+      )
+      .run(
+        cleanUser,
+        enabled,
+        url,
+        secret,
+        notifyCritical,
+        notifyOverspeed,
+        notifyFatigueEscalation,
+        includeSnapshot,
+        cooldownSec,
+        JSON.stringify(customHeaders),
+        now
+      );
+
+    return this.getWebhookSettings(cleanUser);
+  }
+
+  hasWebhookDeliveryForAlarm(userId, alarmKey) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    const cleanKey = String(alarmKey || '').trim();
+    if (!cleanUser || !cleanKey) return false;
+    const row = this.db
+      .prepare(
+        `SELECT 1 AS found FROM webhook_logs
+         WHERE user_id = ? AND alarm_key = ? AND status IN ('sent', 'skipped_cooldown')
+         LIMIT 1`
+      )
+      .get(cleanUser, cleanKey);
+    return Boolean(row && row.found);
+  }
+
+  recordWebhookLog(entry) {
+    const cleanUser = String(entry.userId || '').trim().toLowerCase();
+    if (!cleanUser || !entry.id) return;
+    const now = entry.createdAt || new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO webhook_logs (
+           id, user_id, alarm_key, event_type, imei, tracker_name,
+           severity, category, event_name, target_url, status,
+           http_status, duration_ms, attempts, error_message, created_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        String(entry.id),
+        cleanUser,
+        String(entry.alarmKey || ''),
+        String(entry.eventType || 'alarm.triggered'),
+        String(entry.imei || ''),
+        String(entry.trackerName || ''),
+        String(entry.severity || ''),
+        String(entry.category || ''),
+        String(entry.eventName || ''),
+        String(entry.targetUrl || ''),
+        String(entry.status || 'failed'),
+        entry.httpStatus !== undefined && entry.httpStatus !== null ? Number(entry.httpStatus) : null,
+        Math.max(0, Math.round(Number(entry.durationMs) || 0)),
+        Math.max(1, Math.round(Number(entry.attempts) || 1)),
+        String(entry.errorMessage || '').slice(0, 500),
+        now
+      );
+
+    // Pertahankan maksimal 200 log terbaru per akun agar DB tetap ringan
+    this.db
+      .prepare(
+        `DELETE FROM webhook_logs
+         WHERE user_id = ?
+           AND id NOT IN (
+             SELECT id FROM webhook_logs
+             WHERE user_id = ?
+             ORDER BY created_at DESC
+             LIMIT 200
+           )`
+      )
+      .run(cleanUser, cleanUser);
+  }
+
+  listWebhookLogs(userId, limit = 50) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!cleanUser) return [];
+    const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM webhook_logs
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .all(cleanUser, safeLimit);
+    return rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      alarmKey: r.alarm_key || '',
+      eventType: r.event_type,
+      imei: r.imei || '',
+      trackerName: r.tracker_name || '',
+      severity: r.severity || '',
+      category: r.category || '',
+      eventName: r.event_name || '',
+      targetUrl: r.target_url || '',
+      status: r.status,
+      httpStatus: r.http_status !== null && r.http_status !== undefined ? Number(r.http_status) : null,
+      durationMs: Number(r.duration_ms) || 0,
+      attempts: Number(r.attempts) || 1,
+      errorMessage: r.error_message || '',
+      createdAt: r.created_at,
+    }));
+  }
+
+  clearWebhookLogs(userId) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!cleanUser) return 0;
+    const res = this.db.prepare(`DELETE FROM webhook_logs WHERE user_id = ?`).run(cleanUser);
     return Number(res?.changes || 0);
   }
 

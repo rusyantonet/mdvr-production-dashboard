@@ -1,4 +1,5 @@
 export type AlarmSeverity = 'critical' | 'high' | 'medium' | 'low';
+export type AlarmCategory = 'DMS' | 'ADAS' | 'BSD' | 'OVERSPEED';
 export type AlarmStatus = 'open' | 'acknowledged' | 'resolved';
 export type AlarmValidation = 'true_alarm' | 'false_alarm';
 export type AlarmValidationFilter = '' | 'true_alarm' | 'false_alarm' | 'unvalidated';
@@ -425,6 +426,106 @@ export interface GeofenceReportData {
   events: GeofenceEventItem[];
 }
 
+export interface HistoryTrackPoint {
+  index: number;
+  id: number | string | null;
+  occurredAt: string;
+  localTime: string;
+  lat: number;
+  lng: number;
+  speedKmh: number;
+  headingDeg: number;
+  altitudeM: number | null;
+  satellites: number | null;
+  hdop: number | null;
+  gsmSignal: number | null;
+  accOn: boolean | null;
+  cumDistanceKm: number;
+  isStop: boolean;
+  stopStartTime: string | null;
+  stopEndTime: string | null;
+  stopDurationSec: number;
+  stopDuration: string;
+  eventCode: number;
+  eventName: string;
+  isSafetyAlarm: boolean;
+  alarmCategory: AlarmCategory | null;
+  alarmSeverity: AlarmSeverity | null;
+}
+
+export interface HistoryTrackStop {
+  pointIndex: number;
+  id: number | string | null;
+  lat: number;
+  lng: number;
+  startTime: string;
+  endTime: string;
+  durationSec: number;
+  duration: string;
+  accOn: boolean | null;
+  address: string;
+}
+
+export interface HistoryTrackAlarmPin {
+  pointIndex: number;
+  id: number | string | null;
+  alarmKey: string;
+  imei: string;
+  trackerName: string;
+  occurredAt: string;
+  localTime: string;
+  lat: number;
+  lng: number;
+  speedKmh: number;
+  headingDeg: number;
+  satellites: number | null;
+  gsmSignal: number | null;
+  eventCode: number;
+  eventName: string;
+  category: AlarmCategory;
+  severity: AlarmSeverity;
+  media: AlarmMedia | null;
+}
+
+export interface HistoryTrackData {
+  range: {
+    from: string;
+    to: string;
+    maxRangeHours: number;
+  };
+  device: {
+    imei: string;
+    trackerName: string;
+    trackerType: string;
+    online: boolean;
+    ownerAccounts: string[];
+    primaryOwner: string;
+  };
+  summary: {
+    totalPoints: number;
+    originalValidPoints?: number;
+    simplified?: boolean;
+    rawRecords: number;
+    filteredInvalidPoints: number;
+    stopCount: number;
+    alarmCount: number;
+    totalDistanceKm: number;
+    maxSpeedKmh: number;
+    avgMovingSpeedKmh: number;
+    drivingDurationSec: number;
+    drivingDuration: string;
+    stoppedDurationSec: number;
+    stoppedDuration: string;
+    startTime: string | null;
+    endTime: string | null;
+    pageCount: number;
+    truncated: boolean;
+  };
+  points: HistoryTrackPoint[];
+  stops: HistoryTrackStop[];
+  alarmPins: HistoryTrackAlarmPin[];
+}
+
 export interface CustomMapBounds {
   south: number;
   west: number;
@@ -480,4 +581,63 @@ export interface LiveStreamStatusResponse {
   activeCompatTranscoders: number;
   maxCompatTranscoders: number;
   streams: LiveStreamStatusItem[];
+}
+
+export interface WebhookSettings {
+  enabled: boolean;
+  url: string;
+  hasSecret: boolean;
+  notifyCritical: boolean;
+  notifyOverspeed: boolean;
+  notifyFatigueEscalation: boolean;
+  includeSnapshot: boolean;
+  cooldownSec: number;
+  customHeaders: Record<string, string>;
+  customHeaderCount: number;
+  updatedAt: string | null;
+  serverEnabled: boolean;
+  allowPrivateUrls: boolean;
+}
+
+export interface WebhookStats {
+  enabled: boolean;
+  queueSize: number;
+  processing: boolean;
+  maxQueue: number;
+  allowPrivateUrls: boolean;
+  enqueued: number;
+  sent: number;
+  failed: number;
+  skippedCooldown: number;
+  droppedQueueFull: number;
+}
+
+export interface WebhookDeliveryLog {
+  id: string;
+  userId: string;
+  alarmKey: string;
+  eventType: 'alarm.triggered' | 'webhook.test' | string;
+  imei: string;
+  trackerName: string;
+  severity: string;
+  category: string;
+  eventName: string;
+  targetUrl: string;
+  status: 'sent' | 'failed' | 'skipped_cooldown' | string;
+  httpStatus: number | null;
+  durationMs: number;
+  attempts: number;
+  errorMessage: string;
+  createdAt: string;
+}
+
+export interface WebhookTestResult {
+  deliveryId: string;
+  targetUrl: string;
+  ok: boolean;
+  httpStatus: number | null;
+  durationMs: number;
+  attempts: number;
+  errorMessage: string;
+  responseSnippet: string;
 }

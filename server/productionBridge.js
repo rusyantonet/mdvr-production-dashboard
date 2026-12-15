@@ -10,6 +10,7 @@ const {
   parseAccountHierarchy,
   formatSecondsToHms,
   mergeTripReportChunks,
+  parseHistoryTrackPayload,
   runWithConcurrency,
 } = require('./ms06Client');
 const { config } = require('./config');
@@ -116,6 +117,20 @@ class ProductionBridge extends EventEmitter {
     this.geofenceDetailLimit = options.geofenceDetailLimit ?? config.MS06_GEOFENCE_DETAIL_LIMIT;
     this.geofenceImeiBatchSize =
       options.geofenceImeiBatchSize ?? config.MS06_GEOFENCE_IMEI_BATCH_SIZE;
+    this.historyTrackMaxRangeHours =
+      options.historyTrackMaxRangeHours ?? config.HISTORY_TRACK_MAX_RANGE_HOURS;
+    this.historyTrackPageSize =
+      options.historyTrackPageSize ?? config.MS06_HISTORY_TRACK_PAGE_SIZE;
+    this.historyTrackMaxPages =
+      options.historyTrackMaxPages ?? config.MS06_HISTORY_TRACK_MAX_PAGES;
+    this.historyTrackConcurrency =
+      options.historyTrackConcurrency ?? config.MS06_HISTORY_TRACK_CONCURRENCY;
+    this.historyTrackTimeoutMs =
+      options.historyTrackTimeoutMs ?? config.MS06_HISTORY_TRACK_TIMEOUT_MS;
+    this.historyTrackMaxRenderPoints =
+      options.historyTrackMaxRenderPoints ?? config.HISTORY_TRACK_MAX_RENDER_POINTS;
+    this.historyTrackCacheMaxEntries =
+      options.historyTrackCacheMaxEntries ?? config.HISTORY_TRACK_CACHE_MAX_ENTRIES;
     this.timezoneOffsetHours = options.timezoneOffsetHours ?? config.TIMEZONE_OFFSET_HOURS;
     this.lastTripDailyPruneAt = 0;
     this.queryCacheTtlMs = options.queryCacheTtlMs ?? config.QUERY_CACHE_TTL_MS;
@@ -126,6 +141,7 @@ class ProductionBridge extends EventEmitter {
 
     this.startedAt = new Date();
     this.trackerMap = new Map();
+    this.trackerSssidByImei = new Map(); // imei -> encrypted tracker.sssid (internal BFF)
     this.devices = [];
     this.rawAccountGroups = [];
     this.accountGroups = [];
@@ -146,6 +162,8 @@ class ProductionBridge extends EventEmitter {
     this.inFlightTripQueries = new Map(); // cacheKey -> Promise<TripReport>
     this.geofenceQueryCache = new Map(); // key -> { ts, data }
     this.inFlightGeofenceQueries = new Map(); // cacheKey -> Promise<GeofenceReport>
+    this.historyTrackCache = new Map(); // key -> { ts, data }
+    this.inFlightHistoryTrackQueries = new Map(); // cacheKey -> Promise<HistoryTrackData>
     this.pollTimer = null;
     this.polling = false;
   }
@@ -233,6 +251,12 @@ class ProductionBridge extends EventEmitter {
           .filter((item) => item?.tracker?.imei)
           .map((item) => [String(item.tracker.imei), item])
       );
+      for (const [locImei, item] of webLocMap.entries()) {
+        const sssid = String(item?.tracker?.sssid || '').trim();
+        if (sssid) {
+          this.trackerSssidByImei.set(locImei, sssid);
+        }
+      }
 
       // 3. Fetch alarm 24 jam terakhir untuk Live Feed
       const now = new Date();
@@ -1039,6 +1063,163 @@ class ProductionBridge extends EventEmitter {
       byDeviceArea: filteredByDeviceArea,
       events: filteredEvents,
     };
+  }
+
+  _pruneHistoryTrackCache() {
+    const now = Date.now();
+    for (const [k, v] of this.historyTrackCache.entries()) {
+      if (now - v.ts > this.queryCacheTtlMs) {
+        this.historyTrackCache.delete(k);
+      }
+    }
+    while (this.historyTrackCache.size > this.historyTrackCacheMaxEntries) {
+      const oldestKey = this.historyTrackCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.historyTrackCache.delete(oldestKey);
+    }
+  }
+
+  async resolveTrackerSssid(imei) {
+    const cleanImei = String(imei || '').trim();
+    if (!cleanImei) return '';
+    const cached = this.trackerSssidByImei.get(cleanImei);
+    if (cached) return cached;
+
+    if (typeof this.client.getAllWebLastLocations === 'function') {
+      const webLocs = await this.client.getAllWebLastLocations({ onlyOnline: false });
+      for (const item of Array.isArray(webLocs) ? webLocs : []) {
+        const locImei = String(item?.tracker?.imei || '').trim();
+        const sssid = String(item?.tracker?.sssid || '').trim();
+        if (locImei && sssid) {
+          this.trackerSssidByImei.set(locImei, sssid);
+        }
+      }
+    }
+    return this.trackerSssidByImei.get(cleanImei) || '';
+  }
+
+  async fetchHistoryTrack({ imei, from, to } = {}) {
+    const cleanImei = String(imei || '').trim();
+    if (!cleanImei) {
+      const err = new Error('Pilih satu unit terlebih dahulu untuk memuat Tracking History.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (this.trackerMap.size > 0 && !this.trackerMap.has(cleanImei)) {
+      const err = new Error('Unit tidak terdaftar pada akun Anda.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const fromDate = from ? new Date(from) : new Date(Date.now() - 6 * 3600 * 1000);
+    const toDate = to ? new Date(to) : new Date();
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      const err = new Error('Format parameter tanggal from/to tidak valid.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (fromDate.getTime() > toDate.getTime()) {
+      const err = new Error('Waktu mulai (from) tidak boleh lebih besar dari waktu selesai (to).');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const maxRangeMs = this.historyTrackMaxRangeHours * 3600 * 1000 + 60 * 1000;
+    if (toDate.getTime() - fromDate.getTime() > maxRangeMs) {
+      const err = new Error(
+        `Rentang Tracking History maksimal adalah ${this.historyTrackMaxRangeHours} jam. Silakan perkecil rentang waktu.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const cacheKey = `${cleanImei}|${fromDate.toISOString().slice(0, 16)}|${toDate.toISOString().slice(0, 16)}`;
+    const cached = this.historyTrackCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < this.queryCacheTtlMs) {
+      return cached.data;
+    }
+
+    let inflight = this.inFlightHistoryTrackQueries.get(cacheKey);
+    if (!inflight) {
+      inflight = (async () => {
+        const startedAt = Date.now();
+        const trackerSssid = await this.resolveTrackerSssid(cleanImei);
+        if (!trackerSssid) {
+          const err = new Error(
+            'Identifier lokasi rute untuk unit ini tidak tersedia di server. Coba sinkronkan ulang data armada.'
+          );
+          err.statusCode = 404;
+          throw err;
+        }
+
+        const dev = this.devices.find((d) => d.imei === cleanImei) || null;
+        const tracker = this.trackerMap.get(cleanImei) || null;
+        const ownerMeta = this.ownerByImei.get(cleanImei) || null;
+        const trackerName =
+          dev?.trackerName || tracker?.tracker_name || `MDVR-${cleanImei.slice(-4)}`;
+
+        const rawResult = await this.client.getHistoryTrack({
+          trackerSssid,
+          beginDate: fromDate,
+          endDate: toDate,
+          pageSize: this.historyTrackPageSize,
+          maxPages: this.historyTrackMaxPages,
+          concurrency: this.historyTrackConcurrency,
+          timeoutMs: this.historyTrackTimeoutMs,
+        });
+
+        const parsed = parseHistoryTrackPayload(rawResult.rawItems, {
+          imei: cleanImei,
+          trackerName,
+          totalRawRecords: rawResult.totalRawRecords,
+          pageCount: rawResult.pageCount,
+          truncated: rawResult.truncated,
+          maxRenderPoints: this.historyTrackMaxRenderPoints,
+        });
+
+        const built = {
+          range: {
+            from: fromDate.toISOString(),
+            to: toDate.toISOString(),
+            maxRangeHours: this.historyTrackMaxRangeHours,
+          },
+          device: {
+            imei: cleanImei,
+            trackerName,
+            trackerType: dev?.trackerType || tracker?.tracker_type_name || 'MD600',
+            online: Boolean(dev?.online),
+            ownerAccounts: dev?.ownerAccounts || (ownerMeta ? ownerMeta.ownerAccounts : []),
+            primaryOwner: dev?.primaryOwner || (ownerMeta ? ownerMeta.primaryOwner : ''),
+          },
+          summary: parsed.summary,
+          points: parsed.points,
+          stops: parsed.stops,
+          alarmPins: parsed.alarmPins,
+        };
+
+        this._log('info', 'History track fetched', {
+          durationMs: Date.now() - startedAt,
+          imei: cleanImei,
+          trackerName,
+          points: built.summary.totalPoints,
+          rawRecords: built.summary.rawRecords,
+          stops: built.summary.stopCount,
+          alarms: built.summary.alarmCount,
+          pageCount: built.summary.pageCount,
+          truncated: built.summary.truncated,
+        });
+
+        this.historyTrackCache.delete(cacheKey);
+        this.historyTrackCache.set(cacheKey, { ts: Date.now(), data: built });
+        this._pruneHistoryTrackCache();
+        return built;
+      })().finally(() => {
+        this.inFlightHistoryTrackQueries.delete(cacheKey);
+      });
+      this.inFlightHistoryTrackQueries.set(cacheKey, inflight);
+    }
+
+    return inflight;
   }
 
   async syncValidationsFromMs06(alarms, { imeis, beginDate, endDate }) {

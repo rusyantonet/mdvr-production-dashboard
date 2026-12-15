@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.11 (Native Live Video Streaming MDVR Zero-Transcode WebCodecs + Single-Flight Sharing + Auto-Fallback MJPEG, GeoFence In/Out Area Report, Trip Report 100+ Unit + SQLite Cache, Login Transport Resilience, Proxmox Deployment Blueprint)  
+> **Versi Dokumen:** 2.13 (Tracking History Route Playback Maks. 24 Jam di Reports & Analytics, Generic Outbound Webhook n8n/WAHA, Native Live Video Wall 16 Grid WebCodecs, GeoFence & Trip Report, Real-Time Monitoring Semantic Theme)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -207,6 +207,8 @@ mdvr-production-dashboard/
             │   ├── SpeedAnalyticsCard.tsx       # Average Speed Armada & Deteksi Overspeed (Per Unit / Tren Harian)
             │   ├── TripReportCard.tsx           # Sub-tab Trip Report (5 KPI, Scatter/Bubble Chart Jarak vs Durasi + garis batas 35/50 km/h, tabel sortable, Export CSV)
             │   ├── GeofenceReportCard.tsx       # Sub-tab GeoFence Report (4 KPI, BarChart aktivitas per area, tabel Unit x Area sortable, riwayat Masuk/Keluar + Google Maps, Export CSV)
+            │   ├── HistoryPlaybackMap.tsx       # Peta Leaflet Route Playback (multi-layer Custom GeoTIFF, polyline zona kecepatan/solid, marker Start/End/Stop/Alarm, kendaraan terotasi)
+            │   ├── TrackingHistoryCard.tsx      # Sub-tab Tracking History (explicit load via tombol "Tampilkan Tracking", maks. 24 jam: 5 KPI rute, kontrol playback 1x-16x + scrubber, telemetri ACC ON/OFF, grafik profil kecepatan sinkron, daftar Stop & Alarm Safety)
             │   └── AlarmDetailTableCard.tsx     # Tabel detail alarm terpaginasi + link Google Maps + tombol Unduh CSV
             └── FleetView.tsx             # Tabel status detail seluruh armada dengan SignalBars & Jaringan / Signal resmi MS06
 ```
@@ -586,6 +588,8 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `GET` | `/api/reports/trips/export.csv` | Unduh Trip Report per unit dalam format CSV white-label (`minesafedrive-trip-report-*.csv`) |
 | `GET` | `/api/reports/geofence` | GeoFence Report resmi armada (`summary`, `byArea`, `byDeviceArea`, `events[]`, & `areaOptions[]`) dengan filter `from`, `to`, `owner`, `imei`, `areaName`, IMEI batching, auto-chunking ≤ 6 hari (maks. 31 hari), & cache terbatas |
 | `GET` | `/api/reports/geofence/export.csv` | Unduh riwayat masuk/keluar GeoFence terfilter dalam format CSV white-label (`minesafedrive-geofence-report-*.csv`) |
+| `GET` | `/api/reports/history-track` | Tracking History (GPS Route Playback) per unit (`?imei=&from=&to=`, batas rentang ketat **maks. 24 jam**, kepemilikan IMEI `403`, pagination `endIndex + 1`, pin alarm safety ketat 4 kategori, & cache terbatas) |
+| `GET` | `/api/reports/history-track/export.csv` | Unduh titik Tracking History unit dalam format CSV white-label (`minesafedrive-tracking-history-<unit>-<date>.csv`) |
 | `GET` | `/api/media/download` | Proxy & cache foto/video MDVR (`?imei=...&file=...&playable=1&download=1`), proteksi `403` lintas akun |
 | `GET` | `/api/custom-maps` | Daftar seluruh layer GeoTIFF milik akun aktif |
 | `POST` | `/api/custom-maps/upload/init` | Inisiasi chunked upload GeoTIFF (mengembalikan `uploadId` & `chunkSize`) |
@@ -599,6 +603,11 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `WS` | `/api/live-stream/ws` | Live Video & Audio Streaming zero-transcode WebSocket proxy (`?imei=&ch=&stream=sub\|main&audio=0\|1`), validasi sesi `ms06_sid`, kepemilikan IMEI (`403`), **wajib `online && accOn === true`** (`409 Conflict` bila offline atau `ACC OFF`), single-flight stream sharing & GOP replay |
 | `GET` | `/api/live-stream/mjpeg` | Fallback Live Video MJPEG (`10 FPS`) otomatis untuk browser non-WebCodecs (HTTP non-HTTPS / Firefox tanpa HEVC), **wajib `online && accOn === true`** (`409 Conflict`), berbagi 1 stream upstream yang sama |
 | `GET` | `/api/live-stream/status` | Daftar live stream aktif milik akun sesi berjalan + metrik kuota server (`accountActiveStreams`, `maxStreamsPerAccount`, `globalActiveStreams`, `maxConcurrentStreams`, `activeCompatTranscoders`, `maxCompatTranscoders`) |
+| `GET` | `/api/webhook/settings` | Ambil konfigurasi Outbound Webhook per akun login (`hasSecret` dimask tanpa membocorkan secret mentah) & statistik antrean |
+| `PUT` | `/api/webhook/settings` | Simpan konfigurasi Outbound Webhook (`enabled`, `url`, `secret`/`clearSecret`, filter `notifyCritical`/`notifyOverspeed`/`notifyFatigueEscalation`, `includeSnapshot`, `cooldownSec`, `customHeaders`) |
+| `POST` | `/api/webhook/test` | Kirim payload uji (`webhook.test`) langsung ke URL tujuan & kembalikan hasil HTTP status, latency, dan delivery ID |
+| `GET` | `/api/webhook/logs` | Ambil riwayat audit pengiriman webhook terbaru (hingga 200 log per akun: `sent` / `failed` / `skipped_cooldown`) |
+| `DELETE` | `/api/webhook/logs` | Bersihkan riwayat log pengiriman webhook untuk akun sesi aktif |
 | `GET` | `/sounds/manifest.json` | Daftar dinamis file audio custom di `web/public/sounds/` (tanpa auth, `Cache-Control: no-store`) |
 | `GET` | `/sounds/:filename` | Stream file audio custom (`.mp3`/`.wav`/`.ogg`/`.m4a`, proteksi path traversal, `404` jika tidak ada) |
 
@@ -618,6 +627,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | Web API | `GET /User/GetSimpleUser?sAccouont=<sssid>` | Header `Authorization: Bearer` + `x-account: <sssid>` — **perhatikan ejaan resmi `sAccouont` (dua `o`)** → pohon hierarki akun, sub-akun, & kepemilikan device |
 | Web API | `GET /Report/Base/Trip?startTime=...&endTime=...&offset=0&limit=1&total=true` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** (batched 30) → sumber resmi `Trip.Sum` & `Trip.SumDetail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`; matching unit via `monitor_object`)* |
 | Web API | `GET /Report/Geofence/InOutArea?startTime=...&endTime=...&offset=0&limit=500&total=true&account=<userId>` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** (batched 30) + **wajib parameter query `account=<userId>` (plain)** → sumber resmi `InOutArea.Sum` (`in_out_area_sum` berupa string!), `InOutArea.SumDetail`, & `InOutArea.Detail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`)* |
+| Web API | `POST /Location/GetHistories` | `multipart/form-data` (`sssidArray[]`, `sssid`, `fromTime`/`toTime` lokal UTC+8 dengan spasi, `pageSize=1000`, `fromIndex`, `alarmIds=0`, `platFormFuel=0`, `selectMode=1`, `speedCompare=>=0`) + header `Authorization: Bearer` & `x-account`. Pagination wajib memakai `pagination.endIndex + 1 < totalCount` (bukan `value.length === pageSize`, karena segmen parkir dikompresi menjadi 1 item `isStop: true` dengan typo field `parkingDurtion` & `meidaInfo`). Validasi via `HTTP 200` + `Array.isArray(value)` (abaikan quirk `message: "falied"`). |
 | DVR WS | `WSS :34011/2/<imei>/<ch>/0/1/0/1/0/2/0` | Live Video & Audio MDVR langsung via WebSocket. Perpindahan kualitas **HD/SD** dikirim in-band via JSON `{"type":"SWITCH_BITRATE","data":{"bitrate":0\|1}}` (`0=HD`, `1=SD`), dan **Audio ON/OFF** via `{"type":"SWITCH_AUDIO","data":{"audio":1\|0}}`. Mengirim JSON `VIDEO_MIME` (`hvc1.*`/`avc1.*`) & `AUDIO_MIME` (`mp4a.40.2` AAC-LC) diikuti paket biner ber-**header 10 byte** (`0x01` video config, `0x02` Annex-B video frame, `0x03` `AudioSpecificConfig` 2 byte, `0x04` raw AAC access unit). Menutup WS otomatis menghentikan upload MDVR. |
 
 ---
@@ -658,6 +668,13 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `MS06_GEOFENCE_TIMEOUT_MS` | `45000` | Timeout per potongan GeoFence Report sebelum memicu *adaptive split-on-timeout* (ms) |
 | `MS06_GEOFENCE_DETAIL_LIMIT` | `500` | Batas maksimal baris detail masuk/keluar per request potongan GeoFence |
 | `MS06_GEOFENCE_IMEI_BATCH_SIZE` | `30` | Jumlah maksimal IMEI per request header `X-Imeis` untuk GeoFence Report |
+| `HISTORY_TRACK_MAX_RANGE_HOURS` | `24` | Batas maksimal rentang waktu **Tracking History** per query (jam; default `24` jam) |
+| `MS06_HISTORY_TRACK_PAGE_SIZE` | `5000` | Ukuran halaman (`pageSize`) tiap panggilan `POST /Location/GetHistories` (otomatis menyesuaikan step aktual respons halaman 1) |
+| `MS06_HISTORY_TRACK_MAX_PAGES` | `120` | Batas maksimal halaman pagination Tracking History per query (cukup untuk unit 1 Hz penuh 24 jam ≈ 86.400–120.000 rekaman) |
+| `MS06_HISTORY_TRACK_CONCURRENCY` | `4` | Jumlah request halaman paralel terbatas setelah halaman 1 untuk mempercepat tarikan rute 24 jam padat |
+| `MS06_HISTORY_TRACK_TIMEOUT_MS` | `45000` | Timeout per halaman `POST /Location/GetHistories` (ms) |
+| `HISTORY_TRACK_MAX_RENDER_POINTS` | `3000` | Target titik rute hasil *smart simplification* untuk peta & playback 60 FPS (KPI, seluruh Stop, & seluruh Alarm Safety tetap 100% dari data asli) |
+| `HISTORY_TRACK_CACHE_MAX_ENTRIES` | `10` | Jumlah maksimal entri rute Tracking History di cache in-memory per bridge |
 | `QUERY_CACHE_TTL_MS` | `120000` | Lama simpan cache query historis laporan di BFF (2 menit) |
 | `QUERY_CACHE_MAX_ENTRIES` | `10` | Jumlah maksimal entri rentang tanggal di `queryCache` per bridge |
 | `QUERY_CACHE_MAX_TOTAL_ALARMS` | `100000` | Batas total objek alarm di `queryCache` (eviksi FIFO otomatis untuk proteksi RAM) |
@@ -678,6 +695,14 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `LIVE_STREAM_MAX_COMPAT_FFMPEG` | `2` | Batas maksimal proses FFmpeg fallback MJPEG (aman untuk CPU/RAM server saat akses non-HTTPS) |
 | `LIVE_STREAM_GRACE_CLOSE_MS` | `2000` | Jeda singkat (ms) sebelum memutus upstream WS setelah penonton terakhir keluar |
 | `LIVE_STREAM_STALL_TIMEOUT_MS` | `20000` | Batas idle (ms) tanpa frame dari MDVR sebelum stream ditutup otomatis |
+| `WEBHOOK_ENABLED` | `true` | Master switch fitur Generic Outbound Webhook (`MineSafeDrive → n8n / Make / Custom → WAHA`) |
+| `WEBHOOK_TIMEOUT_MS` | `10000` | Timeout per request HTTP POST webhook keluar (ms) |
+| `WEBHOOK_MAX_RETRIES` | `2` | Jumlah auto-retry pada error jaringan / HTTP `5xx` / `408` / `429` |
+| `WEBHOOK_MAX_QUEUE` | `100` | Batas maksimal antrean *non-blocking* pengiriman webhook |
+| `WEBHOOK_SEND_DELAY_MS` | `500` | Jeda pacing (ms) antar pengiriman webhook untuk mencegah burst/ban di hilir |
+| `WEBHOOK_SNAPSHOT_WAIT_MS` | `8000` | Waktu tunggu maksimal (ms) agar cache snapshot MDVR siap sebelum dikirim sebagai inline base64 (fallback teks otomatis bila belum siap) |
+| `WEBHOOK_MAX_SNAPSHOT_BYTES` | `2097152` | Ukuran maksimal snapshot JPEG inline base64 (`2 MB`) |
+| `WEBHOOK_ALLOW_PRIVATE_URLS` | `true` | Izinkan URL webhook lokal/LAN (`127.0.0.1`, `192.168.x.x`) untuk n8n/WAHA self-hosted; endpoint cloud metadata (`169.254.169.254`) selalu diblokir |
 | `LOG_LEVEL` | `info` | Level log minimum (`debug`, `info`, `warn`, `error`) |
 | `LOG_FORMAT` | `pretty` | Format log (`pretty` untuk terminal/PM2, `json` untuk log aggregator) |
 | `LOG_DIR` | *(kosong)* | Opsional: folder penyimpanan file log harian NDJSON (`app-YYYY-MM-DD.log`) |

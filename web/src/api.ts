@@ -12,10 +12,15 @@ import type {
   FleetDevice,
   GeofenceReportData,
   HealthResponse,
+  HistoryTrackData,
   LiveStreamStatusResponse,
   MapClientConfig,
   ReportSummary,
   TripReportData,
+  WebhookDeliveryLog,
+  WebhookSettings,
+  WebhookStats,
+  WebhookTestResult,
 } from './types';
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -252,6 +257,18 @@ export const api = {
     areaName?: string;
   } = {}) => `/api/reports/geofence/export.csv${toQuery(params)}`,
 
+  getHistoryTrack: (params: {
+    imei: string;
+    from?: string;
+    to?: string;
+  }) => fetchJson<{ data: HistoryTrackData }>(`/api/reports/history-track${toQuery(params)}`),
+
+  getHistoryTrackCsvUrl: (params: {
+    imei?: string;
+    from?: string;
+    to?: string;
+  } = {}) => `/api/reports/history-track/export.csv${toQuery(params)}`,
+
   getCustomMaps: () =>
     fetchJson<{ count: number; data: CustomMapLayer[] }>('/api/custom-maps'),
 
@@ -372,4 +389,47 @@ export const api = {
       _t: params.nonce,
     })}`;
   },
+
+  getWebhookSettings: () =>
+    fetchJson<{ data: WebhookSettings; stats: WebhookStats | null }>('/api/webhook/settings'),
+
+  saveWebhookSettings: (payload: {
+    enabled?: boolean;
+    url?: string;
+    secret?: string;
+    clearSecret?: boolean;
+    notifyCritical?: boolean;
+    notifyOverspeed?: boolean;
+    notifyFatigueEscalation?: boolean;
+    includeSnapshot?: boolean;
+    cooldownSec?: number;
+    customHeaders?: Record<string, string>;
+  }) =>
+    fetchJson<{ data: WebhookSettings; stats: WebhookStats | null }>('/api/webhook/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  testWebhook: (payload: {
+    url?: string;
+    secret?: string;
+    clearSecret?: boolean;
+    customHeaders?: Record<string, string>;
+  } = {}) =>
+    fetchJson<{ data: WebhookTestResult }>('/api/webhook/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  getWebhookLogs: (limit = 50) =>
+    fetchJson<{ count: number; data: WebhookDeliveryLog[]; stats: WebhookStats | null }>(
+      `/api/webhook/logs${toQuery({ limit })}`
+    ),
+
+  clearWebhookLogs: () =>
+    fetchJson<{ deleted: number }>('/api/webhook/logs', {
+      method: 'DELETE',
+    }),
 };
