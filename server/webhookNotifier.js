@@ -292,10 +292,13 @@ function defaultHttpPost({ url, body, headers, timeoutMs }) {
   });
 }
 
-function sleep(ms) {
+function sleep(ms, timerSet = null) {
   return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    if (t.unref) t.unref();
+    const t = setTimeout(() => {
+      if (timerSet) timerSet.delete(t);
+      resolve();
+    }, ms);
+    if (timerSet) timerSet.add(t);
   });
 }
 
@@ -313,6 +316,7 @@ class OutboundWebhookNotifier {
     enabled = true,
     timeoutMs = 10000,
     maxRetries = 2,
+    retryBaseDelayMs = 1200,
     maxQueue = 100,
     sendDelayMs = 500,
     snapshotWaitMs = 8000,
@@ -329,6 +333,7 @@ class OutboundWebhookNotifier {
     this.enabled = Boolean(enabled);
     this.timeoutMs = timeoutMs;
     this.maxRetries = maxRetries;
+    this.retryBaseDelayMs = Math.max(0, Number(retryBaseDelayMs) || 0);
     this.maxQueue = maxQueue;
     this.sendDelayMs = sendDelayMs;
     this.snapshotWaitMs = snapshotWaitMs;
@@ -343,6 +348,7 @@ class OutboundWebhookNotifier {
     this.queue = [];
     this.processing = false;
     this.stopped = false;
+    this.activeTimers = new Set();
     this.inFlightAlarmKeys = new Set(); // `${userKey}|${alarmKey}`
     this.cooldownMap = new Map(); // `${userKey}|${imei}|${eventCode}` -> lastSentMs
     this.attachedBridges = new WeakMap(); // bridge -> { userId, handler }
@@ -559,7 +565,7 @@ class OutboundWebhookNotifier {
         this.inFlightAlarmKeys.delete(job.dedupKey);
       }
       if (this.queue.length > 0 && this.sendDelayMs > 0 && !this.stopped) {
-        await sleep(this.sendDelayMs);
+        await sleep(this.sendDelayMs, this.activeTimers);
       }
     }
   }
@@ -691,7 +697,10 @@ class OutboundWebhookNotifier {
       }
 
       if (attempt < maxAttempts && !this.stopped) {
-        await sleep(Math.min(4000, attempt * 1200));
+        const delayMs = Math.min(4000, attempt * this.retryBaseDelayMs);
+        if (delayMs > 0) {
+          await sleep(delayMs, this.activeTimers);
+        }
       }
     }
 
@@ -873,6 +882,10 @@ class OutboundWebhookNotifier {
   stop() {
     this.stopped = true;
     this.queue.length = 0;
+    for (const t of this.activeTimers) {
+      clearTimeout(t);
+    }
+    this.activeTimers.clear();
   }
 }
 

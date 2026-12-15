@@ -92,6 +92,7 @@ test('webhookNotifier: delivers signed payload with inline base64 snapshot, dedu
     mediaCacheDir: tmpDir,
     enabled: true,
     maxRetries: 1,
+    retryBaseDelayMs: 10,
     sendDelayMs: 0,
     snapshotWaitMs: 500,
     allowPrivateUrls: true,
@@ -208,6 +209,7 @@ test('webhookNotifier: sendTestWebhook retries transient 502 and succeeds on 2nd
     mediaCacheDir: os.tmpdir(),
     enabled: true,
     maxRetries: 1,
+    retryBaseDelayMs: 10,
     sendDelayMs: 0,
     allowPrivateUrls: true,
     httpPost: async () => {
