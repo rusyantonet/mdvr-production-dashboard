@@ -1,8 +1,8 @@
 # MineSafeDrive — Product Requirements Document (PRD)
 
 > **Nama Produk:** **MineSafeDrive** — Fleet Safety & Fatigue Monitoring Command Center  
-> **Versi Spesifikasi:** 2.10 (Baseline Produksi Lengkap)  
-> **Tanggal Pembaruan:** 2026-12-13  
+> **Versi Spesifikasi:** 2.11 (Baseline Produksi Lengkap)  
+> **Tanggal Pembaruan:** 2026-12-15  
 > **Status:** Implemented & Verified Baseline  
 > **Dokumen Pendamping:** [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) · [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) · [CHANGELOG.md](./CHANGELOG.md)
 
@@ -165,7 +165,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 ### FR-08: Fleet Devices Inventory
 - Ringkasan status armada (Semua, Online, Offline, Driving, Parking, Expiring Soon/Expired).
-- Filter **Akun Pemilik**, toggle **Grup Akun** (mengelompokkan tampilan per pemilik pada mode **Grid** maupun **Tabel**), pencarian cepat (unit, IMEI, pemilik, firmware, jaringan), kolom/badge **Akun Pemilik**, indikator `SignalBars` + `Jaringan / Signal`, serta status masa berlaku perangkat.
+- Filter **Akun Pemilik**, toggle **Grup Akun** (mengelompokkan tampilan per pemilik pada mode **Grid** maupun **Tabel**), pencarian cepat (unit, IMEI, pemilik, firmware, jaringan), kolom/badge **Akun Pemilik**, status **ACC (ON / OFF)** dari `lastLoc.trackerState` (`0x0200`), indikator `SignalBars` + `Jaringan / Signal`, tombol **Live Kamera** on-demand (**hanya aktif untuk unit online & `ACC ON`**; otomatis nonaktif saat `ACC OFF` dan auto-stop bila `ACC` mati di tengah streaming), serta status masa berlaku perangkat.
 
 ### FR-09: Live Fleet Map & Multi-Layer Custom GeoTIFF (COG)
 - **Peta Interaktif (`FleetMap.tsx`):** Leaflet + basemap switcher persisten (**Peta OSM**, **Satelit Esri + Label**, **Dark CARTO Raster via `CARTO_API_KEY` di `.env` dengan auto-fallback Esri World Dark Gray Canvas**) dengan auto-fallback CDN, tombol **Fit Semua Unit**, **Fullscreen (`Esc`)**, legend, marker status unit & popup, serta fix CSS `mix-blend-mode: normal !important` untuk Chromium/Windows.
@@ -206,7 +206,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 - **Auth:** `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout`
 - **Operasional:** `GET /api/health` (+ blok `diagnostics`), `POST /api/sync`, `GET /api/fleet`, `GET /api/alarms`, `PATCH /api/alarms/item/:alarmKey`, `POST /api/alarms/item/:alarmKey/validate`, `POST /api/alarms/bulk-acknowledge`, `POST /api/alarms/bulk-validate`, `GET /api/stream` (SSE)
 - **Reports:** `GET /api/reports/summary`, `GET /api/reports/export.csv`, `GET /api/reports/trips`, `GET /api/reports/trips/export.csv`, `GET /api/reports/geofence`, `GET /api/reports/geofence/export.csv`
-- **Media & Sounds:** `GET /api/media/download`, `GET /sounds/manifest.json`, `GET /sounds/:filename`
+- **Media, Sounds & Live Video:** `GET /api/media/download`, `WS /api/live-stream/ws`, `GET /api/live-stream/mjpeg`, `GET /api/live-stream/status`, `GET /sounds/manifest.json`, `GET /sounds/:filename`
 - **Custom Maps:** `GET /api/custom-maps`, `POST /api/custom-maps/upload/{init,chunk,complete}`, `DELETE /api/custom-maps/upload/:uploadId`, `PATCH /api/custom-maps/:id`, `DELETE /api/custom-maps/:id`, `GET /api/custom-maps/:id/tiles/:z/:x/:y.png`
 
 ### 5.3 Quirks Integrasi Upstream MS06 yang Wajib Dipertahankan
@@ -238,12 +238,13 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **12 test suite / 45 skenario** lulus 100% mencakup:
+1. **Automated Test Suite (`npm test`):** Minimal **13 test suite / 51 skenario** lulus 100% mencakup:
    - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, pemetaan severity 21 alarm aktif, & resiliensi auto-retry login upstream (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)
    - Shared `SessionManager` & password security invariant (`sessionManager.test.js`)
    - Bounded FFmpeg queue & single-flight (`mediaTranscoder.test.js`)
+   - Live Video & Audio Streaming proxy, 10-byte binary header, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429 & guard `ACC ON` `409 Conflict` (`liveStreamManager.test.js`)
    - LRU Tile Cache Pruner (`customMapEngine.test.js`)
    - Structured Logger redaction & `X-Request-Id` (`logger.test.js`)
    - Auto-chunking ≤ 6 hari, cap 31 hari, in-flight dedup, & bounded `queryCache` (`historyRangeGuardrails.test.js`)
@@ -263,10 +264,10 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
 
 ## 8. Out of Scope Saat Ini (Roadmap Fase Berikutnya)
 
-Fitur berikut **sengaja belum termasuk** pada baseline v2.10 dan dicadangkan untuk fase pengembangan lanjutan:
+Fitur berikut **sengaja belum termasuk** pada baseline v2.11 dan dicadangkan untuk fase pengembangan lanjutan:
 1. Migrasi ke multi-node High Availability (PostgreSQL + Redis session + S3/MinIO object storage).
 2. Integrasi webhook notifikasi eksternal (WhatsApp / Telegram / Email) untuk *Fatigue Escalation*.
-3. *Live Video Streaming* kamera MDVR (`rtmp://` / WebSocket DVR stream).
+3. *Multi-Camera Grid 2×2* & *Two-Way Voice Intercom* (`intercomPort: 34005`) sebagai ekstensi fitur Live Video & Audio Streaming v2.11.
 4. Audit Trail persisten (`audit_logs`) & pemisahan peran RBAC (*Admin Site* vs *Dispatcher*).
 5. Web Push VAPID (notifikasi saat browser tertutup penuh) & pembungkusan native store (Tauri / Capacitor).
 6. Pipeline CI/CD otomatis (GitHub Actions).

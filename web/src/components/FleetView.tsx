@@ -12,10 +12,12 @@ import {
   MapPin,
   Navigation,
   ParkingCircle,
+  Power,
   Radio,
   Satellite,
   Search,
   Truck,
+  Video,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -27,6 +29,7 @@ import { SignalBars } from './SignalBars';
 interface FleetViewProps {
   devices: FleetDevice[];
   accountGroups?: AccountGroup[];
+  onOpenLiveVideo?: (device: FleetDevice) => void;
 }
 
 type FleetFilterKey = 'all' | 'online' | 'offline' | 'driving' | 'parking' | 'expiring';
@@ -41,7 +44,37 @@ function getExpiryInfo(expiredAt: string | null): { status: 'ok' | 'soon' | 'exp
   return { status: 'ok', daysLeft };
 }
 
-export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
+function renderAccBadge(accOn: boolean | null | undefined, compact = false) {
+  if (accOn === true) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-full font-bold border bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 ${
+          compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[10px]'
+        }`}
+        title="Status Kontak / Ignition ACC ON"
+      >
+        <Power className="w-2.5 h-2.5 shrink-0" />
+        ACC ON
+      </span>
+    );
+  }
+  if (accOn === false) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-full font-bold border bg-slate-500/12 text-slate-500 dark:text-slate-400 border-slate-400/25 ${
+          compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[10px]'
+        }`}
+        title="Status Kontak / Ignition ACC OFF"
+      >
+        <Power className="w-2.5 h-2.5 shrink-0" />
+        ACC OFF
+      </span>
+    );
+  }
+  return <span className="text-[11px] text-slate-400">-</span>;
+}
+
+export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: FleetViewProps) {
   const [search, setSearch] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
   const [filterKey, setFilterKey] = useState<FleetFilterKey>('all');
@@ -419,17 +452,20 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                             </div>
                           </div>
                           <div className="flex flex-col items-end gap-1 shrink-0">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                d.online
-                                  ? isDriving
-                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                    : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                                  : 'bg-slate-500/15 text-slate-500'
-                              }`}
-                            >
-                              {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
-                            </span>
+                            <div className="flex items-center gap-1 flex-wrap justify-end">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  d.online
+                                    ? isDriving
+                                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                      : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                                    : 'bg-slate-500/15 text-slate-500'
+                                }`}
+                              >
+                                {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
+                              </span>
+                              {d.accOn !== null && d.accOn !== undefined && renderAccBadge(d.accOn, true)}
+                            </div>
                             {exp.status !== 'ok' && (
                               <span
                                 className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
@@ -476,6 +512,25 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                           <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
                             <Cpu className="w-3 h-3" /> {d.firmware}
                           </span>
+                          {d.online && onOpenLiveVideo && (
+                            <button
+                              type="button"
+                              disabled={d.accOn !== true}
+                              onClick={() => d.accOn === true && onOpenLiveVideo(d)}
+                              title={
+                                d.accOn === true
+                                  ? `Buka Live Kamera ${d.trackerName}`
+                                  : 'Live kamera tidak tersedia (ACC OFF)'
+                              }
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                                d.accOn === true
+                                  ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
+                                  : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                              }`}
+                            >
+                              <Video className="w-3 h-3" /> Live
+                            </button>
+                          )}
                         </div>
 
                         <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -499,6 +554,7 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                         <tr>
                           <th className="px-4 py-3">Unit / IMEI</th>
                           <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3">ACC</th>
                           <th className="px-4 py-3">Speed</th>
                           <th className="px-4 py-3">Jaringan / Signal</th>
                           <th className="px-4 py-3">Sat</th>
@@ -536,17 +592,41 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                                 </div>
                               </td>
                               <td className="px-4 py-2.5 whitespace-nowrap">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    d.online
-                                      ? isDriving
-                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                        : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                                      : 'bg-slate-500/15 text-slate-500'
-                                  }`}
-                                >
-                                  {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      d.online
+                                        ? isDriving
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                          : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                                        : 'bg-slate-500/15 text-slate-500'
+                                    }`}
+                                  >
+                                    {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
+                                  </span>
+                                  {d.online && onOpenLiveVideo && (
+                                    <button
+                                      type="button"
+                                      disabled={d.accOn !== true}
+                                      onClick={() => d.accOn === true && onOpenLiveVideo(d)}
+                                      title={
+                                        d.accOn === true
+                                          ? `Buka Live Kamera ${d.trackerName}`
+                                          : 'Live kamera tidak tersedia (ACC OFF)'
+                                      }
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                                        d.accOn === true
+                                          ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
+                                          : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                                      }`}
+                                    >
+                                      <Video className="w-3 h-3" /> Live
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 whitespace-nowrap">
+                                {renderAccBadge(d.accOn)}
                               </td>
                               <td className="px-4 py-2.5 font-mono tabular-nums font-bold">
                                 {d.speedKmh} km/h
@@ -616,17 +696,20 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        d.online
-                          ? isDriving
-                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                          : 'bg-slate-500/15 text-slate-500'
-                      }`}
-                    >
-                      {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
-                    </span>
+                    <div className="flex items-center gap-1 flex-wrap justify-end">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          d.online
+                            ? isDriving
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                            : 'bg-slate-500/15 text-slate-500'
+                        }`}
+                      >
+                        {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
+                      </span>
+                      {d.accOn !== null && d.accOn !== undefined && renderAccBadge(d.accOn, true)}
+                    </div>
                     {exp.status !== 'ok' && (
                       <span
                         className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
@@ -672,6 +755,25 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                   <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
                     <Cpu className="w-3 h-3" /> {d.firmware}
                   </span>
+                  {d.online && onOpenLiveVideo && (
+                    <button
+                      type="button"
+                      disabled={d.accOn !== true}
+                      onClick={() => d.accOn === true && onOpenLiveVideo(d)}
+                      title={
+                        d.accOn === true
+                          ? `Buka Live Kamera ${d.trackerName}`
+                          : 'Live kamera tidak tersedia (ACC OFF)'
+                      }
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                        d.accOn === true
+                          ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
+                          : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                      }`}
+                    >
+                      <Video className="w-3 h-3" /> Live
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -697,6 +799,7 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                   <th className="px-4 py-3">Unit / IMEI</th>
                   {accountGroups.length > 0 && <th className="px-4 py-3">Akun Pemilik</th>}
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">ACC</th>
                   <th className="px-4 py-3">Speed</th>
                   <th className="px-4 py-3">Jaringan / Signal</th>
                   <th className="px-4 py-3">Sat</th>
@@ -749,17 +852,41 @@ export function FleetView({ devices, accountGroups = [] }: FleetViewProps) {
                         </td>
                       )}
                       <td className="px-4 py-2.5 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            d.online
-                              ? isDriving
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                              : 'bg-slate-500/15 text-slate-500'
-                          }`}
-                        >
-                          {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              d.online
+                                ? isDriving
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                                : 'bg-slate-500/15 text-slate-500'
+                            }`}
+                          >
+                            {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
+                          </span>
+                          {d.online && onOpenLiveVideo && (
+                            <button
+                              type="button"
+                              disabled={d.accOn !== true}
+                              onClick={() => d.accOn === true && onOpenLiveVideo(d)}
+                              title={
+                                d.accOn === true
+                                  ? `Buka Live Kamera ${d.trackerName}`
+                                  : 'Live kamera tidak tersedia (ACC OFF)'
+                              }
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                                d.accOn === true
+                                  ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
+                                  : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                              }`}
+                            >
+                              <Video className="w-3 h-3" /> Live
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        {renderAccBadge(d.accOn)}
                       </td>
                       <td className="px-4 py-2.5 font-mono tabular-nums font-bold">
                         {d.speedKmh} km/h

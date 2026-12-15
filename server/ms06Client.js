@@ -617,6 +617,26 @@ function parseMs06UtcToIso(str) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+// Definisi resmi Meitrack MD600 / MS06 (terverifikasi dari /Location/GetAllLastLocations lastLoc.trackerState):
+// 16-bit hex bitmask I/O: Bit 9 (0x0200) = Input 2 / ACC (Ignition ON/OFF)
+// Contoh: "0000" -> ACC OFF (false), "0200" / "0600" -> ACC ON (true)
+const MS06_ACC_BIT_MASK = 0x0200;
+
+function parseAccStatus(rawState) {
+  if (rawState === null || rawState === undefined) return null;
+  if (typeof rawState === 'boolean') return rawState;
+  if (typeof rawState === 'number' && Number.isFinite(rawState)) {
+    return (Math.trunc(rawState) & MS06_ACC_BIT_MASK) !== 0;
+  }
+  const text = String(rawState).trim();
+  if (!text || text === '-') return null;
+  const cleanHex = text.replace(/^0x/i, '');
+  if (!/^[0-9a-fA-F]+$/.test(cleanHex)) return null;
+  const mask = parseInt(cleanHex, 16);
+  if (!Number.isFinite(mask)) return null;
+  return (mask & MS06_ACC_BIT_MASK) !== 0;
+}
+
 // Definisi resmi MS06 Production (terverifikasi dari /Location/GetAllLastLocations currentNetwork vs 0XA04B):
 // 0 = No network, 1 = Mobile network, 2 = WIFI, 3 = Ethernet
 const NETWORK_CODE_LABELS = {
@@ -850,6 +870,8 @@ function normalizeDevice(tracker, lastLoc, onlineThresholdMs = 300000, webLocIte
   const eventCode = wl?.eventId ?? lastLoc?.alarm_id ?? null;
   const networkType =
     normalizeNetworkType(wl?.currentNetwork) || obd.networkDesc || '-';
+  const rawTrackerState = wl?.trackerState ?? lastLoc?.tracker_state ?? null;
+  const accOn = parseAccStatus(rawTrackerState);
 
   return {
     imei,
@@ -860,6 +882,8 @@ function normalizeDevice(tracker, lastLoc, onlineThresholdMs = 300000, webLocIte
     channels: tracker.channels || '1,2,3,4,5,6',
     expiredAt: tracker.tracker_expired_time || wt?.expTime || null,
     online,
+    accOn,
+    trackerState: rawTrackerState !== null ? String(rawTrackerState) : null,
     lastSeenAt,
     latitude: lat,
     longitude: lng,
@@ -1971,6 +1995,8 @@ module.exports = {
   isFatigueAlarmCode,
   isSevereFatigueCode,
   parseMs06HandleState,
+  parseAccStatus,
+  MS06_ACC_BIT_MASK,
   parseAccountHierarchy,
   parseHmsToSeconds,
   formatSecondsToHms,

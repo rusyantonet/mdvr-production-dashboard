@@ -47,6 +47,7 @@ interface LiveOperationsViewProps {
   customMaps: CustomMapLayer[];
   onCustomMapsChange: (next: CustomMapLayer[]) => void;
   onSelectDevice: (imei: string | null) => void;
+  onOpenLiveVideo?: (device: FleetDevice) => void;
   onInspectAlarm: (alarm: AlarmRecord, queue?: AlarmRecord[]) => void;
   onQuickStatus: (alarm: AlarmRecord, status: AlarmStatus) => Promise<void>;
   onBulkAck: (owner?: string) => Promise<void>;
@@ -82,6 +83,7 @@ export function LiveOperationsView({
   customMaps,
   onCustomMapsChange,
   onSelectDevice,
+  onOpenLiveVideo,
   onInspectAlarm,
   onQuickStatus,
   onBulkAck,
@@ -536,6 +538,7 @@ export function LiveOperationsView({
             onUnitStatusTabChange={setUnitStatusTab}
             onUnitSearchChange={setUnitSearch}
             onSelectDevice={onSelectDevice}
+            onOpenLiveVideo={onOpenLiveVideo}
           />
         </section>
       </div>

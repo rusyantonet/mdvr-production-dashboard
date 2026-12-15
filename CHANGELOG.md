@@ -4,7 +4,21 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.10.2] — 2026-12-14
+## [2.11.0] — 2026-12-15
+### Added
+- **Native Live Video & Audio Streaming MDVR Efisien (Zero-Transcode WebCodecs + Single-Flight Sharing + Auto-Fallback MJPEG):**
+  - **`server/liveStreamManager.js` & `server/routes/liveStreamRoutes.js`:** BFF WebSocket proxy (`/api/live-stream/ws`) ke DVR Media Server (`wss://<host>:34011/2/<imei>/<ch>/0/1/0/1/0/2/0`) dengan validasi sesi `ms06_sid`, kepemilikan IMEI (`403`), serta **guard ketat `online && accOn === true`** (`409 Conflict` bila unit offline atau `ACC OFF`/`unknown` di WS upgrade & fallback MJPEG), perintah in-band **`SWITCH_BITRATE` (`0=HD`/`1=SD`)** dan **`SWITCH_AUDIO` (`1=ON`/`0=OFF`)** berbasis *reference-count* penonton audio, **Single-Flight Stream Sharing** (1 stream MDVR dibagikan ke banyak penonton — kuota SIM tetap 1×), *GOP + Video/Audio Config cache replay* untuk late-joiner, auto-stop segera setelah penonton terakhir keluar, stall watchdog 20s, kuota per akun `LIVE_STREAM_MAX_PER_ACCOUNT=3` (*anti noisy-neighbor*) & batas global `LIVE_STREAM_MAX_CONCURRENT=6`, serta fallback `/api/live-stream/mjpeg` (`10 FPS`, maks. `LIVE_STREAM_MAX_COMPAT_FFMPEG=1`) yang berbagi koneksi upstream yang sama.
+  - **`web/src/components/LiveVideoModal.tsx`:** Player live native MineSafeDrive menggunakan **WebCodecs (`VideoDecoder` + `AudioDecoder` + Web Audio API)** untuk dekoding **H.265/HEVC (`hvc1`) / H.264 (`avc1`)** serta audio **AAC-LC (`mp4a.40.2`, parsing `AudioSpecificConfig` 2 byte)** tanpa FFmpeg di server, dengan **auto-fallback otomatis ke MJPEG** pada browser non-HTTPS atau tanpa dekoder HEVC; dilengkapi default **SD · Hemat Kuota (Sub-Stream)** + toggle **HD** terkonfirmasi, tombol **Suara ON / Mute**, pemilihan channel, **watchdog anti-bocor kuota 5 menit** (`+5m`), auto-pause tab background `> 30 detik`, **auto-stop otomatis bila `ACC` berubah menjadi `OFF` di tengah streaming**, live FPS/bitrate/codec/audio/viewers badge, snapshot PNG, dan fullscreen.
+  - Tombol **Live** on-demand (hanya aktif untuk unit **online & `ACC ON`**; otomatis nonaktif dengan tooltip saat `ACC OFF`) terintegrasi di **Fleet Status Panel** (*Live Operations*), **Alarm Detail Drawer**, dan **Fleet Devices** (Grid & Tabel).
+  - Metrik `diagnostics.liveStreams` pada `GET /api/health`, graceful shutdown `liveStreamManager.stopAll()`, Vite dev proxy `ws: true`, konfigurasi WebSocket upgrade di `deploy/nginx-minesafedrive.conf`, serta 5 unit test baru di `tests/liveStreamManager.test.js` (termasuk verifikasi penolakan `409 Conflict` saat `ACC OFF`).
+- **Indikator Status ACC (Ignition ON/OFF) di Fleet View & Live Fleet Map:**
+  - Parser resmi `parseAccStatus()` di `server/ms06Client.js` yang mendekode **Bit 9 (`0x0200`)** dari 16-bit hex `lastLoc.trackerState` (`"0000"` = `ACC OFF`, `"0200"` = `ACC ON`) dan mengekspos `accOn` & `trackerState` pada setiap perangkat armada (+ unit test di `tests/ms06Client.test.js`, total **51/51** automated tests lulus across 13 suites).
+  - Menampilkan badge **`ACC ON` / `ACC OFF`** pada **Fleet Devices** (kartu Grid & kolom khusus `ACC` pada Tabel, baik mode Grup Akun maupun flat) serta pada **Popup/Tooltip Live Fleet Map** yang otomatis terbuka saat unit dipilih.
+- Menambahkan **ADR-016** di `ARCHITECTURE_DECISIONS.md` serta menyelaraskan `DEVELOPER_DOCUMENTATION.md`, `PRD.md`, `.env.example`, dan `README.md` ke baseline **v2.11**.
+
+---
+
+## [2.10.2] — 2026-12-14 (`46c7718`)
 ### Added
 - **Dokumentasi & Artefak Fase Deployment (Proxmox VE — Dev & Production Blueprint):**
   - Menambahkan **[DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md)** sebagai dokumentasi resmi fase deployment server development aktual di Proxmox VE (`meitrack-dashboard`, Ubuntu 26.04.1 LTS, 4 vCPU, 1.6 GB RAM + 2 GB Swap, 23 GB disk, Node.js `v22.22.1`, PM2 `fork` mode `--max-memory-restart 900M`, UFW, serta tuning `.env` low-RAM & retensi `[DEV ONLY]` 1 hari).

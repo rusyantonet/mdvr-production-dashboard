@@ -5,14 +5,15 @@ Platform web monitoring keselamatan armada (*Control Room 24/7*, *Reports & Anal
 ## Arsitektur Ringkas
 
 ```text
-Browser / PWA (React 19 + TypeScript + Tailwind v4 + Recharts + Leaflet)
-   │  REST API + SSE (/api/stream) + Chunked GeoTIFF Upload + XYZ Tiles + Media Proxy
+Browser / PWA (React 19 + TypeScript + Tailwind v4 + Recharts + Leaflet + WebCodecs)
+   │  REST API + SSE (/api/stream) + Live Video/Audio WS (/api/live-stream/ws) + XYZ Tiles
    ▼
 Node.js BFF Server (server/index.js — port 4000, Node.js >= 22.5)
    ├── Multi-Account SessionManager (Shared Ref-Counted Bridge + Anti-DDoS Login Shield)
-   ├── Background Poller 15s (Fleet + Account Hierarchy + Rolling 24h Alarms + 2-Way Sync)
-   ├── SQLite WAL DB (data/workflow.db — Alarm Workflow/Validation & Custom Maps per User)
+   ├── Background Poller 15s (Fleet + ACC + Account Hierarchy + Rolling 24h Alarms + 2-Way Sync)
+   ├── SQLite WAL DB (data/workflow.db — Alarm Workflow, Custom Maps, & Trip Daily Cache)
    ├── Custom GeoTIFF/COG Engine (Dynamic XYZ PNG Tiles + LRU Cache Pruner)
+   ├── Zero-Transcode Live Stream Manager (Single-Flight WS Sharing + ACC ON Guard + MJPEG Fallback)
    └── Media Proxy & Bounded FFmpeg Transcoder (.avmsg -> .mp4, max 2 concurrent)
    │  HTTPS (Server-side, white-label penuh, tanpa mengekspos kredensial/URL upstream)
    ▼
@@ -42,13 +43,13 @@ Meitrack MS06 Production Server (OpenAPI + Web API)
 ### Perintah Pengembangan & Testing
 - Build ulang frontend: `npm run build:web`
 - Dev server frontend (hot reload + proxy `/api` ke `:4000`): `npm run dev:web`
-- Jalankan seluruh unit & integration test (12 suite / 45 skenario): `npm test`
+- Jalankan seluruh unit & integration test (13 suite / 51 skenario): `npm test`
 
 ## Dokumentasi Proyek
 - [DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md) — Laporan & panduan fase deployment server development aktual di **Proxmox VE** (`Ubuntu 26.04 LTS`, PM2 low-RAM tuning)
 - [SERVER_OPERATIONS_LINUX.md](./SERVER_OPERATIONS_LINUX.md) — Runbook pengecekan service (`PM2`, `systemd`, `UFW`, log, health check, RAM/disk) & troubleshooting harian di server Linux
 - [DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md) — Panduan deployment production langkah-demi-langkah (**Ubuntu LTS + Proxmox VE + PM2 + Nginx + Let's Encrypt HTTPS**) + template di [`deploy/`](./deploy/)
-- [PRD.md](./PRD.md) — *Product Requirements Document* (spesifikasi produk, *domain invariants*, `FR-01..FR-12`, `NFR-01..NFR-06`, & *Acceptance Criteria* baseline v2.10)
+- [PRD.md](./PRD.md) — *Product Requirements Document* (spesifikasi produk, *domain invariants*, `FR-01..FR-12`, `NFR-01..NFR-06`, & *Acceptance Criteria* baseline v2.11)
 - [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) — Dokumentasi handover teknis lengkap (arsitektur, ERD, referensi API, `.env`, checklist deployment, & sizing server)
-- [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) — *Architecture Decision Records* (ADR-001 s.d. ADR-015: *reasoning* & *trade-off* keputusan teknis/operasional)
+- [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) — *Architecture Decision Records* (ADR-001 s.d. ADR-016: *reasoning* & *trade-off* keputusan teknis/operasional)
 - [CHANGELOG.md](./CHANGELOG.md) — Riwayat perubahan setiap rilis (*Keep a Changelog*)

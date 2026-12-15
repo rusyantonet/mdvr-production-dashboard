@@ -21,6 +21,7 @@ import { AppLoader, FullScreenLoader, InlineButtonLoader } from './components/Ap
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FleetView } from './components/FleetView';
 import { LiveOperationsView } from './components/LiveOperationsView';
+import { LiveVideoModal } from './components/LiveVideoModal';
 import { LoginPage } from './components/LoginPage';
 import { PwaInstallButton } from './components/PwaInstallButton';
 import { ReportsView } from './components/ReportsView';
@@ -71,6 +72,10 @@ export function App() {
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [devices, setDevices] = useState<FleetDevice[]>([]);
+  const [liveVideoTarget, setLiveVideoTarget] = useState<{
+    device: FleetDevice;
+    channel?: number;
+  } | null>(null);
   const [accountGroups, setAccountGroups] = useState<AccountGroup[]>([]);
   const [escalations, setEscalations] = useState<FatigueEscalation[]>([]);
   const [customMaps, setCustomMaps] = useState<CustomMapLayer[]>([]);
@@ -847,6 +852,7 @@ export function App() {
               customMaps={customMaps}
               onCustomMapsChange={setCustomMaps}
               onSelectDevice={setSelectedImei}
+              onOpenLiveVideo={(dev) => setLiveVideoTarget({ device: dev, channel: 1 })}
               onInspectAlarm={handleInspectAlarm}
               onQuickStatus={handleQuickStatus}
               onBulkAck={handleBulkAck}
@@ -867,7 +873,11 @@ export function App() {
         )}
         {tab === 'fleet' && (
           <ErrorBoundary sectionName="Fleet Devices" resetKey={tab}>
-            <FleetView devices={devices} accountGroups={accountGroups} />
+            <FleetView
+              devices={devices}
+              accountGroups={accountGroups}
+              onOpenLiveVideo={(dev) => setLiveVideoTarget({ device: dev, channel: 1 })}
+            />
           </ErrorBoundary>
         )}
       </main>
@@ -926,9 +936,31 @@ export function App() {
         onPrev={handlePrevAlarm}
         onNext={handleNextAlarm}
         onNextUnvalidated={unvalidatedRemainingInQueue > 0 ? handleNextUnvalidatedAlarm : undefined}
+        onOpenLiveVideo={
+          inspectedAlarm
+            ? (() => {
+                const matchDev = devices.find(
+                  (d) => d.imei === inspectedAlarm.imei && d.online && d.accOn === true
+                );
+                return matchDev
+                  ? () => setLiveVideoTarget({ device: matchDev, channel: 1 })
+                  : undefined;
+              })()
+            : undefined
+        }
         onClose={() => setInspectedAlarm(null)}
         onUpdateStatus={handleUpdateAlarm}
         onValidateAlarm={handleValidateAlarm}
+      />
+
+      <LiveVideoModal
+        device={
+          liveVideoTarget
+            ? devices.find((d) => d.imei === liveVideoTarget.device.imei) || liveVideoTarget.device
+            : null
+        }
+        initialChannel={liveVideoTarget?.channel || 1}
+        onClose={() => setLiveVideoTarget(null)}
       />
 
       {/* Popup Alarm Toast — Mobile: banner atas di bawah header (z-60); Desktop: sudut kanan bawah */}

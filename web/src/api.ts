@@ -338,4 +338,34 @@ export const api = {
       throw err;
     }
   },
+
+  getLiveStreamWsUrl(params: {
+    imei: string;
+    channel: number;
+    stream: 'sub' | 'main';
+    audio?: boolean;
+  }): string {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const q = toQuery({
+      imei: params.imei,
+      ch: params.channel,
+      stream: params.stream,
+      audio: params.audio ? 1 : 0,
+    });
+    return `${proto}//${window.location.host}/api/live-stream/ws${q}`;
+  },
+
+  getLiveStreamMjpegUrl(params: {
+    imei: string;
+    channel: number;
+    stream: 'sub' | 'main';
+    nonce?: number;
+  }): string {
+    return `/api/live-stream/mjpeg${toQuery({
+      imei: params.imei,
+      ch: params.channel,
+      stream: params.stream,
+      _t: params.nonce,
+    })}`;
+  },
 };

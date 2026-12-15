@@ -72,6 +72,8 @@ export interface FleetDevice {
   channels: string;
   expiredAt: string | null;
   online: boolean;
+  accOn?: boolean | null;
+  trackerState?: string | null;
   lastSeenAt: string | null;
   latitude: number | null;
   longitude: number | null;

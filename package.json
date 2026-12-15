@@ -13,6 +13,7 @@
   "dependencies": {
     "geotiff": "^3.0.5",
     "geotiff-geokeys-to-proj4": "^2026.12.12",
-    "proj4": "^2.23.0"
+    "proj4": "^2.23.0",
+    "ws": "^8.23.2"
   }
 }

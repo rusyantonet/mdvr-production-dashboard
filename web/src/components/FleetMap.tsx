@@ -190,6 +190,7 @@ export function FleetMap({
   const customLayersRef = useRef<Map<string, L.TileLayer>>(new Map());
   const groupRef = useRef<L.LayerGroup | null>(null);
   const hasFitRef = useRef(false);
+  const lastSelectedImeiRef = useRef<string | null>(null);
   const triedFallbacksRef = useRef<Set<BasemapId>>(new Set());
 
   const [mapReady, setMapReady] = useState(false);
@@ -418,27 +419,39 @@ export function FleetMap({
 
     const bounds: [number, number][] = [];
     let selectedPos: [number, number] | null = null;
+    let selectedMarker: L.Marker | null = null;
 
     for (const d of devices) {
       const pos = toValidCoord(d.latitude, d.longitude);
       if (!pos) continue;
       bounds.push(pos);
-      if (selectedImei && d.imei === selectedImei) selectedPos = pos;
 
       const marker = L.marker(pos, {
         icon: createVehicleIcon(d.online, d.headingDeg || 0, d.trackerName),
       }).addTo(group);
 
+      const accHtml =
+        d.accOn === true
+          ? '<b style="color:#059669;">ON</b>'
+          : d.accOn === false
+            ? '<b style="color:#64748b;">OFF</b>'
+            : '<span style="color:#94a3b8;">-</span>';
+
       marker.bindPopup(`
-        <div style="min-width:175px;font-size:12px;line-height:1.5;color:#0f172a;">
+        <div style="min-width:185px;font-size:12px;line-height:1.5;color:#0f172a;">
           <div style="font-weight:700;">${escapeHtml(d.trackerName)}</div>
           <div style="color:#64748b;font-size:11px;margin-bottom:4px;">IMEI: ${escapeHtml(d.imei)} (${escapeHtml(d.trackerType)})</div>
-          <div>Status: <b style="color:${d.online ? '#059669' : '#64748b'};">${d.online ? 'ONLINE' : 'OFFLINE'}</b></div>
+          <div>Status: <b style="color:${d.online ? '#059669' : '#64748b'};">${d.online ? 'ONLINE' : 'OFFLINE'}</b> · ACC: ${accHtml}</div>
           <div>Speed: <b>${d.speedKmh} km/h</b> · Sat: ${d.satellites ?? '-'}</div>
           <div>Jaringan / Signal: <b>${escapeHtml(formatNetworkType(d.networkType))}</b> · Sig ${d.gsmSignal ?? '-'}</div>
           <div>Update: ${escapeHtml(formatTimeOnly(d.lastSeenAt))}</div>
         </div>
       `);
+
+      if (selectedImei && d.imei === selectedImei) {
+        selectedPos = pos;
+        selectedMarker = marker;
+      }
     }
 
     const focusedPos = focusedAlarm ? toValidCoord(focusedAlarm.latitude, focusedAlarm.longitude) : null;
@@ -460,10 +473,15 @@ export function FleetMap({
     }
 
     if (selectedPos) {
-      map.flyTo(selectedPos, Math.max(map.getZoom(), 13), { duration: 0.5 });
+      if (selectedMarker && lastSelectedImeiRef.current !== selectedImei) {
+        selectedMarker.openPopup();
+        map.flyTo(selectedPos, Math.max(map.getZoom(), 13), { duration: 0.5 });
+      }
+      lastSelectedImeiRef.current = selectedImei || null;
       hasFitRef.current = true;
       return;
     }
+    lastSelectedImeiRef.current = null;
 
     if (!hasFitRef.current && bounds.length > 0) {
       if (bounds.length === 1) map.setView(bounds[0], 13);

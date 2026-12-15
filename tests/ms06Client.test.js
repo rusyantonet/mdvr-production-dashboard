@@ -10,6 +10,7 @@ const {
   FATIGUE_ESCALATION_CODES,
   isFatigueAlarmCode,
   parseMs06HandleState,
+  parseAccStatus,
   normalizeDevice,
   isTransientTransportError,
 } = require('../server/ms06Client');
@@ -102,9 +103,30 @@ test('ms06Client: normalizeDevice honors webLoc online status and network label'
   assert.equal(dev.gsmSignal, 25);
 
   const devOffline = normalizeDevice(tracker, loc, 300000, {
-    lastLoc: { ...webLoc.lastLoc, online: false },
+    lastLoc: { ...webLoc.lastLoc, online: false, trackerState: '0000' },
   });
   assert.equal(devOffline.online, false);
+  assert.equal(devOffline.accOn, false);
+});
+
+test('ms06Client: parseAccStatus decodes Meitrack 16-bit trackerState bit 9 (0x0200)', () => {
+  assert.equal(parseAccStatus('0200'), true);
+  assert.equal(parseAccStatus('0600'), true);
+  assert.equal(parseAccStatus('0000'), false);
+  assert.equal(parseAccStatus('0100'), false);
+  assert.equal(parseAccStatus(0x0200), true);
+  assert.equal(parseAccStatus(0), false);
+  assert.equal(parseAccStatus(null), null);
+  assert.equal(parseAccStatus(''), null);
+
+  const devAccOn = normalizeDevice(
+    { sn_imei_id: '867934089103115', tracker_name: 'PTFI-001' },
+    null,
+    300000,
+    { lastLoc: { online: true, trackerState: '0200', speed: 0 } }
+  );
+  assert.equal(devAccOn.accOn, true);
+  assert.equal(devAccOn.trackerState, '0200');
 });
 
 test('ms06Client: isTransientTransportError distinguishes network/timeout vs auth/TLS cert errors', () => {

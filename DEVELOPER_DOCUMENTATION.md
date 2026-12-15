@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.10 (GeoFence In/Out Area Report via `Report/Geofence/InOutArea` + 3rd Sub-Tab Reports, Trip Report Scatter/Bubble 100+ Unit + SQLite Completed-Day Cache, CARTO Dark Basemap + Esri Fallback, Custom `SelectDropdown`, Kalibrasi Severity, Pengelompokan Akun Pemilik, PRD & ADR Lengkap)  
+> **Versi Dokumen:** 2.11 (Native Live Video Streaming MDVR Zero-Transcode WebCodecs + Single-Flight Sharing + Auto-Fallback MJPEG, GeoFence In/Out Area Report, Trip Report 100+ Unit + SQLite Cache, Login Transport Resilience, Proxmox Deployment Blueprint)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -60,7 +60,8 @@ Aplikasi dibangun dengan pola **BFF (Backend-for-Frontend)** menggunakan **Node.
 | **Database** | Built-in `node:sqlite` (`DatabaseSync`, WAL mode) | Built-in | Menyimpan workflow alarm, status validasi MS06, dan metadata custom GeoTIFF map |
 | **GIS / GeoTIFF Engine** | `geotiff` | `^3.0.5` | Membaca internal tiles, overviews, `readRGB()` (YCbCr→RGB), dan 1-bit mask IFD |
 | **CRS / Proyeksi Peta** | `geotiff-geokeys-to-proj4` + `proj4` | `^2026.12.12` / `^2.23.0` | Konversi otomatis CRS (WGS84, Web Mercator, UTM Zona 46–54 N/S, dll) |
-| **Video Conversion** | `ffmpeg` CLI (`child_process.spawn`) | `9.1` | Transcoding/remux video `.avmsg` MDVR menjadi `.mp4` (H.264/AAC) agar dapat diputar di browser |
+| **WebSocket Live Proxy** | `ws` | `^8.18.0` | Server/client WebSocket BFF untuk zero-transcode Live Video Streaming MDVR + single-flight sharing |
+| **Video Conversion** | `ffmpeg` CLI (`child_process.spawn`) | `9.1` | Transcoding/remux video `.avmsg` MDVR menjadi `.mp4` (H.264/AAC) & fallback live MJPEG untuk browser non-WebCodecs/non-HEVC |
 
 ### 2.3 Tech Stack Frontend (`web/`)
 | Layer | Teknologi / Paket | Versi | Fungsi |
@@ -119,6 +120,7 @@ mdvr-production-dashboard/
 │   ├── ms06Client.js             # Klien MS06 OpenAPI + Web API (JWT), dedicated non-keepAlive IPv4 agent + login auto-retry, normalisasi device/alarm, event map
 │   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, shared ref-counted ProductionBridge per userId)
 │   ├── loginRateLimiter.js       # Multi-layer Anti-DDoS & Anti-Brute-Force Shield khusus POST /api/auth/login
+│   ├── liveStreamManager.js      # Zero-transcode WebSocket Live Streaming proxy, single-flight stream sharing, GOP replay, auto-stop & compat MJPEG fallback
 │   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow, custom_maps, & trip_daily_cache
 │   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder & LRU Tile Cache Pruner
 │   ├── devMediaCacheCleanup.js   # [DEV ONLY] Auto-hapus cache media > 1 hari (HAPUS SAAT DEPLOYMENT!)
@@ -128,8 +130,10 @@ mdvr-production-dashboard/
 │       ├── reportRoutes.js       # /api/reports/summary, /export.csv, /trips*, /geofence* (In/Out Area + CSV)
 │       ├── mediaRoutes.js        # /api/media/download (proxy cache + MediaTranscoder + Range streaming)
 │       ├── customMapRoutes.js    # /api/custom-maps* (CRUD, 8 MB chunked upload, XYZ PNG tiles)
-│       └── streamRoutes.js       # /api/stream (SSE realtime + flushHeaders + 2 KB padding + 10s heartbeat)
+│       ├── streamRoutes.js       # /api/stream (SSE realtime + flushHeaders + 2 KB padding + 10s heartbeat)
+│       └── liveStreamRoutes.js   # /api/live-stream/ws (WS upgrade + auth/403/ACC ON 409), /api/live-stream/mjpeg (compat fallback), /api/live-stream/status
 ├── tests/
+│   ├── liveStreamManager.test.js # Unit test URL builder, 10-byte header parser, SWITCH_BITRATE/SWITCH_AUDIO, single-flight sharing, GOP replay, guardrail 429 & ACC ON 409
 │   ├── ms06Client.test.js        # Unit test kategori BSD/DMS/ADAS/OVERSPEED, severity, fatigue codes, handleState, normalizeDevice & login auto-retry
 │   ├── reportsEngine.test.js     # Unit test fatigue escalation, shift/daily/speed analytics, & white-label CSV export
 │   ├── loginRateLimiter.test.js  # Unit test Real-IP, burst 429, concurrency cap, & progressive lockout (IP + account)
@@ -173,7 +177,8 @@ mdvr-production-dashboard/
             │   ├── LiveMapCard.tsx              # Kartu FleetMap + tombol Custom Map + quick-toggle multi-layer GeoTIFF
             │   ├── FleetStatusPanel.tsx         # Kartu Status Unit Production (tab Semua/Online/Offline, pencarian, SignalBars)
             │   └── BulkValidateModal.tsx        # Modal validasi massal True/False Alarm (cakupan filter/semua + remark)
-            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm (info pemilik akun, foto/video, sticky validation footer T/F, Review Mode + Auto-Next)
+            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm (info pemilik akun, tombol Live Kamera, foto/video, sticky validation footer T/F, Review Mode + Auto-Next)
+            ├── LiveVideoModal.tsx        # Player Live Video & Audio Native MineSafeDrive (WebCodecs H.265/H.264 + AAC-LC zero-transcode, HD/SD, audio toggle, ACC ON auto-stop, auto-fallback MJPEG, watchdog 5m)
             ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, legend, multi-layer GeoTIFF
             ├── CustomMapManagerModal.tsx # Drag-and-drop upload GeoTIFF, toggle multi-layer, opacity, urutan, zoom, custom confirm hapus
             ├── DateTimeRangePicker.tsx   # Kalender interaktif custom tanggal + jam/menit (SelectDropdown) + preset shift untuk Reports
@@ -223,6 +228,7 @@ mdvr-production-dashboard/
 ### 4.2 Sinkronisasi Armada, Status Online/Offline & Pemetaan Jaringan Resmi MS06
 - Polling berjalan setiap `15 detik` (`POLL_INTERVAL_MS`) per sesi aktif; daftar tracker (`GET /openapi/api/Tracker`) otomatis di-refresh setiap 10 menit (`lastTrackersSyncAt`) sehingga unit baru langsung terbaca tanpa logout.
 - Status **Online / Offline** mengambil langsung field `lastLoc.online` dari MS06 Web API (`POST /Location/GetAllLastLocations`) sehingga **100% identik** dengan platform MS06 Production (fallback ke `ONLINE_THRESHOLD_MS` hanya jika endpoint Web API sedang tidak mengembalikan data).
+- **Pemetaan Status ACC (Ignition ON/OFF) Resmi MS06 (`parseAccStatus` di `server/ms06Client.js`):** Membaca field 16-bit hex bitmask `lastLoc.trackerState` (fallback `tracker_state`) pada **Bit 9 (`0x0200`, Input 2 / ACC)** — contoh `"0000"` → `ACC OFF` (`false`), `"0200"` / `"0600"` → `ACC ON` (`true`). Ditampilkan pada **Fleet Devices** (badge kartu Grid & kolom `ACC` Tabel) serta pada **Popup/Tooltip Live Fleet Map** (otomatis terbuka saat unit dipilih).
 - **Pemetaan Jenis Jaringan Resmi MS06** (`normalizeNetworkType` di `server/ms06Client.js` & `formatNetworkType` di `web/src/utils/format.ts`):
   - `0` → **`No network`**
   - `1` → **`Mobile network`** (prioritaskan string detail dari MS06 seperti `Mobile network(FDD LTE)` / `Mobile network(TDD LTE)` bila tersedia)
@@ -578,6 +584,9 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `DELETE` | `/api/custom-maps/:id` | Hapus layer GeoTIFF dari DB, disk, dan cache tile |
 | `GET` | `/api/custom-maps/:id/tiles/:z/:x/:y.png` | Dynamic XYZ tile PNG (`256×256`) hasil render GeoTIFF milik user aktif |
 | `GET` | `/api/stream` | Server-Sent Events (SSE) realtime (`connected`, `alarm`, `alarm_updated`, `fleet_update`) |
+| `WS` | `/api/live-stream/ws` | Live Video & Audio Streaming zero-transcode WebSocket proxy (`?imei=&ch=&stream=sub\|main&audio=0\|1`), validasi sesi `ms06_sid`, kepemilikan IMEI (`403`), **wajib `online && accOn === true`** (`409 Conflict` bila offline atau `ACC OFF`), single-flight stream sharing & GOP replay |
+| `GET` | `/api/live-stream/mjpeg` | Fallback Live Video MJPEG (`10 FPS`) otomatis untuk browser non-WebCodecs (HTTP non-HTTPS / Firefox tanpa HEVC), **wajib `online && accOn === true`** (`409 Conflict`), berbagi 1 stream upstream yang sama |
+| `GET` | `/api/live-stream/status` | Daftar live stream aktif milik akun sesi berjalan (untuk observabilitas & monitoring kuota) |
 | `GET` | `/sounds/manifest.json` | Daftar dinamis file audio custom di `web/public/sounds/` (tanpa auth, `Cache-Control: no-store`) |
 | `GET` | `/sounds/:filename` | Stream file audio custom (`.mp3`/`.wav`/`.ogg`/`.m4a`, proteksi path traversal, `404` jika tidak ada) |
 
@@ -597,6 +606,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | Web API | `GET /User/GetSimpleUser?sAccouont=<sssid>` | Header `Authorization: Bearer` + `x-account: <sssid>` — **perhatikan ejaan resmi `sAccouont` (dua `o`)** → pohon hierarki akun, sub-akun, & kepemilikan device |
 | Web API | `GET /Report/Base/Trip?startTime=...&endTime=...&offset=0&limit=1&total=true` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** (batched 30) → sumber resmi `Trip.Sum` & `Trip.SumDetail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`; matching unit via `monitor_object`)* |
 | Web API | `GET /Report/Geofence/InOutArea?startTime=...&endTime=...&offset=0&limit=500&total=true&account=<userId>` | Header `Authorization: Bearer` + `x-account` + **`X-Imeis`** (batched 30) + **wajib parameter query `account=<userId>` (plain)** → sumber resmi `InOutArea.Sum` (`in_out_area_sum` berupa string!), `InOutArea.SumDetail`, & `InOutArea.Detail` *(validasi via `HTTP 200` + `Array.isArray(value)`, abaikan quirk `message: "falied"`)* |
+| DVR WS | `WSS :34011/2/<imei>/<ch>/0/1/0/1/0/2/0` | Live Video & Audio MDVR langsung via WebSocket. Perpindahan kualitas **HD/SD** dikirim in-band via JSON `{"type":"SWITCH_BITRATE","data":{"bitrate":0\|1}}` (`0=HD`, `1=SD`), dan **Audio ON/OFF** via `{"type":"SWITCH_AUDIO","data":{"audio":1\|0}}`. Mengirim JSON `VIDEO_MIME` (`hvc1.*`/`avc1.*`) & `AUDIO_MIME` (`mp4a.40.2` AAC-LC) diikuti paket biner ber-**header 10 byte** (`0x01` video config, `0x02` Annex-B video frame, `0x03` `AudioSpecificConfig` 2 byte, `0x04` raw AAC access unit). Menutup WS otomatis menghentikan upload MDVR. |
 
 ---
 
@@ -648,6 +658,13 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `CARTO_API_KEY` | *(kosong)* | Opsional: API key CARTO untuk basemap Dark (`rastertiles/dark_all`); otomatis fallback ke Esri World Dark Gray Canvas bila kosong |
 | `FFMPEG_MAX_CONCURRENT` | `2` | Batas maksimal proses FFmpeg transcode berjalan serentak (antrean FIFO) |
 | `FFMPEG_TIMEOUT_MS` | `60000` | Timeout maksimal 1 proses FFmpeg sebelum dihentikan paksa (`SIGKILL`) |
+| `MS06_DVR_WS_URL` | *(otomatis `:34011`)* | Opsional: override alamat WebSocket DVR upstream (default otomatis `wss://<host MS06_BASE_URL>:34011`) |
+| `LIVE_STREAM_MAX_CONCURRENT` | `6` | Batas maksimal live stream upstream aktif serentak lintas seluruh akun |
+| `LIVE_STREAM_MAX_PER_ACCOUNT` | `3` | Batas maksimal live stream aktif per akun (anti *noisy-neighbor* pada skenario multi-customer) |
+| `LIVE_STREAM_MAX_VIEWERS_PER_STREAM` | `10` | Batas maksimal penonton per 1 stream `(imei, ch, streamType)` yang berbagi koneksi upstream |
+| `LIVE_STREAM_MAX_COMPAT_FFMPEG` | `1` | Batas maksimal proses FFmpeg fallback MJPEG (aman untuk VM 1.6 GB RAM) |
+| `LIVE_STREAM_GRACE_CLOSE_MS` | `2000` | Jeda singkat (ms) sebelum memutus upstream WS setelah penonton terakhir keluar |
+| `LIVE_STREAM_STALL_TIMEOUT_MS` | `20000` | Batas idle (ms) tanpa frame dari MDVR sebelum stream ditutup otomatis |
 | `LOG_LEVEL` | `info` | Level log minimum (`debug`, `info`, `warn`, `error`) |
 | `LOG_FORMAT` | `pretty` | Format log (`pretty` untuk terminal/PM2, `json` untuk log aggregator) |
 | `LOG_DIR` | *(kosong)* | Opsional: folder penyimpanan file log harian NDJSON (`app-YYYY-MM-DD.log`) |
@@ -701,7 +718,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 12 berkas uji (45 skenario): klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, & login transport retry (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 13 berkas uji (51 skenario): klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, status ACC (`0x0200`), & login transport retry (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), zero-transcode Live Video/Audio proxy, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429 & guard `ACC ON` `409 Conflict` (`liveStreamManager.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 
@@ -765,8 +782,8 @@ Beberapa peningkatan strategis yang direkomendasikan untuk fase pengembangan ber
    - Saat ini `SessionManager` disimpan in-memory dan database menggunakan SQLite lokal (ideal untuk *single-server deployment*). Jika nanti butuh *load balancer* multi-node, pindahkan session ke **Redis** dan tabel `alarm_workflow` + `custom_maps` ke **PostgreSQL**, serta simpan file GeoTIFF/media di **S3 / MinIO**.
 2. **Notifikasi Eksternal Fatigue Escalation:**
    - Hubungkan trigger `computeFatigueEscalations()` di `server/index.js` ke webhook **WhatsApp / Telegram / Email** agar pengawas lapangan langsung menerima peringatan saat unit mengalami fatigue berulang (`#657`/`#673` ≥ 2× dalam 30 menit).
-3. **Live Video Streaming MDVR:**
-   - Data `tracker.dvrInfo` dari `POST /Location/GetAllLastLocations` sudah menyertakan URL `rtmp://` dan `wsPort` / `wssPort` (`34010`/`34011`) untuk tiap channel kamera — dapat dikembangkan menjadi fitur *Live Camera Preview* di dashboard.
+3. **Pengembangan Lanjutan Live Video Streaming MDVR (Multi-Camera Grid & Intercom 2-Arah):**
+   - Live Video & Audio Streaming 1-channel zero-transcode WebCodecs (`wss://<host>:34011`) + auto-fallback MJPEG + guard `ACC ON` sudah aktif sejak **v2.11**. Tahap lanjutan opsional: tampilan *Multi-Channel 2×2 Grid* (dengan batas ketat kuota SIM) serta *Two-Way Voice Intercom* (`intercomPort: 34005`) bila diperlukan dispatcher.
 4. **Audit Trail & Role-Based Access Control (RBAC):**
    - Menambahkan tabel `audit_logs` untuk mencatat histori aksi dispatcher (siapa mengubah status, memvalidasi, atau menghapus custom map) serta pemisahan hak akses *Admin Site* (boleh upload/hapus GeoTIFF) vs *Dispatcher* (hanya melihat & toggle layer).
 5. **CI/CD Pipeline (GitHub Actions):**

@@ -12,6 +12,7 @@ const { WorkflowDb } = require('./workflowDb');
 const { SessionManager } = require('./sessionManager');
 const { CustomMapEngine } = require('./customMapEngine');
 const { LoginRateLimiter } = require('./loginRateLimiter');
+const { LiveStreamManager, deriveDefaultDvrWsUrl } = require('./liveStreamManager');
 const { startDevMediaCacheCleanup } = require('./devMediaCacheCleanup');
 
 const { createAuthRoutes } = require('./routes/authRoutes');
@@ -20,6 +21,7 @@ const { createReportRoutes } = require('./routes/reportRoutes');
 const { createMediaRoutes } = require('./routes/mediaRoutes');
 const { createCustomMapRoutes } = require('./routes/customMapRoutes');
 const { createStreamRoutes } = require('./routes/streamRoutes');
+const { createLiveStreamRoutes } = require('./routes/liveStreamRoutes');
 
 ensureRuntimeDirs();
 
@@ -64,6 +66,19 @@ function createRequestHandler(sessionManager, deps = {}) {
       maxAccountFailures: config.LOGIN_MAX_ACCOUNT_FAILURES,
       maxIpFailures: config.LOGIN_MAX_IP_FAILURES,
     });
+  const liveStreamManager =
+    deps.liveStreamManager ||
+    new LiveStreamManager({
+      dvrWsUrl: config.MS06_DVR_WS_URL || deriveDefaultDvrWsUrl(config.MS06_BASE_URL),
+      strictSsl: config.MS06_STRICT_SSL,
+      maxConcurrentStreams: config.LIVE_STREAM_MAX_CONCURRENT,
+      maxStreamsPerAccount: config.LIVE_STREAM_MAX_PER_ACCOUNT,
+      maxViewersPerStream: config.LIVE_STREAM_MAX_VIEWERS_PER_STREAM,
+      maxCompatTranscoders: config.LIVE_STREAM_MAX_COMPAT_FFMPEG,
+      graceCloseMs: config.LIVE_STREAM_GRACE_CLOSE_MS,
+      stallTimeoutMs: config.LIVE_STREAM_STALL_TIMEOUT_MS,
+      logger,
+    });
   const staticServer =
     deps.staticServer ||
     createStaticServer({
@@ -84,6 +99,7 @@ function createRequestHandler(sessionManager, deps = {}) {
     mediaTranscoder,
     customMapEngine,
     loginRateLimiter,
+    liveStreamManager,
     logger,
   });
   const handleReportRoutes = createReportRoutes();
@@ -100,6 +116,11 @@ function createRequestHandler(sessionManager, deps = {}) {
     logger,
   });
   const handleStreamRoutes = createStreamRoutes();
+  const liveStreamRoutes = createLiveStreamRoutes({
+    sessionManager,
+    liveStreamManager,
+    logger,
+  });
 
   const protectedHandlers = [
     handleAlarmRoutes,
@@ -107,9 +128,10 @@ function createRequestHandler(sessionManager, deps = {}) {
     handleMediaRoutes,
     handleCustomMapRoutes,
     handleStreamRoutes,
+    liveStreamRoutes.handleLiveStreamHttp,
   ];
 
-  return async (req, res) => {
+  const handler = async (req, res) => {
     const requestId = createRequestId();
     req.requestId = requestId;
     if (typeof res.setHeader === 'function') {
@@ -126,7 +148,12 @@ function createRequestHandler(sessionManager, deps = {}) {
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = urlObj.pathname.replace(/\/+$/, '') || '/';
 
-    if (pathname.startsWith('/api/') && !pathname.includes('/tiles/') && pathname !== '/api/stream') {
+    if (
+      pathname.startsWith('/api/') &&
+      !pathname.includes('/tiles/') &&
+      pathname !== '/api/stream' &&
+      pathname !== '/api/live-stream/mjpeg'
+    ) {
       res.on('finish', () => {
         const durationMs = Date.now() - startedAt;
         const status = res.statusCode;
@@ -212,6 +239,10 @@ function createRequestHandler(sessionManager, deps = {}) {
       }
     }
   };
+
+  handler.handleUpgrade = liveStreamRoutes.handleUpgrade;
+  handler.closeWss = liveStreamRoutes.closeWss;
+  return handler;
 }
 
 function startServer() {
@@ -256,6 +287,18 @@ function startServer() {
   });
   sessionManager.startCleanup();
 
+  const liveStreamManager = new LiveStreamManager({
+    dvrWsUrl: config.MS06_DVR_WS_URL || deriveDefaultDvrWsUrl(config.MS06_BASE_URL),
+    strictSsl: config.MS06_STRICT_SSL,
+    maxConcurrentStreams: config.LIVE_STREAM_MAX_CONCURRENT,
+    maxStreamsPerAccount: config.LIVE_STREAM_MAX_PER_ACCOUNT,
+    maxViewersPerStream: config.LIVE_STREAM_MAX_VIEWERS_PER_STREAM,
+    maxCompatTranscoders: config.LIVE_STREAM_MAX_COMPAT_FFMPEG,
+    graceCloseMs: config.LIVE_STREAM_GRACE_CLOSE_MS,
+    stallTimeoutMs: config.LIVE_STREAM_STALL_TIMEOUT_MS,
+    logger,
+  });
+
   // [DEV ONLY] Hapus baris ini saat tahap deployment
   const mediaCleanup = startDevMediaCacheCleanup({
     cacheDir: config.MEDIA_CACHE_DIR,
@@ -264,16 +307,17 @@ function startServer() {
     intervalMs: config.MEDIA_CACHE_CLEANUP_INTERVAL_MS,
   });
 
-  const server = http.createServer(
-    createRequestHandler(sessionManager, {
-      customMapEngine,
-      customMapsDir: config.CUSTOM_MAPS_DIR,
-      mediaCacheDir: config.MEDIA_CACHE_DIR,
-      mediaTranscoder,
-      loginRateLimiter,
-      logger,
-    })
-  );
+  const requestHandler = createRequestHandler(sessionManager, {
+    customMapEngine,
+    customMapsDir: config.CUSTOM_MAPS_DIR,
+    mediaCacheDir: config.MEDIA_CACHE_DIR,
+    mediaTranscoder,
+    loginRateLimiter,
+    liveStreamManager,
+    logger,
+  });
+  const server = http.createServer(requestHandler);
+  server.on('upgrade', requestHandler.handleUpgrade);
 
   server.listen(config.PORT, config.HOST, () => {
     const ips = getLocalIPv4s();
@@ -288,6 +332,9 @@ function startServer() {
       `Media Guard   : FFmpeg max ${config.FFMPEG_MAX_CONCURRENT} paralel (timeout ${Math.round(
         config.FFMPEG_TIMEOUT_MS / 1000
       )}s), Tile Cache max ${config.CUSTOM_MAP_TILE_CACHE_MAX_MB} MB`
+    );
+    console.log(
+      `Live Stream   : Max ${config.LIVE_STREAM_MAX_CONCURRENT} stream aktif (shared WS proxy, compat FFmpeg max ${config.LIVE_STREAM_MAX_COMPAT_FFMPEG})`
     );
     console.log(
       `Logging       : level=${config.LOG_LEVEL}, format=${config.LOG_FORMAT}${
@@ -313,6 +360,8 @@ function startServer() {
     logger.info('Graceful shutdown initiated', { signal: sig, exitCode });
     mediaCleanup.stop();
     loginRateLimiter.stop();
+    liveStreamManager.stopAll();
+    requestHandler.closeWss();
     sessionManager.stopAll();
     customMapEngine.closeAll().catch(() => {});
     server.close(() => {
@@ -348,6 +397,7 @@ module.exports = {
   SessionManager,
   LoginRateLimiter,
   MediaTranscoder,
+  LiveStreamManager,
   Logger,
   config,
   createRequestHandler,

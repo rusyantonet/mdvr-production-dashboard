@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Satellite,
   ShieldCheck,
+  Video,
   Wifi,
   X,
   XCircle,
@@ -46,6 +47,7 @@ interface AlarmDetailDrawerProps {
   onPrev?: () => void;
   onNext?: () => void;
   onNextUnvalidated?: () => void;
+  onOpenLiveVideo?: () => void;
   onClose: () => void;
   onUpdateStatus: (
     alarmKey: string,
@@ -73,6 +75,7 @@ export function AlarmDetailDrawer({
   onPrev,
   onNext,
   onNextUnvalidated,
+  onOpenLiveVideo,
   onClose,
   onUpdateStatus,
   onValidateAlarm,
@@ -271,13 +274,26 @@ export function AlarmDetailDrawer({
               </div>
             )}
           </div>
-          <button
-            onClick={onClose}
-            title="Tutup (Esc)"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenLiveVideo && (
+              <button
+                type="button"
+                onClick={onOpenLiveVideo}
+                title="Buka Live Kamera unit ini"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/30 transition cursor-pointer"
+              >
+                <Video className="w-3.5 h-3.5" />
+                Live
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              title="Tutup (Esc)"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Review Mode Bar: Prev / Next + Auto-Next Toggle */}

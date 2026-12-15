@@ -41,6 +41,7 @@ const config = {
 
   // Upstream Meitrack MS06
   MS06_BASE_URL: process.env.MS06_BASE_URL || 'https://msd.snctechnologies.com:37495',
+  MS06_DVR_WS_URL: String(process.env.MS06_DVR_WS_URL || '').trim(),
   MS06_STRICT_SSL: process.env.MS06_STRICT_SSL === 'true',
   MS06_LOGIN_TIMEOUT_MS: readNum('MS06_LOGIN_TIMEOUT_MS', 10000, 3000, 60000),
   MS06_LOGIN_MAX_RETRIES: readNum('MS06_LOGIN_MAX_RETRIES', 3, 1, 5),
@@ -95,6 +96,14 @@ const config = {
   // FFmpeg Transcoding Guards
   FFMPEG_MAX_CONCURRENT: readNum('FFMPEG_MAX_CONCURRENT', 2, 1, 8),
   FFMPEG_TIMEOUT_MS: readNum('FFMPEG_TIMEOUT_MS', 60000, 10000, 300000),
+
+  // Live Video Streaming Guards (Zero-Transcode WS Proxy + Single-Flight Sharing + Compat MJPEG)
+  LIVE_STREAM_MAX_CONCURRENT: readNum('LIVE_STREAM_MAX_CONCURRENT', 6, 1, 32),
+  LIVE_STREAM_MAX_PER_ACCOUNT: readNum('LIVE_STREAM_MAX_PER_ACCOUNT', 3, 1, 16),
+  LIVE_STREAM_MAX_VIEWERS_PER_STREAM: readNum('LIVE_STREAM_MAX_VIEWERS_PER_STREAM', 10, 1, 50),
+  LIVE_STREAM_MAX_COMPAT_FFMPEG: readNum('LIVE_STREAM_MAX_COMPAT_FFMPEG', 1, 1, 4),
+  LIVE_STREAM_GRACE_CLOSE_MS: readNum('LIVE_STREAM_GRACE_CLOSE_MS', 2000, 0, 15000),
+  LIVE_STREAM_STALL_TIMEOUT_MS: readNum('LIVE_STREAM_STALL_TIMEOUT_MS', 20000, 5000, 60000),
 
   // Anti-DDoS & Brute-Force Login Shield
   LOGIN_TRUST_PROXY: process.env.LOGIN_TRUST_PROXY !== 'false',

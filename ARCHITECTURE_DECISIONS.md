@@ -328,8 +328,39 @@ Analisis akar masalah menemukan kombinasi 3 faktor:
 
 ---
 
+## ADR-016: Native Live Video Streaming MDVR (Zero-Transcode WebCodecs Proxy, Single-Flight Sharing & Auto-Fallback MJPEG)
+
+- **Status:** Accepted *(2026-12-15)*
+- **Modul Terkait:** `server/liveStreamManager.js`, `server/routes/liveStreamRoutes.js`, `server/index.js`, `server/config.js`, `web/src/components/LiveVideoModal.tsx`, `tests/liveStreamManager.test.js`
+
+### Konteks
+Operator membutuhkan fitur **Live Streaming Kamera MDVR** dari dashboard MineSafeDrive tanpa membebani server (termasuk VM 1.6 GB RAM) dan tanpa memboroskan kuota SIM GSM pada unit MDVR. Manual MS03 (2023) hanya menyarankan embed `<iframe>` (`video.aspx`), namun server produksi MS06 mengirimkan header `X-Frame-Options: SAMEORIGIN`, melanggar prinsip 100% white-label, dan tidak memungkinkan kontrol kuota SIM / *stream sharing*.
+
+Inspeksi wire-protocol langsung pada DVR Media Server MS06 (`wss://<host>:34011/2/<imei>/<ch>/0/1/0/1/0/2/0`) menunjukkan:
+1. Membuka koneksi WebSocket langsung memicu perintah *Start Stream* ke MDVR, dan menutupnya langsung menghentikan stream.
+2. Perpindahan kualitas **HD/SD** dilakukan in-band melalui pesan JSON `{"type":"SWITCH_BITRATE","data":{"bitrate":0|1}}` (`0=HD`, `1=SD`), sedangkan **Audio ON/OFF** melalui `{"type":"SWITCH_AUDIO","data":{"audio":1|0}}`.
+3. Media server mengirim JSON `VIDEO_MIME` (`hvc1.1.68480.L0`) & `AUDIO_MIME` (`mp4a.40.2` AAC-LC) diikuti paket biner ber-header **10 byte** (`0x01` VPS/SPS/PPS, `0x02` Annex-B video frame 25 FPS, `0x03` 2-byte `AudioSpecificConfig`, `0x04` raw AAC-LC audio frame).
+
+### Keputusan
+1. **BFF Zero-Transcode WebSocket Proxy + Single-Flight Stream Sharing (`LiveStreamManager`):**
+   - Endpoint `/api/live-stream/ws` dan `/api/live-stream/mjpeg` memvalidasi sesi `ms06_sid`, kepemilikan IMEI (`403` lintas akun), serta **wajib `online === true && accOn === true`** (menolak `409 Conflict` bila unit offline atau status `ACC OFF`/`unknown`), lalu membuka **1 koneksi WebSocket upstream per `(imei, channel, streamType)`** yang dibagikan ke seluruh penonton simultan (kuota SIM tetap **1×**).
+   - Mengirim `SWITCH_BITRATE=0` saat `streamType=0` (HD), serta mengelola audio upstream secara dinamis berbasis reference-count (`SWITCH_AUDIO=1` saat ada ≥ 1 penonton ber-audio, otomatis `SWITCH_AUDIO=0` saat semua penonton mute) dengan hanya mengirim paket `0x03`/`0x04` ke penonton yang mengaktifkan suara.
+   - Menyimpan *cache* `VIDEO_MIME`, `AUDIO_MIME`, paket konfigurasi `0x01`/`0x03`, dan GOP aktif terakhir (dibatasi `60` frame / `2 MB`) agar penonton ke-2 dst. langsung melihat gambar & suara instan.
+   - Menutup upstream otomatis (`LIVE_STREAM_GRACE_CLOSE_MS=2000`) segera setelah penonton terakhir keluar, dilengkapi stall watchdog (`20s`), batas per akun `LIVE_STREAM_MAX_PER_ACCOUNT=3` (*anti noisy-neighbor*), dan batas global `LIVE_STREAM_MAX_CONCURRENT=6`.
+2. **Dual-Mode Browser Player (`LiveVideoModal.tsx`):**
+   - **Mode Utama (`raw`):** Native **WebCodecs (`VideoDecoder` + `AudioDecoder` + Web Audio API `AudioContext` + `<canvas>`)** yang mendekode Annex-B HEVC/H.264 & AAC-LC (`mp4a.40.2`) langsung di browser dengan **0% CPU FFmpeg di server** dan latensi ~1 detik, lengkap dengan tombol **Suara ON / Mute**.
+   - **Mode Auto-Fallback (`compat`):** Jika browser tidak memiliki `VideoDecoder` (mis. akses HTTP non-HTTPS `http://203.80.15.7:4000` karena WebCodecs wajib *SecureContext*) atau tidak mendukung dekoder HEVC hardware (mis. Firefox tertentu), UI otomatis beralih ke `/api/live-stream/mjpeg` yang mem-pipe Annex-B dari stream upstream yang **sama** ke FFmpeg MJPEG ringan (`10 FPS`, dibatasi `LIVE_STREAM_MAX_COMPAT_FFMPEG=1`).
+3. **Kontrol Anti-Bocor Kuota GSM & Guard ACC ON:**
+   - On-demand only (**khusus unit online & `ACC ON`**; tombol `Live` otomatis dinonaktifkan saat `ACC OFF`, dan stream aktif di `LiveVideoModal` otomatis dihentikan seketika jika `accOn` berubah menjadi `false` di tengah sesi), default **Sub-Stream (`SD · Hemat Kuota`)** dengan opsi toggle **HD**, auto-pause saat tab tidak aktif `> 30 detik`, dan countdown **watchdog 5 menit** dengan tombol perpanjang `+5m`.
+
+### Trade-off / Alternatif
+- **Alternatif ditolak:** Embed `<iframe>` `video.aspx` (diblokir `SAMEORIGIN`, tidak white-label, tidak ada stream sharing / watchdog kuota) dan transcoding `libx264` penuh per penonton (memicu OOM pada VM 1.6 GB).
+- **Trade-off diterima:** Mode fallback MJPEG (saat akses non-HTTPS atau browser tanpa HEVC) dibatasi 10 FPS dan maks. 1 proses FFmpeg paralel untuk melindungi RAM/CPU server hingga akses beralih ke HTTPS penuh.
+
+---
+
 ## Panduan Menambah ADR Baru
-Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-016`, `ADR-017`, ...** yang mencakup:
+Setiap kali terjadi keputusan penting baru (perubahan aturan bisnis, arsitektur, keamanan, atau pola UX), tambahkan entri baru di bagian bawah dengan format nomor urut **`ADR-017`, `ADR-018`, ...** yang mencakup:
 1. **Status & Modul Terkait**
 2. **Konteks** (masalah nyata yang dihadapi)
 3. **Keputusan** (apa yang dipilih)

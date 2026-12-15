@@ -9,6 +9,7 @@ function createAlarmRoutes({
   mediaTranscoder,
   customMapEngine,
   loginRateLimiter,
+  liveStreamManager,
   logger,
 }) {
   return async function handleAlarmRoutes({ req, res, urlObj, pathname, session, bridge, sseClients }) {
@@ -50,6 +51,10 @@ function createAlarmRoutes({
             loginShield:
               loginRateLimiter && typeof loginRateLimiter.getStats === 'function'
                 ? loginRateLimiter.getStats()
+                : null,
+            liveStreams:
+              liveStreamManager && typeof liveStreamManager.getStats === 'function'
+                ? liveStreamManager.getStats()
                 : null,
           },
           localIps: getLocalIPv4s(),

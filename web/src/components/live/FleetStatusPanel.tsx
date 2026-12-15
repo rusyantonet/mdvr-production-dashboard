@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Building2, Search, Truck } from 'lucide-react';
+import { Building2, Search, Truck, Video } from 'lucide-react';
 import type { AccountGroup, FleetDevice } from '../../types';
 import { formatNetworkType, formatRelativeTime } from '../../utils/format';
 import { SelectDropdown, type SelectOption } from '../SelectDropdown';
@@ -19,6 +19,7 @@ interface FleetStatusPanelProps {
   onUnitStatusTabChange: (next: 'all' | 'online' | 'offline') => void;
   onUnitSearchChange: (next: string) => void;
   onSelectDevice: (imei: string | null) => void;
+  onOpenLiveVideo?: (device: FleetDevice) => void;
 }
 
 export function FleetStatusPanel({
@@ -35,6 +36,7 @@ export function FleetStatusPanel({
   onUnitStatusTabChange,
   onUnitSearchChange,
   onSelectDevice,
+  onOpenLiveVideo,
 }: FleetStatusPanelProps) {
   const ownerOptions = useMemo<SelectOption[]>(
     () => [
@@ -186,19 +188,44 @@ export function FleetStatusPanel({
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
-                      {dev.speedKmh} km/h
-                    </div>
-                    {dev.openAlarms24h > 0 ? (
-                      <span className="text-[10px] font-bold tabular-nums text-rose-500">
-                        {dev.openAlarms24h} open alarm
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-slate-400">
-                        {formatRelativeTime(dev.lastSeenAt)}
-                      </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {dev.online && onOpenLiveVideo && (
+                      <button
+                        type="button"
+                        disabled={dev.accOn !== true}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (dev.accOn === true) onOpenLiveVideo(dev);
+                        }}
+                        title={
+                          dev.accOn === true
+                            ? `Buka Live Kamera ${dev.trackerName}`
+                            : 'Live kamera tidak tersedia (ACC OFF)'
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                          dev.accOn === true
+                            ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
+                            : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                        }`}
+                      >
+                        <Video className="w-3 h-3" />
+                        Live
+                      </button>
                     )}
+                    <div className="text-right">
+                      <div className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                        {dev.speedKmh} km/h
+                      </div>
+                      {dev.openAlarms24h > 0 ? (
+                        <span className="text-[10px] font-bold tabular-nums text-rose-500">
+                          {dev.openAlarms24h} open alarm
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">
+                          {formatRelativeTime(dev.lastSeenAt)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
