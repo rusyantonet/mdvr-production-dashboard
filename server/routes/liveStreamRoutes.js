@@ -42,12 +42,21 @@ function createLiveStreamRoutes({ sessionManager, liveStreamManager, logger }) {
       const allowedImeis = new Set(bridge.devices.map((d) => d.imei));
       const fullStats = liveStreamManager.getStats();
       const scopedStreams = fullStats.streams.filter((s) => allowedImeis.has(s.imei));
+      const accountActiveStreams =
+        typeof liveStreamManager.countStreamsForAccount === 'function'
+          ? liveStreamManager.countStreamsForAccount(session.userId)
+          : scopedStreams.length;
       sendJson(
         res,
         200,
         {
           activeStreams: scopedStreams.length,
-          maxConcurrentStreams: fullStats.maxConcurrentStreams,
+          accountActiveStreams,
+          maxStreamsPerAccount: fullStats.maxStreamsPerAccount ?? 16,
+          globalActiveStreams: fullStats.activeStreams ?? scopedStreams.length,
+          maxConcurrentStreams: fullStats.maxConcurrentStreams ?? 32,
+          activeCompatTranscoders: fullStats.compatTranscoders ?? 0,
+          maxCompatTranscoders: fullStats.maxCompatTranscoders ?? 2,
           streams: scopedStreams,
         },
         { 'Cache-Control': 'no-store' },
@@ -69,14 +78,23 @@ function createLiveStreamRoutes({ sessionManager, liveStreamManager, logger }) {
         return true;
       }
       if (!owned.online) {
-        sendJson(res, 409, { error: 'Unit sedang offline. Live kamera hanya tersedia untuk unit online.' }, {}, req);
+        sendJson(
+          res,
+          409,
+          { code: 'OFFLINE', error: 'Unit sedang offline. Live kamera hanya tersedia untuk unit online.' },
+          {},
+          req
+        );
         return true;
       }
       if (owned.accOn !== true) {
         sendJson(
           res,
           409,
-          { error: 'Status ACC unit OFF. Live kamera hanya dapat dijalankan saat ACC ON.' },
+          {
+            code: 'ACC_OFF',
+            error: 'Status ACC unit OFF. Live kamera hanya dapat dijalankan saat ACC ON.',
+          },
           {},
           req
         );
@@ -94,7 +112,13 @@ function createLiveStreamRoutes({ sessionManager, liveStreamManager, logger }) {
       } catch (err) {
         const code = err.statusCode || 500;
         if (!res.headersSent) {
-          sendJson(res, code, { error: err.message || 'Gagal membuka live stream.' }, {}, req);
+          sendJson(
+            res,
+            code,
+            { code: err.code || 'STREAM_ERROR', error: err.message || 'Gagal membuka live stream.' },
+            {},
+            req
+          );
         }
       }
       return true;
@@ -173,7 +197,7 @@ function createLiveStreamRoutes({ sessionManager, liveStreamManager, logger }) {
           clientWs.send(
             JSON.stringify({
               type: 'STREAM_ERROR',
-              code: 'LIMIT_REACHED',
+              code: err.code || 'LIMIT_REACHED',
               message: err.message || 'Gagal memulai live stream.',
             })
           );

@@ -52,8 +52,8 @@ class LiveStreamManager {
   constructor({
     dvrWsUrl,
     strictSsl = false,
-    maxConcurrentStreams = 6,
-    maxStreamsPerAccount = 3,
+    maxConcurrentStreams = 32,
+    maxStreamsPerAccount = 16,
     maxViewersPerStream = 10,
     maxCompatTranscoders = 2,
     graceCloseMs = 2000,
@@ -68,8 +68,8 @@ class LiveStreamManager {
   } = {}) {
     this.dvrWsUrl = String(dvrWsUrl || 'wss://msd.snctechnologies.com:34011').replace(/\/+$/, '');
     this.strictSsl = Boolean(strictSsl);
-    this.maxConcurrentStreams = Math.max(1, Number(maxConcurrentStreams) || 6);
-    this.maxStreamsPerAccount = Math.max(1, Number(maxStreamsPerAccount) || 3);
+    this.maxConcurrentStreams = Math.max(1, Number(maxConcurrentStreams) || 32);
+    this.maxStreamsPerAccount = Math.max(1, Number(maxStreamsPerAccount) || 16);
     this.maxViewersPerStream = Math.max(1, Number(maxViewersPerStream) || 10);
     this.maxCompatTranscoders = Math.max(1, Number(maxCompatTranscoders) || 2);
     const parsedGrace = Number(graceCloseMs);
@@ -102,12 +102,17 @@ class LiveStreamManager {
   }
 
   _countStreamsForAccount(accountKey) {
-    if (!accountKey) return 0;
+    const normalized = String(accountKey || '').trim().toLowerCase();
+    if (!normalized) return 0;
     let count = 0;
     for (const s of this.streams.values()) {
-      if (s.accountKey === accountKey) count += 1;
+      if (s.accountKey === normalized) count += 1;
     }
     return count;
+  }
+
+  countStreamsForAccount(userId) {
+    return this._countStreamsForAccount(userId);
   }
 
   _getOrCreateStream({ imei, channel, streamType, userId = '' }) {
@@ -130,6 +135,7 @@ class LiveStreamManager {
         `Batas maksimal ${this.maxStreamsPerAccount} live stream aktif per akun tercapai. Tutup salah satu kamera terlebih dahulu.`
       );
       err.statusCode = 429;
+      err.code = 'ACCOUNT_LIMIT_REACHED';
       throw err;
     }
 
@@ -138,6 +144,7 @@ class LiveStreamManager {
         `Batas maksimal ${this.maxConcurrentStreams} live stream aktif tercapai. Tutup salah satu kamera terlebih dahulu.`
       );
       err.statusCode = 429;
+      err.code = 'GLOBAL_LIMIT_REACHED';
       throw err;
     }
 
@@ -526,6 +533,7 @@ class LiveStreamManager {
         `Batas maksimal ${this.maxCompatTranscoders} mode kompatibilitas (FFmpeg) aktif tercapai.`
       );
       err.statusCode = 429;
+      err.code = 'COMPAT_LIMIT_REACHED';
       throw err;
     }
 
@@ -533,6 +541,7 @@ class LiveStreamManager {
     if (this._viewerCount(session) >= this.maxViewersPerStream) {
       const err = new Error('Jumlah penonton kamera ini sudah mencapai batas maksimal.');
       err.statusCode = 429;
+      err.code = 'VIEWER_LIMIT_REACHED';
       throw err;
     }
 

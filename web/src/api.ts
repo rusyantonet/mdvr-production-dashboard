@@ -12,6 +12,7 @@ import type {
   FleetDevice,
   GeofenceReportData,
   HealthResponse,
+  LiveStreamStatusResponse,
   MapClientConfig,
   ReportSummary,
   TripReportData,
@@ -338,6 +339,9 @@ export const api = {
       throw err;
     }
   },
+
+  getLiveStreamStatus: () =>
+    fetchJson<LiveStreamStatusResponse>('/api/live-stream/status'),
 
   getLiveStreamWsUrl(params: {
     imei: string;

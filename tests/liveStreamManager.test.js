@@ -343,3 +343,84 @@ test('liveStreamRoutes: rejects MJPEG and WS upgrade with 409 Conflict unless un
 
   routes.closeWss();
 });
+
+test('liveStreamManager & routes: supports 16 concurrent multi-channel streams per account and exposes enriched /api/live-stream/status', async () => {
+  const mgr = new LiveStreamManager({
+    dvrWsUrl: 'wss://example.invalid:34011',
+    maxConcurrentStreams: 32,
+    maxStreamsPerAccount: 16,
+    maxCompatTranscoders: 2,
+    graceCloseMs: 0,
+    createUpstreamWs: () => new FakeWs(),
+  });
+
+  // 4 unit x 4 channel (multi-channel dari unit yang sama) = 16 stream aktif untuk 1 akun
+  for (let u = 1; u <= 4; u++) {
+    for (let ch = 1; ch <= 4; ch++) {
+      mgr.attachRawViewer({
+        imei: `86790000000000${u}`,
+        channel: ch,
+        streamType: 1,
+        clientWs: new FakeWs(),
+        userId: 'ctrlroom',
+      });
+    }
+  }
+  assert.equal(mgr.countStreamsForAccount('ctrlroom'), 16);
+
+  // Stream ke-17 untuk akun yang sama harus ditolak dengan ACCOUNT_LIMIT_REACHED (429)
+  assert.throws(
+    () =>
+      mgr.attachRawViewer({
+        imei: '867900000000005',
+        channel: 1,
+        streamType: 1,
+        clientWs: new FakeWs(),
+        userId: 'ctrlroom',
+      }),
+    (err) => err && err.statusCode === 429 && err.code === 'ACCOUNT_LIMIT_REACHED'
+  );
+
+  // Verifikasi payload /api/live-stream/status yang diperkaya
+  const fakeBridge = {
+    devices: [1, 2, 3, 4].map((u) => ({ imei: `86790000000000${u}`, online: true, accOn: true })),
+  };
+  const fakeSession = { userId: 'ctrlroom', bridge: fakeBridge };
+  const routes = createLiveStreamRoutes({
+    sessionManager: { getSessionFromRequest: () => fakeSession },
+    liveStreamManager: mgr,
+  });
+
+  const res = {
+    statusCode: null,
+    body: '',
+    writeHead(code) {
+      this.statusCode = code;
+    },
+    end(chunk = '') {
+      this.body += String(chunk);
+    },
+  };
+
+  await routes.handleLiveStreamHttp({
+    req: { method: 'GET', headers: {} },
+    res,
+    urlObj: new URL('http://localhost/api/live-stream/status'),
+    pathname: '/api/live-stream/status',
+    session: fakeSession,
+    bridge: fakeBridge,
+  });
+
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body);
+  assert.equal(payload.accountActiveStreams, 16);
+  assert.equal(payload.maxStreamsPerAccount, 16);
+  assert.equal(payload.globalActiveStreams, 16);
+  assert.equal(payload.maxConcurrentStreams, 32);
+  assert.equal(payload.activeCompatTranscoders, 0);
+  assert.equal(payload.maxCompatTranscoders, 2);
+  assert.equal(payload.streams.length, 16);
+
+  routes.closeWss();
+  mgr.stopAll();
+});

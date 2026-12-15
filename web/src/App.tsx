@@ -10,6 +10,7 @@ import {
   Sun,
   Truck,
   User,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -26,6 +27,7 @@ import { LoginPage } from './components/LoginPage';
 import { PwaInstallButton } from './components/PwaInstallButton';
 import { ReportsView } from './components/ReportsView';
 import { SnapshotThumbnail } from './components/SnapshotThumbnail';
+import { StreamingView } from './components/streaming/StreamingView';
 import type {
   AccountGroup,
   AlarmRecord,
@@ -46,7 +48,7 @@ import {
 } from './utils/format';
 import { playAlarmSound, previewAlarmSound } from './utils/sound';
 
-type TabKey = 'live' | 'reports' | 'fleet';
+type TabKey = 'live' | 'streaming' | 'reports' | 'fleet';
 const TOAST_TTL_MS = 60_000; // 1 menit auto-close
 
 interface ToastAlarm {
@@ -724,6 +726,17 @@ export function App() {
                 )}
               </button>
               <button
+                onClick={() => setTab('streaming')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  tab === 'streaming'
+                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5" />
+                Streaming
+              </button>
+              <button
                 onClick={() => setTab('reports')}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   tab === 'reports'
@@ -860,6 +873,11 @@ export function App() {
             />
           </ErrorBoundary>
         )}
+        {tab === 'streaming' && (
+          <ErrorBoundary sectionName="Streaming" resetKey={tab}>
+            <StreamingView devices={devices} accountGroups={accountGroups} />
+          </ErrorBoundary>
+        )}
         {tab === 'reports' && (
           <ErrorBoundary sectionName="Reports & Analytics" resetKey={tab}>
             <ReportsView
@@ -884,7 +902,7 @@ export function App() {
 
       {/* Mobile / Tablet Bottom Navigation Bar */}
       <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5">
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-4 gap-1">
           <button
             onClick={() => setTab('live')}
             className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
@@ -896,10 +914,21 @@ export function App() {
             <Bell className="w-4 h-4" />
             <span>Live</span>
             {alarmSummary.open > 0 && (
-              <span className="absolute top-1 right-4 px-1.5 rounded-full text-[9px] bg-rose-500 text-white font-bold">
+              <span className="absolute top-1 right-2 px-1.5 rounded-full text-[9px] bg-rose-500 text-white font-bold">
                 {alarmSummary.open}
               </span>
             )}
+          </button>
+          <button
+            onClick={() => setTab('streaming')}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+              tab === 'streaming'
+                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <Video className="w-4 h-4" />
+            <span>Streaming</span>
           </button>
           <button
             onClick={() => setTab('reports')}

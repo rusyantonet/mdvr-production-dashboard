@@ -454,3 +454,30 @@ export interface CustomMapLayer {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface LiveStreamStatusItem {
+  imei: string;
+  channel: number;
+  streamType: 'main' | 'sub';
+  activeBitrate: number;
+  audioActive: boolean;
+  state: 'connecting' | 'live' | 'closed';
+  codec: string;
+  viewers: number;
+  audioViewers: number;
+  compatViewers: number;
+  uptimeSec: number;
+  bytesInKb: number;
+  framesIn: number;
+}
+
+export interface LiveStreamStatusResponse {
+  activeStreams: number;
+  accountActiveStreams: number;
+  maxStreamsPerAccount: number;
+  globalActiveStreams: number;
+  maxConcurrentStreams: number;
+  activeCompatTranscoders: number;
+  maxCompatTranscoders: number;
+  streams: LiveStreamStatusItem[];
+}

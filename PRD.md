@@ -238,13 +238,13 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **13 test suite / 51 skenario** lulus 100% mencakup:
+1. **Automated Test Suite (`npm test`):** Minimal **13 test suite / 52 skenario** lulus 100% mencakup:
    - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, pemetaan severity 21 alarm aktif, & resiliensi auto-retry login upstream (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)
    - Shared `SessionManager` & password security invariant (`sessionManager.test.js`)
    - Bounded FFmpeg queue & single-flight (`mediaTranscoder.test.js`)
-   - Live Video & Audio Streaming proxy, 10-byte binary header, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429 & guard `ACC ON` `409 Conflict` (`liveStreamManager.test.js`)
+   - Live Video & Audio Streaming proxy, 10-byte binary header, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429, guard `ACC ON` `409 Conflict`, multi-channel 16-stream/akun & `/api/live-stream/status` (`liveStreamManager.test.js`)
    - LRU Tile Cache Pruner (`customMapEngine.test.js`)
    - Structured Logger redaction & `X-Request-Id` (`logger.test.js`)
    - Auto-chunking ≤ 6 hari, cap 31 hari, in-flight dedup, & bounded `queryCache` (`historyRangeGuardrails.test.js`)
@@ -267,7 +267,7 @@ Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria b
 Fitur berikut **sengaja belum termasuk** pada baseline v2.11 dan dicadangkan untuk fase pengembangan lanjutan:
 1. Migrasi ke multi-node High Availability (PostgreSQL + Redis session + S3/MinIO object storage).
 2. Integrasi webhook notifikasi eksternal (WhatsApp / Telegram / Email) untuk *Fatigue Escalation*.
-3. *Multi-Camera Grid 2×2* & *Two-Way Voice Intercom* (`intercomPort: 34005`) sebagai ekstensi fitur Live Video & Audio Streaming v2.11.
+3. *Two-Way Voice Intercom* (`intercomPort: 34005`) & *Remote SD-Card Video Playback* sebagai ekstensi fitur Live Video & Audio Streaming (menu **Streaming** multi-device hingga **16 grid / 4×4** & multi-channel per unit sudah aktif di v2.11).
 4. Audit Trail persisten (`audit_logs`) & pemisahan peran RBAC (*Admin Site* vs *Dispatcher*).
 5. Web Push VAPID (notifikasi saat browser tertutup penuh) & pembungkusan native store (Tauri / Capacitor).
 6. Pipeline CI/CD otomatis (GitHub Actions).

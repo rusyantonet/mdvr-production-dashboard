@@ -178,7 +178,13 @@ mdvr-production-dashboard/
             │   ├── FleetStatusPanel.tsx         # Kartu Status Unit Production (tab Semua/Online/Offline, pencarian, SignalBars)
             │   └── BulkValidateModal.tsx        # Modal validasi massal True/False Alarm (cakupan filter/semua + remark)
             ├── AlarmDetailDrawer.tsx     # Drawer detail alarm (info pemilik akun, tombol Live Kamera, foto/video, sticky validation footer T/F, Review Mode + Auto-Next)
-            ├── LiveVideoModal.tsx        # Player Live Video & Audio Native MineSafeDrive (WebCodecs H.265/H.264 + AAC-LC zero-transcode, HD/SD, audio toggle, ACC ON auto-stop, auto-fallback MJPEG, watchdog 5m)
+            ├── LiveVideoModal.tsx        # Modal wrapper tipis Live Video/Audio (memakai engine reusable streaming/useLiveStreamPlayer)
+            ├── streaming/                # Sub-komponen modular Multi-Device Live Video Wall (tab Streaming hingga 16 grid / 4x4)
+            │   ├── useLiveStreamPlayer.ts # Reusable hook WebCodecs H.265/H.264 + AAC-LC, hardware->software fallback, lazy AudioContext (gain=1 & ws.onopen audio resync), ACC ON auto-stop, MJPEG fallback
+            │   ├── LiveStreamViewport.tsx # Komponen viewport video (<canvas>/<img> + overlay status compact/penuh)
+            │   ├── StreamTileCard.tsx     # Kartu 1 slot kamera (CH switcher, SD/HD, exclusive audio, pause, snapshot, focus 1x1, fullscreen)
+            │   ├── StreamUnitSidebar.tsx  # Panel pemilih unit & multi-channel per unit (filter Akun Pemilik, cari, status ACC ON/OFF)
+            │   └── StreamingView.tsx      # Orkestrator tab Streaming (layout 1x1/2x2/3x3/4x4 hingga 16 kamera, Isi Otomatis, Stop Semua, server quota bar)
             ├── FleetMap.tsx              # Leaflet map, basemap switcher + fallback, fullscreen, legend, multi-layer GeoTIFF
             ├── CustomMapManagerModal.tsx # Drag-and-drop upload GeoTIFF, toggle multi-layer, opacity, urutan, zoom, custom confirm hapus
             ├── DateTimeRangePicker.tsx   # Kalender interaktif custom tanggal + jam/menit (SelectDropdown) + preset shift untuk Reports
@@ -586,7 +592,7 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `GET` | `/api/stream` | Server-Sent Events (SSE) realtime (`connected`, `alarm`, `alarm_updated`, `fleet_update`) |
 | `WS` | `/api/live-stream/ws` | Live Video & Audio Streaming zero-transcode WebSocket proxy (`?imei=&ch=&stream=sub\|main&audio=0\|1`), validasi sesi `ms06_sid`, kepemilikan IMEI (`403`), **wajib `online && accOn === true`** (`409 Conflict` bila offline atau `ACC OFF`), single-flight stream sharing & GOP replay |
 | `GET` | `/api/live-stream/mjpeg` | Fallback Live Video MJPEG (`10 FPS`) otomatis untuk browser non-WebCodecs (HTTP non-HTTPS / Firefox tanpa HEVC), **wajib `online && accOn === true`** (`409 Conflict`), berbagi 1 stream upstream yang sama |
-| `GET` | `/api/live-stream/status` | Daftar live stream aktif milik akun sesi berjalan (untuk observabilitas & monitoring kuota) |
+| `GET` | `/api/live-stream/status` | Daftar live stream aktif milik akun sesi berjalan + metrik kuota server (`accountActiveStreams`, `maxStreamsPerAccount`, `globalActiveStreams`, `maxConcurrentStreams`, `activeCompatTranscoders`, `maxCompatTranscoders`) |
 | `GET` | `/sounds/manifest.json` | Daftar dinamis file audio custom di `web/public/sounds/` (tanpa auth, `Cache-Control: no-store`) |
 | `GET` | `/sounds/:filename` | Stream file audio custom (`.mp3`/`.wav`/`.ogg`/`.m4a`, proteksi path traversal, `404` jika tidak ada) |
 
@@ -659,10 +665,10 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `FFMPEG_MAX_CONCURRENT` | `2` | Batas maksimal proses FFmpeg transcode berjalan serentak (antrean FIFO) |
 | `FFMPEG_TIMEOUT_MS` | `60000` | Timeout maksimal 1 proses FFmpeg sebelum dihentikan paksa (`SIGKILL`) |
 | `MS06_DVR_WS_URL` | *(otomatis `:34011`)* | Opsional: override alamat WebSocket DVR upstream (default otomatis `wss://<host MS06_BASE_URL>:34011`) |
-| `LIVE_STREAM_MAX_CONCURRENT` | `6` | Batas maksimal live stream upstream aktif serentak lintas seluruh akun |
-| `LIVE_STREAM_MAX_PER_ACCOUNT` | `3` | Batas maksimal live stream aktif per akun (anti *noisy-neighbor* pada skenario multi-customer) |
+| `LIVE_STREAM_MAX_CONCURRENT` | `32` | Batas maksimal live stream upstream aktif serentak lintas seluruh akun |
+| `LIVE_STREAM_MAX_PER_ACCOUNT` | `16` | Batas maksimal live stream aktif per akun (mendukung hingga 16 grid `4×4` & anti *noisy-neighbor*) |
 | `LIVE_STREAM_MAX_VIEWERS_PER_STREAM` | `10` | Batas maksimal penonton per 1 stream `(imei, ch, streamType)` yang berbagi koneksi upstream |
-| `LIVE_STREAM_MAX_COMPAT_FFMPEG` | `1` | Batas maksimal proses FFmpeg fallback MJPEG (aman untuk VM 1.6 GB RAM) |
+| `LIVE_STREAM_MAX_COMPAT_FFMPEG` | `2` | Batas maksimal proses FFmpeg fallback MJPEG (aman untuk CPU/RAM server saat akses non-HTTPS) |
 | `LIVE_STREAM_GRACE_CLOSE_MS` | `2000` | Jeda singkat (ms) sebelum memutus upstream WS setelah penonton terakhir keluar |
 | `LIVE_STREAM_STALL_TIMEOUT_MS` | `20000` | Batas idle (ms) tanpa frame dari MDVR sebelum stream ditutup otomatis |
 | `LOG_LEVEL` | `info` | Level log minimum (`debug`, `info`, `warn`, `error`) |
@@ -718,7 +724,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 13 berkas uji (51 skenario): klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, status ACC (`0x0200`), & login transport retry (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), zero-transcode Live Video/Audio proxy, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429 & guard `ACC ON` `409 Conflict` (`liveStreamManager.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 13 berkas uji (52 skenario): klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, status ACC (`0x0200`), & login transport retry (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), zero-transcode Live Video/Audio proxy, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429, guard `ACC ON` `409 Conflict`, multi-channel 16-stream/akun & `/api/live-stream/status` (`liveStreamManager.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 
@@ -782,8 +788,8 @@ Beberapa peningkatan strategis yang direkomendasikan untuk fase pengembangan ber
    - Saat ini `SessionManager` disimpan in-memory dan database menggunakan SQLite lokal (ideal untuk *single-server deployment*). Jika nanti butuh *load balancer* multi-node, pindahkan session ke **Redis** dan tabel `alarm_workflow` + `custom_maps` ke **PostgreSQL**, serta simpan file GeoTIFF/media di **S3 / MinIO**.
 2. **Notifikasi Eksternal Fatigue Escalation:**
    - Hubungkan trigger `computeFatigueEscalations()` di `server/index.js` ke webhook **WhatsApp / Telegram / Email** agar pengawas lapangan langsung menerima peringatan saat unit mengalami fatigue berulang (`#657`/`#673` ≥ 2× dalam 30 menit).
-3. **Pengembangan Lanjutan Live Video Streaming MDVR (Multi-Camera Grid & Intercom 2-Arah):**
-   - Live Video & Audio Streaming 1-channel zero-transcode WebCodecs (`wss://<host>:34011`) + auto-fallback MJPEG + guard `ACC ON` sudah aktif sejak **v2.11**. Tahap lanjutan opsional: tampilan *Multi-Channel 2×2 Grid* (dengan batas ketat kuota SIM) serta *Two-Way Voice Intercom* (`intercomPort: 34005`) bila diperlukan dispatcher.
+3. **Pengembangan Lanjutan Live Video Streaming MDVR (Intercom 2-Arah & Playback Rekaman MDVR):**
+   - Live Video & Audio Streaming zero-transcode WebCodecs (`wss://<host>:34011`) + auto-fallback MJPEG + guard `ACC ON` + menu **Streaming** multi-device hingga **16 grid (`4×4`)** & multi-channel per unit sudah aktif sejak **v2.11**. Tahap lanjutan opsional: *Two-Way Voice Intercom* (`intercomPort: 34005`) dan *Remote SD-Card Video Playback* bila diperlukan dispatcher.
 4. **Audit Trail & Role-Based Access Control (RBAC):**
    - Menambahkan tabel `audit_logs` untuk mencatat histori aksi dispatcher (siapa mengubah status, memvalidasi, atau menghapus custom map) serta pemisahan hak akses *Admin Site* (boleh upload/hapus GeoTIFF) vs *Dispatcher* (hanya melihat & toggle layer).
 5. **CI/CD Pipeline (GitHub Actions):**
