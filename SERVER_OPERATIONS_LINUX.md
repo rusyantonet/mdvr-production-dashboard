@@ -1,7 +1,8 @@
-# MineSafeDrive — Panduan Cek Service & Operasional Harian (Linux / PM2)
+# MineSafeDrive — Panduan Cek Service & Operasional Harian (Linux / PM2 / Nginx)
 
-> **Target Server:** `meitrack-dashboard` (Ubuntu 26.04.1 LTS di Proxmox VE — `203.80.15.7:4000`)  
-> **Process Manager:** PM2 (`minesafedrive`, mode `fork` 1 instance) + `systemd` (`pm2-presales`)  
+> **Target Server:** `meitrack-dashboard` (Ubuntu 26.04.1 LTS di Proxmox VE · `8 GiB RAM` · IP `203.80.15.7`)  
+> **Endpoint Publik:** **`https://dashboard.msd.snctechnologies.com`** (Nginx Reverse Proxy + Let's Encrypt HTTPS)  
+> **Process Manager:** PM2 (`minesafedrive`, mode `fork` 1 instance, `--max-memory-restart 2G`) + `systemd` (`pm2-presales`, `nginx`)  
 > **Direktori Aplikasi:** `/var/www/minesafedrive`  
 > **Dokumen Terkait:** [DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md) · [DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md) · [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md)
 
@@ -16,7 +17,7 @@ pm2 status
 Parameter yang wajib dipantau:
 - **`status`**: harus **`online`**
 - **`↺` (restarts)**: idealnya `0` atau rendah (jika terus bertambah, segera periksa error log di Bagian 3)
-- **`mem`**: normal di kisaran `30–300 MB` (PM2 dikonfigurasi auto-restart jika melewati `900 MB`)
+- **`mem`**: normal di kisaran `40–400 MB` (PM2 dikonfigurasi auto-restart jika melewati `2G`)
 
 Untuk melihat informasi lengkap (PID, path script, uptime, batas memori, lokasi file log):
 ```bash
@@ -25,33 +26,42 @@ pm2 show minesafedrive
 
 ---
 
-## 2. Cek Service Auto-Start `systemd` (Saat VM Reboot)
+## 2. Cek Service `systemd` (PM2 Auto-Start & Nginx HTTPS)
 
 ```bash
-sudo systemctl status pm2-presales
+sudo systemctl status pm2-presales --no-pager
+sudo systemctl status nginx --no-pager
 ```
 
-Pastikan tampil:
-- **`Loaded: loaded (...; enabled)`** → auto-start saat VM menyala kembali sudah aktif
-- **`Active: active (running)`** → daemon PM2 sedang berjalan normal
+Pastikan keduanya menampilkan:
+- **`Loaded: loaded (...; enabled)`** → auto-start saat VM reboot aktif
+- **`Active: active (running)`** → berjalan normal
 
-*(Tekan `q` untuk keluar dari tampilan status `systemctl`.)*
+Untuk mengecek validitas konfigurasi Nginx & masa berlaku sertifikat SSL Let's Encrypt:
+```bash
+sudo nginx -t
+sudo certbot certificates
+```
 
 ---
 
-## 3. Cek Log Aplikasi & Log Error
+## 3. Cek Log Aplikasi & Log Nginx
 
-- **50 baris log terakhir** (output & error, langsung kembali ke prompt):
+- **50 baris log terakhir aplikasi** (output & error):
   ```bash
   pm2 logs minesafedrive --lines 50 --nostream
   ```
-- **Khusus error log** (30 baris terakhir):
+- **Khusus error log aplikasi** (30 baris terakhir):
   ```bash
   pm2 logs minesafedrive --err --lines 30 --nostream
   ```
-- **Pantau log secara realtime** *(tekan `Ctrl + C` untuk keluar — aplikasi tetap berjalan di background)*:
+- **Pantau log aplikasi secara realtime** *(tekan `Ctrl + C` untuk keluar — aplikasi tetap hidup)*:
   ```bash
   pm2 logs minesafedrive
+  ```
+- **Error log Nginx** (bila terjadi `502 Bad Gateway` / kendala WebSocket / SSL):
+  ```bash
+  sudo tail -n 30 /var/log/nginx/error.log
   ```
 - **Catatan normal:** Peringatan `ExperimentalWarning: SQLite is an experimental feature` pada stderr Node.js v22 bersifat normal dan tidak memengaruhi stabilitas aplikasi.
 
@@ -59,35 +69,35 @@ Pastikan tampil:
 
 ## 4. Cek Port Listening & Firewall (UFW)
 
-- Pastikan aplikasi sedang mendengarkan pada port `4000`:
+- Pastikan Node.js mendengarkan di loopback `127.0.0.1:4000` dan Nginx di port `80` / `443`:
   ```bash
-  ss -tulpn | grep 4000
+  ss -tulpn | grep -E ':4000|:80 |:443 '
   ```
-- Pastikan aturan firewall mengizinkan akses SSH (`22`) dan aplikasi (`4000/tcp`):
+- Pastikan aturan firewall UFW hanya membuka `OpenSSH` (`22`) dan `Nginx Full` (`80`, `443`), sedangkan port `4000` tertutup dari internet:
   ```bash
   sudo ufw status
   ```
 
 ---
 
-## 5. Tes Respons Web & API Lokal dari Dalam VM
+## 5. Tes Respons Web, HTTPS & API
 
-- **Tes halaman utama dashboard (SPA)** — normalnya mengembalikan **`HTTP/1.1 200 OK`**:
+- **Tes endpoint publik HTTPS** — normalnya mengembalikan **`HTTP/2 200`**:
   ```bash
-  curl -I http://127.0.0.1:4000
+  curl -I https://dashboard.msd.snctechnologies.com
   ```
-- **Tes endpoint API BFF** — normalnya mengembalikan **`HTTP/1.1 401 Unauthorized`** (karena auth guard aktif dan request tanpa cookie sesi):
+- **Tes backend lokal langsung** — `/api/health` tanpa cookie mengembalikan `HTTP/1.1 401 Unauthorized` (tanda auth guard aktif):
   ```bash
   curl -i http://127.0.0.1:4000/api/health
   ```
-- **Tes diagnostik penuh (RAM, sesi aktif, SSE client, antrean FFmpeg, cache tile, Login Shield):**
-  Buka **`http://203.80.15.7:4000/api/health`** langsung di browser setelah login ke dashboard.
+- **Tes diagnostik penuh** (RAM, sesi aktif, SSE client, Live Stream aktif, antrean FFmpeg, cache tile, Login Shield):  
+  Buka **`https://dashboard.msd.snctechnologies.com/api/health`** langsung di browser setelah login ke dashboard.
 
 ---
 
 ## 6. Cek RAM, Swap, CPU & Sisa Disk
 
-> **Penting:** VM dev saat ini memiliki **1.6 GiB RAM (+ 2 GiB Swap)** dan **~23 GB disk kosong**, sehingga pemantauan resource berkala sangat dianjurkan.
+> **Catatan Resource:** VM memiliki **`8 GiB` RAM (+ `2 GiB` Swap)** dan partisi root `/` **`30 GB` (`~23 GB` bebas)** — pantau sisa disk secara berkala hingga disk diperbesar saat cutover production penuh.
 
 - **Pemakaian RAM & Swap:**
   ```bash
@@ -108,25 +118,27 @@ Pastikan tampil:
 
 ---
 
-## 7. Kontrol Service & Maintenance Rutin
+## 7. Kontrol Service & Update Rilis Rutin
 
 | Kebutuhan | Perintah |
 |---|---|
-| **Restart** (juga memuat perubahan `.env`) | `pm2 restart minesafedrive --update-env` |
-| **Hentikan** sementara | `pm2 stop minesafedrive` |
-| **Jalankan** kembali | `pm2 start minesafedrive` |
+| **Restart aplikasi** (memuat perubahan `.env`) | `pm2 restart minesafedrive --update-env` |
+| **Reload Nginx** (setelah ubah vhost) | `sudo nginx -t && sudo systemctl reload nginx` |
+| **Hentikan** aplikasi sementara | `pm2 stop minesafedrive` |
+| **Jalankan** aplikasi kembali | `pm2 start minesafedrive` |
 | **Simpan daftar proses PM2** (untuk boot) | `pm2 save` |
 | **Bersihkan file log PM2** jika mulai besar | `pm2 flush` |
 
 ### Prosedur Update Rilis Terbaru dari GitHub (`origin/main`)
+Service tidak perlu dihentikan terlebih dahulu — cukup jalankan dari `/var/www/minesafedrive`:
 ```bash
 cd /var/www/minesafedrive
 git pull origin main
 npm install
 npm --prefix web install
-NODE_OPTIONS="--max-old-space-size=1024" npm --prefix web run build
+npm --prefix web run build
 pm2 restart minesafedrive --update-env
-pm2 logs minesafedrive --lines 20 --nostream
+pm2 logs minesafedrive --lines 25 --nostream
 ```
 
 ---
@@ -135,8 +147,10 @@ pm2 logs minesafedrive --lines 20 --nostream
 
 | Gejala | Langkah Pengecekan | Solusi Cepat |
 |---|---|---|
-| Browser gagal membuka `http://203.80.15.7:4000` | Jalankan `pm2 status`, `ss -tulpn \| grep 4000`, dan `sudo ufw status` | Jika `stopped/errored`, cek `pm2 logs --err` lalu `pm2 restart minesafedrive`. Jika lokal OK tapi dari luar timeout, cek firewall UFW/router untuk port `4000`. |
-| Kolom `↺` (restarts) PM2 terus naik | Jalankan `pm2 logs minesafedrive --err --lines 50 --nostream` & `free -h` | Jika terkena limit memori, pastikan di `.env` terpasang `FFMPEG_MAX_CONCURRENT=1` dan `QUERY_CACHE_MAX_TOTAL_ALARMS=30000`, lalu restart dengan `--update-env`. |
+| Browser menampilkan `502 Bad Gateway` di `https://dashboard.msd.snctechnologies.com` | Jalankan `pm2 status` dan `ss -tulpn \| grep 4000` | Node.js BFF mati/restart: cek `pm2 logs minesafedrive --err` lalu jalankan `pm2 restart minesafedrive`. |
+| Domain tidak bisa diakses / timeout | Cek `sudo systemctl status nginx`, `sudo ufw status`, & `getent hosts dashboard.msd.snctechnologies.com` | Pastikan Nginx `active`, UFW mengizinkan `Nginx Full`, dan DNS mengarah ke `203.80.15.7`. |
+| Live Video WebSocket (`/api/live-stream/ws`) gagal terhubung | Cek `sudo tail -n 30 /var/log/nginx/error.log` & `pm2 logs minesafedrive` | Pastikan blok `location = /api/live-stream/ws` dengan header `Upgrade` & `Connection "upgrade"` aktif di `/etc/nginx/sites-available/minesafedrive`. |
+| Kolom `↺` (restarts) PM2 terus naik | Jalankan `pm2 logs minesafedrive --err --lines 50 --nostream` & `free -h` | Periksa error uncaught atau batas `--max-memory-restart 2G`. |
 | Login mengembalikan `502` / lambat | Tes koneksi upstream: `curl -Ik --max-time 5 https://msd.snctechnologies.com:37495` | Cek baris log `Auth upstream error` atau `MS06 login transient error` di `pm2 logs minesafedrive`. |
-| Disk `/` mendekati penuh (`> 85%`) | Cek `du -sh /var/www/minesafedrive/cache/* /home/presales/.pm2/logs` | Jalankan `pm2 flush` untuk mengosongkan log PM2, dan pastikan `MEDIA_CACHE_CLEANUP_ENABLED=true` pada fase dev. |
+| Disk `/` mendekati penuh (`> 85%`) | Cek `du -sh /var/www/minesafedrive/cache/* /home/presales/.pm2/logs` | Jalankan `pm2 flush` untuk mengosongkan log PM2, dan pastikan `MEDIA_CACHE_CLEANUP_ENABLED=true` selama masih di disk 30 GB. |
 | Video alarm `.avmsg` tidak bisa diputar | Cek `ffmpeg -version` & log error PM2 | Pastikan paket `ffmpeg` terpasang (`sudo apt install -y ffmpeg`) dan ruang disk masih mencukupi. |

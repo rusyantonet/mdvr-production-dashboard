@@ -13,6 +13,8 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
   - **Backend Capacity & Diagnostics (`server/config.js`, `server/liveStreamManager.js`, `server/routes/liveStreamRoutes.js`):** Menaikkan default kuota `LIVE_STREAM_MAX_PER_ACCOUNT=16`, `LIVE_STREAM_MAX_CONCURRENT=32`, `LIVE_STREAM_MAX_COMPAT_FFMPEG=2`; menambahkan kode error terstruktur (`ACC_OFF`, `OFFLINE`, `ACCOUNT_LIMIT_REACHED`, `GLOBAL_LIMIT_REACHED`, `COMPAT_LIMIT_REACHED`); serta memperkaya `GET /api/live-stream/status` (+ unit test baru di `tests/liveStreamManager.test.js`, total **52/52 PASS** across 13 suites).
 
 ### Changed
+- **Upgrade Infrastruktur Server Staging/Dev (`meitrack-dashboard` / `203.80.15.7`):** RAM VM ditingkatkan dari `1.6 GiB` → **`8 GiB`**, PM2 `--max-memory-restart 2G`, integrasi domain **`https://dashboard.msd.snctechnologies.com`** via **Nginx Reverse Proxy + Let's Encrypt HTTPS** (`HOST=127.0.0.1`, `LOGIN_TRUST_PROXY=true`, port `4000` ditutup di UFW), mengaktifkan penuh WebCodecs Zero-Transcode (16 grid + suara AAC-LC), PWA Install, & OS Notification; seluruh dokumen deployment (`DEPLOYMENT_PHASE_DEV.md`, `SERVER_OPERATIONS_LINUX.md`, `DEVELOPER_DOCUMENTATION.md`, `README.md`) diselaraskan.
+- **Penempatan Tombol Install App PWA (`App.tsx`):** Menghapus `PwaInstallButton` dari header dashboard utama sehingga tombol **Install App** hanya ditampilkan di halaman login (`LoginPage.tsx`) agar header operasional lebih ringkas.
 - **Penyederhanaan Kontrol Live Player (`LiveVideoModal.tsx`):** Menghapus countdown timer 5 menit (`+5m`) dan menyederhanakan label kualitas `SD · Hemat Kuota` menjadi **`SD`**.
 
 ### Fixed

@@ -90,7 +90,7 @@ mdvr-production-dashboard/
 ├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
-├── DEPLOYMENT_PHASE_DEV.md       # Laporan & panduan fase deployment dev/staging aktual di Proxmox VE (203.80.15.7:4000)
+├── DEPLOYMENT_PHASE_DEV.md       # Laporan & panduan fase deployment staging/dev aktual di Proxmox VE (https://dashboard.msd.snctechnologies.com · 8 GB RAM + Nginx HTTPS)
 ├── DEPLOYMENT_PRODUCTION.md      # Panduan step-by-step deployment production (Ubuntu LTS + PM2 + Nginx + HTTPS + Proxmox VE)
 ├── SERVER_OPERATIONS_LINUX.md    # Runbook cek service, monitoring PM2/systemd/UFW/disk, update rilis & troubleshooting di Linux
 ├── PRD.md                        # Product Requirements Document — spesifikasi lengkap produk & acceptance criteria baseline v2.10
@@ -353,7 +353,7 @@ mdvr-production-dashboard/
   - Dilengkapi **mobile audio unlock** otomatis pada sentuhan pertama user (`pointerdown`/`touchstart`/`keydown`) agar suara alarm berjalan lancar di Android Chrome & iOS Safari, serta preview suara + permintaan izin OS Notification saat tombol speaker diaktifkan.
 
 ### 4.10 Progressive Web App (PWA — Desktop & Mobile Installable)
-- Aplikasi **MineSafeDrive** dapat di-install layaknya aplikasi native di **Windows/macOS (Chrome/Edge)**, **Android (Chrome)**, dan **iOS (Safari → Add to Home Screen)** melalui tombol **Install App** (`PwaInstallButton.tsx`) di header maupun halaman login.
+- Aplikasi **MineSafeDrive** dapat di-install layaknya aplikasi native di **Windows/macOS (Chrome/Edge)**, **Android (Chrome)**, dan **iOS (Safari → Add to Home Screen)** melalui tombol **Install App** (`PwaInstallButton.tsx`) yang ditempatkan secara bersih **hanya pada halaman login** (`LoginPage.tsx`).
 - **Konfigurasi PWA:**
   - `web/public/manifest.webmanifest` (`name: "MineSafeDrive — Fleet Safety Command Center"`, `display: standalone`, ikon standard & maskable `192px` / `512px`, `apple-touch-icon.png`).
   - `web/public/sw.js` (`minesafedrive-shell-v2`) menerapkan **Network-First** untuk HTML navigasi, **Cache-First** untuk aset hashed `/assets/*` & `/icons/*`, handler `notificationclick` untuk memfokuskan/membuka jendela MineSafeDrive saat notifikasi OS diketuk, serta **secara ketat tidak pernah meng-intercept `/api/*` maupun `/sounds/*`** agar SSE realtime, autentikasi, media MDVR, tile GeoTIFF, dan custom audio selalu fresh.
@@ -740,7 +740,7 @@ Suite di folder `tests/` mencakup 13 berkas uji (52 skenario): klasifikasi 4 kat
 > Di production, manajemen retensi media sebaiknya mengikuti kebijakan audit keselamatan perusahaan (misal arsip ke Object Storage / S3 / MinIO atau retensi jangka panjang sesuai regulasi tambang).
 
 ### Checklist Keamanan & Operasional Production Lainnya
-> Untuk dokumentasi fase deployment development/staging saat ini di Proxmox VE (`203.80.15.7:4000`), lihat **[DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md)**. Untuk panduan cutover ke production (Ubuntu LTS + PM2 + Nginx + Let's Encrypt HTTPS), lihat **[DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md)** dan template siap pakai di folder [`deploy/`](./deploy/).
+> Untuk dokumentasi deployment staging/dev aktual saat ini di Proxmox VE (**`https://dashboard.msd.snctechnologies.com`**, 8 GB RAM + Nginx + Let's Encrypt HTTPS), lihat **[DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md)** dan runbook harian **[SERVER_OPERATIONS_LINUX.md](./SERVER_OPERATIONS_LINUX.md)**. Untuk panduan cutover ke production penuh, lihat **[DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md)** dan template siap pakai di folder [`deploy/`](./deploy/).
 
 - [ ] **HTTPS / Reverse Proxy & PWA:** Pasang Nginx / Caddy / Cloudflare Tunnel Named Route dengan sertifikat TLS valid di depan Node.js (`127.0.0.1:4000`). HTTPS sekaligus menjadi syarat agar fitur **Install App (PWA)** & Service Worker aktif di semua perangkat.
 - [ ] **Header `X-Forwarded-Proto` untuk Cookie `Secure`:** `buildSessionCookie()` sudah otomatis menyertakan flag `Secure` jika `req.socket.encrypted` atau header `x-forwarded-proto: https` terdeteksi — pastikan reverse proxy (Nginx/Caddy) mengirim `proxy_set_header X-Forwarded-Proto $scheme;`.

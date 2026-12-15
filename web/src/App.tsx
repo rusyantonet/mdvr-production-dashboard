@@ -24,7 +24,6 @@ import { FleetView } from './components/FleetView';
 import { LiveOperationsView } from './components/LiveOperationsView';
 import { LiveVideoModal } from './components/LiveVideoModal';
 import { LoginPage } from './components/LoginPage';
-import { PwaInstallButton } from './components/PwaInstallButton';
 import { ReportsView } from './components/ReportsView';
 import { SnapshotThumbnail } from './components/SnapshotThumbnail';
 import { StreamingView } from './components/streaming/StreamingView';
@@ -784,8 +783,6 @@ export function App() {
               <User className="w-3.5 h-3.5" />
               <span className="max-w-[110px] truncate">{user.userId}</span>
             </div>
-
-            <PwaInstallButton />
 
             <button
               onClick={handleForceSync}

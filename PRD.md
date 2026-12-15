@@ -188,7 +188,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 - **Custom Modern Dropdown (`SelectDropdown.tsx`):** Mengganti seluruh **16 `<select>` native** (Live Ops, Reports, Fleet, dan pemilih jam/menit kalender) dengan portal popover modern (`z-[55]`, `data-select-dropdown-portal="true"`), auto-flip vertikal & clamp horizontal, animasi halus, *active-state highlight* + quick-clear (`×`), dot warna & pill badge, indentasi hierarki akun, *built-in search* otomatis (≥ 8 opsi, tanpa memicu keyboard mobile), dan navigasi keyboard penuh.
 
 ### FR-12: Progressive Web App (PWA)
-- `manifest.webmanifest` (`display: standalone`, ikon standard & maskable `192`/`512`, `apple-touch-icon`), tombol **Install App** (`PwaInstallButton.tsx`) di header & login (termasuk panduan *Add to Home Screen* iOS Safari).
+- `manifest.webmanifest` (`display: standalone`, ikon standard & maskable `192`/`512`, `apple-touch-icon`), tombol **Install App** (`PwaInstallButton.tsx`) khusus di halaman login (termasuk panduan *Add to Home Screen* iOS Safari) agar header dashboard tetap ringkas.
 - Service Worker (`web/public/sw.js`) dengan strategi Network-First untuk HTML, Cache-First untuk aset statis hashed, handler `notificationclick`, serta **bypass ketat** untuk `/api/*` dan `/sounds/*` (dan header `no-cache, no-store` untuk `.webmanifest` & `sw.js`).
 
 ---
