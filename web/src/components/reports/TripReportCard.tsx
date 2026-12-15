@@ -9,6 +9,7 @@ import {
   Focus,
   Gauge,
   Navigation,
+  ParkingCircle,
   RefreshCw,
   Route,
   Zap,
@@ -35,6 +36,7 @@ type TripSortKey =
   | 'tripCount'
   | 'totalMileageKm'
   | 'drivingDurationSec'
+  | 'parkingDurationSec'
   | 'avgSpeedKmh'
   | 'maxSpeedKmh';
 
@@ -193,19 +195,23 @@ export function TripReportCard({
 
   const summary = tripReport?.summary;
   const devices = tripReport?.byDevice || [];
+  const drivingDevices = useMemo(
+    () => devices.filter((d) => d.tripCount > 0 || d.drivingDurationSec > 0),
+    [devices]
+  );
 
   const zoneCounts = useMemo(() => {
     let safe = 0;
     let normal = 0;
     let highSpeed = 0;
-    for (const d of devices) {
+    for (const d of drivingDevices) {
       const z = classifySafetyZone(computeEffectiveSpeed(d));
       if (z === 'safe') safe += 1;
       else if (z === 'normal') normal += 1;
       else highSpeed += 1;
     }
     return { safe, normal, highSpeed };
-  }, [devices]);
+  }, [drivingDevices]);
 
   const handleSort = (nextKey: TripSortKey) => {
     if (sortKey === nextKey) {
@@ -218,8 +224,10 @@ export function TripReportCard({
 
   const zoneFilteredDevices = useMemo<TripDeviceRow[]>(() => {
     if (safetyZoneFilter === 'all') return devices;
-    return devices.filter((d) => classifySafetyZone(computeEffectiveSpeed(d)) === safetyZoneFilter);
-  }, [devices, safetyZoneFilter]);
+    return drivingDevices.filter(
+      (d) => classifySafetyZone(computeEffectiveSpeed(d)) === safetyZoneFilter
+    );
+  }, [devices, drivingDevices, safetyZoneFilter]);
 
   const sortedDevices = useMemo<TripDeviceRow[]>(() => {
     const arr = [...zoneFilteredDevices];
@@ -236,12 +244,16 @@ export function TripReportCard({
   }, [zoneFilteredDevices, sortKey, sortDir]);
 
   const scatterMeta = useMemo(() => {
-    // 1. Terapkan scope tampilan grafik (memudahkan keterbacaan pada skala 100+ unit)
-    let scoped = zoneFilteredDevices;
+    // 1. Terapkan scope tampilan grafik (hanya unit yang berkendara agar unit 0-trip tidak menumpuk di 0,0)
+    const chartBase =
+      safetyZoneFilter === 'all' ? drivingDevices : zoneFilteredDevices;
+    let scoped = chartBase;
     if (chartScope === 'high_speed') {
-      scoped = devices.filter((d) => classifySafetyZone(computeEffectiveSpeed(d)) === 'high_speed');
+      scoped = drivingDevices.filter(
+        (d) => classifySafetyZone(computeEffectiveSpeed(d)) === 'high_speed'
+      );
     } else if (chartScope === 'top25') {
-      scoped = [...zoneFilteredDevices]
+      scoped = [...chartBase]
         .sort((a, b) => b.totalMileageKm - a.totalMileageKm)
         .slice(0, 25);
     }
@@ -327,7 +339,7 @@ export function TripReportCard({
         Boolean(r.segment)
     );
 
-    const hasOwnerGroups = devices.some((d) => Boolean(d.primaryOwner));
+    const hasOwnerGroups = drivingDevices.some((d) => Boolean(d.primaryOwner));
     const visiblePoints = scoped.length;
     const denseMode = visiblePoints > 30;
 
@@ -337,14 +349,14 @@ export function TripReportCard({
       yMax,
       referenceLines,
       visiblePoints,
-      totalPoints: devices.length,
+      totalPoints: drivingDevices.length,
       denseMode,
       hasExtremeOutlier,
       effectiveClamp,
       clampedCount,
       groupLegendTitle: hasOwnerGroups ? 'Akun Pemilik / Tim' : 'Jenis Armada',
     };
-  }, [devices, zoneFilteredDevices, chartScope, clampOutliers]);
+  }, [drivingDevices, zoneFilteredDevices, safetyZoneFilter, chartScope, clampOutliers]);
 
   const renderSortIcon = (key: TripSortKey) => {
     if (sortKey !== key) {
@@ -392,8 +404,8 @@ export function TripReportCard({
         </div>
       )}
 
-      {/* 5 Kartu KPI Ringkasan Trip Report */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      {/* 6 Kartu KPI Ringkasan Trip Report */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <div className="rounded-card bg-surface border border-line p-4 shadow-card">
           <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Trip Count</span>
@@ -403,7 +415,10 @@ export function TripReportCard({
             {(summary?.tripCount ?? 0).toLocaleString('id-ID')}
           </div>
           <div className="text-[11px] text-ink-secondary mt-1">
-            {summary?.deviceCount ?? 0} unit aktif berkendara
+            {summary?.deviceCount ?? 0} unit berkendara
+            {(summary?.parkedOnlyCount ?? 0) > 0
+              ? ` · ${summary?.parkedOnlyCount} parkir (0 trip)`
+              : ''}
           </div>
         </div>
 
@@ -432,10 +447,29 @@ export function TripReportCard({
           </div>
         </div>
 
+        <div
+          title="Estimasi waktu parkir / non-driving (Durasi Periode − Driving Duration) mencakup unit berkendara & unit aktif (online / sempat terlihat di periode) dengan 0 trip"
+          className="rounded-card bg-surface border border-line p-4 shadow-card"
+        >
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
+            <span>Parking Time</span>
+            <ParkingCircle className="w-4 h-4 text-warning" aria-hidden="true" />
+          </div>
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-warning mt-1.5">
+            {summary?.parkingDuration ?? '00:00:00'}
+          </div>
+          <div className="text-[11px] text-ink-secondary mt-1">
+            {formatHumanDuration(summary?.parkingDurationSec ?? 0)} · Utilisasi{' '}
+            <span className="font-mono font-semibold text-ink">
+              {(summary?.utilizationPct ?? 0).toFixed(1)}%
+            </span>
+          </div>
+        </div>
+
         <div className="rounded-card bg-surface border border-line p-4 shadow-card">
           <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Average Speed</span>
-            <Gauge className="w-4 h-4 text-warning" aria-hidden="true" />
+            <Gauge className="w-4 h-4 text-sky-500" aria-hidden="true" />
           </div>
           <div className="text-2xl font-extrabold font-mono tabular-nums text-ink mt-1.5">
             {(summary?.avgSpeedKmh ?? 0).toFixed(2)}
@@ -444,7 +478,7 @@ export function TripReportCard({
           <div className="text-[11px] text-ink-secondary mt-1">Rata-rata kecepatan armada</div>
         </div>
 
-        <div className="col-span-2 md:col-span-1 rounded-card bg-surface border border-line p-4 shadow-card">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
           <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Max Speed</span>
             <Zap className="w-4 h-4 text-critical" aria-hidden="true" />
@@ -784,8 +818,8 @@ export function TripReportCard({
               {safetyZoneFilter !== 'all' ? ` dari ${devices.length}` : ''} Unit)
             </h3>
             <p className="text-xs text-ink-secondary">
-              Ringkasan perjalanan armada: Trip Count, Total Mileage (km), Driving Duration, Average
-              Speed, dan Max Speed.
+              Ringkasan perjalanan armada: Trip Count, Total Mileage (km), Driving Duration,
+              Parking Time, Average Speed, dan Max Speed.
             </p>
           </div>
           <a
@@ -837,6 +871,18 @@ export function TripReportCard({
                     Driving Duration {renderSortIcon('drivingDurationSec')}
                   </button>
                 </th>
+                <th
+                  className="px-4 py-3 text-right"
+                  title="Estimasi waktu parkir / non-driving (Durasi Periode − Driving Duration)"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('parkingDurationSec')}
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
+                  >
+                    Parking Time {renderSortIcon('parkingDurationSec')}
+                  </button>
+                </th>
                 <th className="px-4 py-3 text-right">
                   <button
                     type="button"
@@ -860,7 +906,7 @@ export function TripReportCard({
             <tbody className="divide-y divide-line/80">
               {sortedDevices.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-ink-muted">
+                  <td colSpan={7} className="px-4 py-10 text-center text-ink-muted">
                     Tidak ada aktivitas perjalanan (trip) tercatat pada periode dan filter ini.
                   </td>
                 </tr>
@@ -887,6 +933,20 @@ export function TripReportCard({
                               {row.primaryOwner}
                             </span>
                           )}
+                          {row.tripCount === 0 && row.drivingDurationSec === 0 && (
+                            row.online ? (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-warning-soft text-warning border border-warning-line">
+                                Online · Parkir
+                              </span>
+                            ) : (
+                              <span
+                                title="Unit sempat aktif/terlihat pada periode laporan, saat ini offline (blank spot)"
+                                className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-surface-subtle text-ink-secondary border border-line"
+                              >
+                                Parkir · Blank Spot
+                              </span>
+                            )
+                          )}
                           {isFilteredUnit && (
                             <span className="no-print text-[10px] font-medium text-accent">
                               (Terpilih — klik untuk reset)
@@ -911,6 +971,13 @@ export function TripReportCard({
                           {formatHumanDuration(row.drivingDurationSec)}
                         </div>
                       </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-warning">
+                        <div>{row.parkingDuration ?? '00:00:00'}</div>
+                        <div className="text-[10px] text-ink-muted font-sans">
+                          {formatHumanDuration(row.parkingDurationSec ?? 0)} ·{' '}
+                          {(row.utilizationPct ?? 0).toFixed(1)}% aktif
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-secondary">
                         {row.avgSpeedKmh.toFixed(2)} km/h
                       </td>
@@ -926,7 +993,11 @@ export function TripReportCard({
               <tfoot className="bg-surface-subtle font-bold border-t-2 border-line text-ink">
                 <tr>
                   <td className="px-4 py-3">
-                    Total Armada ({summary.deviceCount} unit aktif)
+                    Total Armada ({devices.length} unit
+                    {(summary.parkedOnlyCount ?? 0) > 0
+                      ? ` · ${summary.deviceCount} bergerak, ${summary.parkedOnlyCount} parkir`
+                      : ' aktif'}
+                    )
                   </td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">
                     {summary.tripCount.toLocaleString('id-ID')}
@@ -936,6 +1007,9 @@ export function TripReportCard({
                   </td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">
                     {summary.drivingDuration}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono tabular-nums text-warning">
+                    {summary.parkingDuration ?? '00:00:00'}
                   </td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">
                     {summary.avgSpeedKmh.toFixed(2)} km/h

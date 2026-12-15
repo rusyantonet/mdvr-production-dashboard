@@ -343,6 +343,9 @@ export interface TripDeviceRow {
   totalMileageKm: number;
   drivingDurationSec: number;
   drivingDuration: string;
+  parkingDurationSec: number;
+  parkingDuration: string;
+  utilizationPct: number;
   avgSpeedKmh: number;
   maxSpeedKmh: number;
 }
@@ -355,10 +358,15 @@ export interface TripReportData {
   };
   summary: {
     deviceCount: number;
+    parkedOnlyCount?: number;
     tripCount: number;
     totalMileageKm: number;
+    periodDurationSec?: number;
     drivingDurationSec: number;
     drivingDuration: string;
+    parkingDurationSec: number;
+    parkingDuration: string;
+    utilizationPct: number;
     avgSpeedKmh: number;
     maxSpeedKmh: number;
   };

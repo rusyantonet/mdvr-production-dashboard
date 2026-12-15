@@ -585,6 +585,7 @@ class ProductionBridge extends EventEmitter {
       targetImeis = Array.from(this.trackerMap.keys());
     }
 
+    const periodDurationSec = Math.max(0, Math.round((toDate.getTime() - fromDate.getTime()) / 1000));
     const rangeMeta = {
       from: fromDate.toISOString(),
       to: toDate.toISOString(),
@@ -596,10 +597,15 @@ class ProductionBridge extends EventEmitter {
         range: rangeMeta,
         summary: {
           deviceCount: 0,
+          parkedOnlyCount: 0,
           tripCount: 0,
           totalMileageKm: 0,
+          periodDurationSec,
           drivingDurationSec: 0,
           drivingDuration: '00:00:00',
+          parkingDurationSec: 0,
+          parkingDuration: '00:00:00',
+          utilizationPct: 0,
           avgSpeedKmh: 0,
           maxSpeedKmh: 0,
         },
@@ -799,27 +805,94 @@ class ProductionBridge extends EventEmitter {
           });
         }
 
-        const byDevice = (rawReport.byDevice || [])
-          .map((row) => {
-            const dev = deviceByName.get(String(row.monitorObject || '').trim().toLowerCase()) || null;
-            const resolvedImei = dev?.imei || '';
-            const ownerMeta = resolvedImei ? this.ownerByImei.get(resolvedImei) : null;
-            return {
-              imei: resolvedImei,
-              trackerName: dev?.trackerName || row.monitorObject,
-              trackerType: dev?.trackerType || 'MD600',
-              online: Boolean(dev?.online),
-              ownerAccounts: dev?.ownerAccounts || (ownerMeta ? ownerMeta.ownerAccounts : []),
-              primaryOwner: dev?.primaryOwner || (ownerMeta ? ownerMeta.primaryOwner : ''),
-              tripCount: row.tripCount,
-              totalMileageKm: row.totalMileageKm,
-              drivingDurationSec: row.drivingDurationSec,
-              drivingDuration: row.drivingDuration,
-              avgSpeedKmh: row.avgSpeedKmh,
-              maxSpeedKmh: row.maxSpeedKmh,
-            };
-          })
-          .sort((a, b) => b.totalMileageKm - a.totalMileageKm || b.tripCount - a.tripCount);
+        const seenImeis = new Set();
+        const seenNames = new Set();
+        const byDevice = (rawReport.byDevice || []).map((row) => {
+          const normName = String(row.monitorObject || '').trim().toLowerCase();
+          const dev = deviceByName.get(normName) || null;
+          const resolvedImei = dev?.imei || '';
+          if (resolvedImei) seenImeis.add(resolvedImei);
+          if (normName) seenNames.add(normName);
+          const ownerMeta = resolvedImei ? this.ownerByImei.get(resolvedImei) : null;
+          const drivingSec = Math.max(0, Number(row.drivingDurationSec) || 0);
+          const parkingDurationSec = Math.max(0, periodDurationSec - drivingSec);
+          const utilizationPct =
+            periodDurationSec > 0
+              ? Number(Math.min(100, (drivingSec / periodDurationSec) * 100).toFixed(1))
+              : 0;
+          return {
+            imei: resolvedImei,
+            trackerName: dev?.trackerName || row.monitorObject,
+            trackerType: dev?.trackerType || 'MD600',
+            online: Boolean(dev?.online),
+            ownerAccounts: dev?.ownerAccounts || (ownerMeta ? ownerMeta.ownerAccounts : []),
+            primaryOwner: dev?.primaryOwner || (ownerMeta ? ownerMeta.primaryOwner : ''),
+            tripCount: row.tripCount,
+            totalMileageKm: row.totalMileageKm,
+            drivingDurationSec: drivingSec,
+            drivingDuration: row.drivingDuration,
+            parkingDurationSec,
+            parkingDuration: formatSecondsToHms(parkingDurationSec),
+            utilizationPct,
+            avgSpeedKmh: row.avgSpeedKmh,
+            maxSpeedKmh: row.maxSpeedKmh,
+          };
+        });
+
+        // Sertakan unit di cakupan query yang tidak memiliki trip (00:00:00 driving) jika:
+        // 1) sedang Online, ATAU
+        // 2) sempat terlihat/melapor (lastSeenAt) di dalam rentang [from, to] (tahan blank spot sinyal).
+        // Unit yang benar-benar offline di luar periode (mis. workshop/mati berhari-hari) tetap tidak disertakan.
+        const fromMs = fromDate.getTime();
+        const toMs = toDate.getTime();
+        let parkedOnlyCount = 0;
+        for (const targetImei of targetImeis) {
+          if (seenImeis.has(targetImei)) continue;
+          const dev = deviceByImei.get(targetImei);
+          if (!dev) continue;
+          const lastSeenMs = dev.lastSeenAt ? new Date(dev.lastSeenAt).getTime() : NaN;
+          const seenInPeriod =
+            Number.isFinite(lastSeenMs) && lastSeenMs >= fromMs && lastSeenMs <= toMs;
+          if (!dev.online && !seenInPeriod) continue;
+          const normDevName = String(dev.trackerName || '').trim().toLowerCase();
+          if (normDevName && seenNames.has(normDevName)) continue;
+          seenImeis.add(targetImei);
+          if (normDevName) seenNames.add(normDevName);
+          const ownerMeta = this.ownerByImei.get(targetImei) || null;
+          parkedOnlyCount += 1;
+          byDevice.push({
+            imei: targetImei,
+            trackerName: dev.trackerName || `MDVR-${targetImei.slice(-4)}`,
+            trackerType: dev.trackerType || 'MD600',
+            online: Boolean(dev.online),
+            ownerAccounts: dev.ownerAccounts || (ownerMeta ? ownerMeta.ownerAccounts : []),
+            primaryOwner: dev.primaryOwner || (ownerMeta ? ownerMeta.primaryOwner : ''),
+            tripCount: 0,
+            totalMileageKm: 0,
+            drivingDurationSec: 0,
+            drivingDuration: '00:00:00',
+            parkingDurationSec: periodDurationSec,
+            parkingDuration: formatSecondsToHms(periodDurationSec),
+            utilizationPct: 0,
+            avgSpeedKmh: 0,
+            maxSpeedKmh: 0,
+          });
+        }
+
+        byDevice.sort(
+          (a, b) =>
+            b.totalMileageKm - a.totalMileageKm ||
+            b.tripCount - a.tripCount ||
+            a.trackerName.localeCompare(b.trackerName)
+        );
+
+        const totalParkingDurationSec = byDevice.reduce((acc, d) => acc + d.parkingDurationSec, 0);
+        const totalPossibleSec = byDevice.length * periodDurationSec;
+        const fleetDrivingSec = Math.max(0, Number(rawReport.summary?.drivingDurationSec) || 0);
+        const fleetUtilizationPct =
+          totalPossibleSec > 0
+            ? Number(Math.min(100, (fleetDrivingSec / totalPossibleSec) * 100).toFixed(1))
+            : 0;
 
         const result = {
           range: {
@@ -827,7 +900,14 @@ class ProductionBridge extends EventEmitter {
             to: toDate.toISOString(),
             chunkCount: rawReport.chunkCount || 1,
           },
-          summary: rawReport.summary,
+          summary: {
+            ...rawReport.summary,
+            parkedOnlyCount,
+            periodDurationSec,
+            parkingDurationSec: totalParkingDurationSec,
+            parkingDuration: formatSecondsToHms(totalParkingDurationSec),
+            utilizationPct: fleetUtilizationPct,
+          },
           byDevice,
         };
 

@@ -4,6 +4,14 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.13.1] — 2026-12-15
+### Added
+- **KPI `Parking Time` & Persentase `Utilisasi %` pada Menu `Trip Report` (`server/productionBridge.js`, `server/reportsEngine.js`, `web/src/components/reports/TripReportCard.tsx`, `web/src/types.ts`):**
+  - Menghitung estimasi waktu parkir / non-driving (`Parking Time = Durasi Periode − Driving Duration`, clamped `>= 0`) beserta rasio `utilizationPct` (`Driving / Periode`) per unit dan agregat total armada secara konsisten di `ProductionBridge.fetchTripReportForRange()`, **termasuk otomatis menyertakan unit 0-trip yang sedang `Online` ATAU sempat terlihat (`lastSeenAt`) di dalam periode laporan** (tahan *blank spot* sinyal dengan badge `Online · Parkir` / `Parkir · Blank Spot`, tanpa mendistorsi bubble chart kecepatan & tetap menyaring unit `Offline` di luar periode).
+  - Menambahkan kartu KPI ke-6 **`Parking Time`** pada strip ringkasan Trip Report (6 kartu sejajar dengan tooltip definisi), kolom **`Parking Time`** yang dapat diurutkan (*sortable*) beserta sub-label `% aktif` & baris `Total Armada` pada tabel per unit, serta kolom **`Parking Time`** & **`Utilization (%)`** pada Export CSV Trip Report (+ unit test baru di `tests/tripReport.test.js`, **64/64 PASS**).
+
+---
+
 ## [2.13.0] — 2026-12-15
 ### Added
 - **Sub-Menu `Tracking History` (GPS Route Playback Maks. 24 Jam) di `Report & Analytics`:**

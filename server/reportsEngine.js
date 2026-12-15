@@ -88,6 +88,8 @@ function buildTripReportCsv(tripReport) {
     'Trip Count',
     'Total Mileage (km)',
     'Driving Duration',
+    'Parking Time',
+    'Utilization (%)',
     'Average Speed (km/h)',
     'Max Speed (km/h)',
   ];
@@ -104,6 +106,8 @@ function buildTripReportCsv(tripReport) {
         d.tripCount ?? 0,
         d.totalMileageKm ?? 0,
         d.drivingDuration || '00:00:00',
+        d.parkingDuration || '00:00:00',
+        d.utilizationPct ?? 0,
         d.avgSpeedKmh ?? 0,
         d.maxSpeedKmh ?? 0,
       ]

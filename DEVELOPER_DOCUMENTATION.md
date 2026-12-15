@@ -205,7 +205,7 @@ mdvr-production-dashboard/
             │   ├── SafetyScorecardTable.tsx     # Tabel interaktif Safety Scorecard Armada (badge risiko & klik filter unit)
             │   ├── DailyAlarmTrendCard.tsx      # LineChart Agregat Tren Alarm Harian (Total & Validasi / Per Kategori)
             │   ├── SpeedAnalyticsCard.tsx       # Average Speed Armada & Deteksi Overspeed (Per Unit / Tren Harian)
-            │   ├── TripReportCard.tsx           # Sub-tab Trip Report (5 KPI, Scatter/Bubble Chart Jarak vs Durasi + garis batas 35/50 km/h, tabel sortable, Export CSV)
+            │   ├── TripReportCard.tsx           # Sub-tab Trip Report (6 KPI termasuk Parking Time & Utilisasi %, Scatter/Bubble Chart Jarak vs Durasi + garis batas 35/50 km/h, tabel sortable + kolom Parking Time, Export CSV)
             │   ├── GeofenceReportCard.tsx       # Sub-tab GeoFence Report (4 KPI, BarChart aktivitas per area, tabel Unit x Area sortable, riwayat Masuk/Keluar + Google Maps, Export CSV)
             │   ├── HistoryPlaybackMap.tsx       # Peta Leaflet Route Playback (multi-layer Custom GeoTIFF, polyline zona kecepatan/solid, marker Start/End/Stop/Alarm, kendaraan terotasi)
             │   ├── TrackingHistoryCard.tsx      # Sub-tab Tracking History (explicit load via tombol "Tampilkan Tracking", maks. 24 jam: 5 KPI rute, kontrol playback 1x-16x + scrubber, telemetri ACC ON/OFF, grafik profil kecepatan sinkron, daftar Stop & Alarm Safety)
@@ -584,8 +584,8 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `POST` | `/api/alarms/bulk-validate` | Validasi massal True/False Alarm ke MS06 (8-worker pool) |
 | `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (mendukung filter `from`, `to`, `owner`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` & maks. 31 hari → `400`) |
 | `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV (termasuk kolom `Akun Pemilik` & `Jaringan / Signal` resmi MS06) |
-| `GET` | `/api/reports/trips` | Trip Report resmi armada (`summary` & `byDevice`) dengan filter `from`, `to`, `owner`, `imei`, IMEI batching, SQLite Completed-Day cache, auto-chunking (maks. 31 hari), & cache terbatas |
-| `GET` | `/api/reports/trips/export.csv` | Unduh Trip Report per unit dalam format CSV white-label (`minesafedrive-trip-report-*.csv`) |
+| `GET` | `/api/reports/trips` | Trip Report resmi armada (`summary` & `byDevice`, termasuk **Parking Time** = `Durasi Periode − Driving Duration`, **Utilisasi %**, & penyertaan unit 0-trip yang `Online` atau `lastSeenAt` dalam periode) dengan filter `from`, `to`, `owner`, `imei`, IMEI batching, SQLite Completed-Day cache, auto-chunking (maks. 31 hari), & cache terbatas |
+| `GET` | `/api/reports/trips/export.csv` | Unduh Trip Report per unit (termasuk kolom `Parking Time` & `Utilization (%)`) dalam format CSV white-label (`minesafedrive-trip-report-*.csv`) |
 | `GET` | `/api/reports/geofence` | GeoFence Report resmi armada (`summary`, `byArea`, `byDeviceArea`, `events[]`, & `areaOptions[]`) dengan filter `from`, `to`, `owner`, `imei`, `areaName`, IMEI batching, auto-chunking ≤ 6 hari (maks. 31 hari), & cache terbatas |
 | `GET` | `/api/reports/geofence/export.csv` | Unduh riwayat masuk/keluar GeoFence terfilter dalam format CSV white-label (`minesafedrive-geofence-report-*.csv`) |
 | `GET` | `/api/reports/history-track` | Tracking History (GPS Route Playback) per unit (`?imei=&from=&to=`, batas rentang ketat **maks. 24 jam**, kepemilikan IMEI `403`, pagination `endIndex + 1`, pin alarm safety ketat 4 kategori, & cache terbatas) |

@@ -289,13 +289,94 @@ test('tripReport: ProductionBridge.fetchTripReportForRange enforces 31d cap, ded
   assert.equal(upstreamCalls, 1);
   assert.equal(r1.byDevice[0].imei, '867934084050001');
   assert.deepEqual(r1.byDevice[0].ownerAccounts, ['amman', 'satnetcom']);
+  assert.equal(r1.byDevice[0].parkingDurationSec, 28185);
+  assert.equal(r1.byDevice[0].parkingDuration, '07:49:45');
+  assert.equal(r1.byDevice[0].utilizationPct, 34.8);
+  assert.equal(r1.summary.parkingDurationSec, 28185);
+  assert.equal(r1.summary.parkingDuration, '07:49:45');
+  assert.equal(r1.summary.utilizationPct, 34.8);
   assert.equal(r2.summary.tripCount, 10);
 
-  // Export CSV white-label
+  // Export CSV white-label (termasuk Parking Time & Utilization %)
   const csv = buildTripReportCsv(r1);
-  assert.ok(csv.includes('Unit,Akun Pemilik,IMEI,Trip Count,Total Mileage (km),Driving Duration,Average Speed (km/h),Max Speed (km/h)'));
-  assert.ok(csv.includes('BU089,amman; satnetcom,867934084050001,10,144.29,04:10:15,30.56,54'));
+  assert.ok(
+    csv.includes(
+      'Unit,Akun Pemilik,IMEI,Trip Count,Total Mileage (km),Driving Duration,Parking Time,Utilization (%),Average Speed (km/h),Max Speed (km/h)'
+    )
+  );
+  assert.ok(
+    csv.includes('BU089,amman; satnetcom,867934084050001,10,144.29,04:10:15,07:49:45,34.8,30.56,54')
+  );
   assert.equal(/ms06|meitrack/i.test(csv), false);
+});
+
+test('tripReport: includes Online and blank-spot (lastSeenInPeriod) 0-driving units in Parking Time without adding out-of-period Offline units', async () => {
+  const fakeClient = {
+    async getTripReport() {
+      return {
+        chunkCount: 1,
+        summary: {
+          deviceCount: 1,
+          tripCount: 4,
+          totalMileageKm: 80,
+          drivingDurationSec: 6 * 3600,
+          drivingDuration: '06:00:00',
+          avgSpeedKmh: 25,
+          maxSpeedKmh: 45,
+        },
+        byDevice: [
+          {
+            monitorObject: 'UNIT-DRIVE',
+            tripCount: 4,
+            totalMileageKm: 80,
+            drivingDurationSec: 6 * 3600,
+            drivingDuration: '06:00:00',
+            avgSpeedKmh: 25,
+            maxSpeedKmh: 45,
+          },
+        ],
+      };
+    },
+  };
+
+  const bridge = new ProductionBridge(fakeClient, null, {
+    maxReportRangeDays: 31,
+    queryCacheTtlMs: 60000,
+  });
+  bridge.trackerMap.set('111', { sn_imei_id: '111', tracker_name: 'UNIT-DRIVE' });
+  bridge.trackerMap.set('222', { sn_imei_id: '222', tracker_name: 'UNIT-ONLINE-PARKED' });
+  bridge.trackerMap.set('333', { sn_imei_id: '333', tracker_name: 'UNIT-BLANKSPOT' });
+  bridge.trackerMap.set('444', { sn_imei_id: '444', tracker_name: 'UNIT-OFFLINE-OLD' });
+  bridge.devices = [
+    { imei: '111', trackerName: 'UNIT-DRIVE', trackerType: 'MD600', online: true, lastSeenAt: '2026-12-15T11:55:00.000Z' },
+    { imei: '222', trackerName: 'UNIT-ONLINE-PARKED', trackerType: 'MD600', online: true, lastSeenAt: '2026-12-15T11:59:00.000Z' },
+    { imei: '333', trackerName: 'UNIT-BLANKSPOT', trackerType: 'MD600', online: false, lastSeenAt: '2026-12-15T06:30:00.000Z' },
+    { imei: '444', trackerName: 'UNIT-OFFLINE-OLD', trackerType: 'MD600', online: false, lastSeenAt: '2026-12-10T08:00:00.000Z' },
+  ];
+
+  // Periode 12 jam (43200s):
+  // - UNIT-DRIVE (6j driving, 6j parking)
+  // - UNIT-ONLINE-PARKED (0j driving, 12j parking)
+  // - UNIT-BLANKSPOT (offline saat ini, tapi lastSeenAt 06:30 di dalam periode -> 0j driving, 12j parking)
+  // - UNIT-OFFLINE-OLD (lastSeenAt 5 hari lalu di luar periode -> tidak disertakan)
+  // Total parking = 6 + 12 + 12 = 30j, Utilisasi armada = 6 / (3 * 12) = 16.7%
+  const rep = await bridge.fetchTripReportForRange({
+    from: '2026-12-15T00:00:00.000Z',
+    to: '2026-12-15T12:00:00.000Z',
+  });
+
+  assert.equal(rep.byDevice.length, 3);
+  assert.equal(rep.summary.deviceCount, 1);
+  assert.equal(rep.summary.parkedOnlyCount, 2);
+  assert.equal(rep.summary.parkingDurationSec, 30 * 3600);
+  assert.equal(rep.summary.parkingDuration, '30:00:00');
+  assert.equal(rep.summary.utilizationPct, 16.7);
+
+  const blankSpotRow = rep.byDevice.find((d) => d.imei === '333');
+  assert.ok(blankSpotRow);
+  assert.equal(blankSpotRow.online, false);
+  assert.equal(blankSpotRow.parkingDuration, '12:00:00');
+  assert.equal(rep.byDevice.find((d) => d.imei === '444'), undefined);
 });
 
 test('tripReport: Ms06Client.getTripReport uses compact limit and adaptively splits timed-out chunks', async () => {
