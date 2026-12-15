@@ -52,6 +52,7 @@ Meitrack MS06 Production Server (OpenAPI + Web API)
 - [DEPLOYMENT_PRODUCTION.md](./DEPLOYMENT_PRODUCTION.md) — Panduan deployment production langkah-demi-langkah (**Ubuntu LTS + Proxmox VE + PM2 + Nginx + Let's Encrypt HTTPS**) + template di [`deploy/`](./deploy/)
 - [PRD.md](./PRD.md) — *Product Requirements Document* (spesifikasi produk, *domain invariants*, `FR-01..FR-14`, `NFR-01..NFR-06`, & *Acceptance Criteria* baseline v2.13)
 - [design-system/minesafedrive/MASTER.md](./design-system/minesafedrive/MASTER.md) — *Design System Master* (token warna semantik, tipografi, kontras WCAG 2.2 AA, & checklist pra-rilis berbasis skill `.agents/skills/ui-ux-pro-max/`)
+- [DATA_DICTIONARY_AND_FORMULAS.md](./DATA_DICTIONARY_AND_FORMULAS.md) — Kamus Data, *Data Lineage*, & Rumus Perhitungan lengkap untuk setiap KPI, grafik, tabel, status, dan CSV di seluruh platform
 - [DEVELOPER_DOCUMENTATION.md](./DEVELOPER_DOCUMENTATION.md) — Dokumentasi handover teknis lengkap (arsitektur, ERD, referensi API, `.env`, checklist deployment, & sizing server)
 - [ARCHITECTURE_DECISIONS.md](./ARCHITECTURE_DECISIONS.md) — *Architecture Decision Records* (ADR-001 s.d. ADR-018: *reasoning* & *trade-off* keputusan teknis/operasional)
 - [CHANGELOG.md](./CHANGELOG.md) — Riwayat perubahan setiap rilis (*Keep a Changelog*)

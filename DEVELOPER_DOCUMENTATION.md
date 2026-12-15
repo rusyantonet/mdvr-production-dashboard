@@ -89,6 +89,7 @@ mdvr-production-dashboard/
 ├── AGENTS.md                     # Workspace rules & guardrail permanen proyek MineSafeDrive
 ├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
+├── DATA_DICTIONARY_AND_FORMULAS.md # Kamus data lengkap: sumber data mentah & rumus perhitungan setiap KPI/grafik/tabel/CSV
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
 ├── .agents/skills/ui-ux-pro-max/ # Skill lokal UI/UX Pro Max (SKILL.md, 194 palet/rules, React & Tailwind v4 stack guides)
 ├── design-system/minesafedrive/
