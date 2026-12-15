@@ -15,14 +15,14 @@ export function SafetyScorecardTable({
   return (
     <div
       id="sec-scorecard"
-      className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden print:overflow-visible shadow-xs"
+      className="scroll-mt-20 rounded-card bg-surface border border-line overflow-hidden print:overflow-visible shadow-card"
     >
-      <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+      <div className="px-5 py-4 border-b border-line flex items-center justify-between gap-2 flex-wrap">
         <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          <h3 className="text-sm font-bold text-ink">
             Safety Scorecard Armada ({devices.length} Unit)
           </h3>
-          <p className="no-print text-[11px] text-slate-500">
+          <p className="no-print text-[11px] text-ink-secondary">
             Klik baris unit untuk memfilter seluruh laporan ke unit tersebut
           </p>
         </div>
@@ -30,7 +30,7 @@ export function SafetyScorecardTable({
           <button
             type="button"
             onClick={() => onSelectImei('')}
-            className="no-print text-xs font-semibold text-sky-500 hover:underline cursor-pointer"
+            className="no-print text-xs font-semibold text-accent hover:underline cursor-pointer"
           >
             Tampilkan Semua Unit
           </button>
@@ -38,7 +38,7 @@ export function SafetyScorecardTable({
       </div>
       <div className="overflow-x-auto max-h-80 print:max-h-none print:overflow-visible">
         <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase sticky top-0 z-10 print:static">
+          <thead className="bg-surface-subtle text-ink-muted uppercase sticky top-0 z-10 print:static border-b border-line">
             <tr>
               <th className="px-4 py-3">Unit / IMEI</th>
               <th className="px-4 py-3">Status</th>
@@ -52,51 +52,51 @@ export function SafetyScorecardTable({
               <th className="px-4 py-3">Max Speed</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          <tbody className="divide-y divide-line/80">
             {devices.map((row) => {
               const isSelected = selectedImei === row.imei;
               const risk =
                 row.criticalAlarms >= 5 || row.totalAlarms >= 50
                   ? {
                       label: 'TINGGI',
-                      cls: 'bg-red-500/15 text-red-600 dark:text-red-300 border-red-500/30',
+                      cls: 'bg-critical-soft text-critical border-critical-line',
                     }
                   : row.criticalAlarms > 0 || row.totalAlarms >= 10
                   ? {
                       label: 'WASPADA',
-                      cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+                      cls: 'bg-warning-soft text-warning border-warning-line',
                     }
                   : {
                       label: 'AMAN',
-                      cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+                      cls: 'bg-live-soft text-live border-live-line',
                     };
               return (
                 <tr
                   key={row.imei}
                   onClick={() => onSelectImei(isSelected ? '' : row.imei)}
-                  className={`cursor-pointer transition print:break-inside-avoid ${
+                  className={`cursor-pointer transition-colors print:break-inside-avoid ${
                     isSelected
-                      ? 'bg-sky-50/80 dark:bg-sky-950/35'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      ? 'bg-accent-soft'
+                      : 'hover:bg-surface-subtle'
                   }`}
                 >
                   <td className="px-4 py-2.5">
-                    <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                    <div className="font-semibold text-ink flex items-center gap-1.5 flex-wrap">
                       <span>{row.trackerName}</span>
                       {row.primaryOwner && (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20">
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-accent-soft text-accent border border-accent-line">
                           {row.primaryOwner}
                         </span>
                       )}
                     </div>
-                    <div className="font-mono text-[10px] text-slate-500">{row.imei}</div>
+                    <div className="font-mono text-[10px] text-ink-muted">{row.imei}</div>
                   </td>
                   <td className="px-4 py-2.5">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
                         row.online
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-slate-500/15 text-slate-500'
+                          ? 'bg-live-soft text-live border-live-line'
+                          : 'bg-surface-subtle text-ink-muted border-line'
                       }`}
                     >
                       {row.online ? 'ONLINE' : 'OFFLINE'}
@@ -107,23 +107,23 @@ export function SafetyScorecardTable({
                       {risk.label}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 font-bold tabular-nums">{row.totalAlarms}</td>
-                  <td className="px-4 py-2.5 font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <td className="px-4 py-2.5 font-mono font-bold tabular-nums text-ink">{row.totalAlarms}</td>
+                  <td className="px-4 py-2.5 font-mono font-bold tabular-nums text-live">
                     {row.trueAlarms ?? 0}
                   </td>
-                  <td className="px-4 py-2.5 font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                  <td className="px-4 py-2.5 font-mono font-semibold tabular-nums text-ink-secondary">
                     {row.falseAlarms ?? 0}
                   </td>
-                  <td className="px-4 py-2.5 font-semibold tabular-nums text-red-500">
+                  <td className="px-4 py-2.5 font-mono font-semibold tabular-nums text-critical">
                     {row.criticalAlarms}
                   </td>
-                  <td className="px-4 py-2.5 font-semibold tabular-nums text-rose-500">
+                  <td className="px-4 py-2.5 font-mono font-semibold tabular-nums text-critical">
                     {row.openAlarms}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5 text-ink-secondary">
                     {row.topEvent !== '-' ? formatEventLabel(row.topEvent) : '-'}
                   </td>
-                  <td className="px-4 py-2.5 tabular-nums">{row.maxSpeedKmh} km/h</td>
+                  <td className="px-4 py-2.5 font-mono tabular-nums text-ink">{row.maxSpeedKmh} km/h</td>
                 </tr>
               );
             })}

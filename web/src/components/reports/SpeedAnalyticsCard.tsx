@@ -46,15 +46,15 @@ export function SpeedAnalyticsCard({
   return (
     <div
       id="sec-speed"
-      className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs"
+      className="scroll-mt-20 rounded-card bg-surface border border-line p-5 space-y-4 shadow-card"
     >
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Gauge className="w-4 h-4 text-sky-500" />
+          <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+            <Gauge className="w-4 h-4 text-accent" aria-hidden="true" />
             Average Speed Armada &amp; Deteksi Overspeed
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-secondary">
             Rata-rata &amp; puncak kecepatan seluruh unit dalam rentang periode terpilih; titik/bar
             merah menandai kejadian Overspeed
           </p>
@@ -62,17 +62,17 @@ export function SpeedAnalyticsCard({
 
         <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center gap-2 text-[11px] flex-wrap">
-            <span className="px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-700 dark:text-sky-300">
-              Avg Armada: <b className="font-mono">{speedAnalytics.fleetAvgSpeedKmh} km/h</b>
+            <span className="px-2.5 py-1 rounded-lg bg-accent-soft border border-accent-line text-accent">
+              Avg Armada: <b className="font-mono tabular-nums">{speedAnalytics.fleetAvgSpeedKmh} km/h</b>
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-300">
-              Max: <b className="font-mono">{speedAnalytics.fleetMaxSpeedKmh} km/h</b>
+            <span className="px-2.5 py-1 rounded-lg bg-warning-soft border border-warning-line text-warning">
+              Max: <b className="font-mono tabular-nums">{speedAnalytics.fleetMaxSpeedKmh} km/h</b>
             </span>
             <span
               className={`px-2.5 py-1 rounded-lg border font-semibold ${
                 speedAnalytics.totalOverspeedEvents > 0
-                  ? 'bg-red-500/15 border-red-500/35 text-red-600 dark:text-red-300'
-                  : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400'
+                  ? 'bg-critical-soft border-critical-line text-critical'
+                  : 'bg-live-soft border-live-line text-live'
               }`}
             >
               {speedAnalytics.totalOverspeedEvents > 0
@@ -81,25 +81,27 @@ export function SpeedAnalyticsCard({
             </span>
           </div>
 
-          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="inline-flex rounded-lg bg-surface-subtle p-0.5 border border-line text-xs">
             <button
               type="button"
+              aria-pressed={mode === 'unit'}
               onClick={() => onModeChange('unit')}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
                 mode === 'unit'
-                  ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-500'
+                  ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                  : 'text-ink-secondary hover:text-ink border border-transparent'
               }`}
             >
               Per Unit
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'daily'}
               onClick={() => onModeChange('daily')}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
                 mode === 'daily'
-                  ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-500'
+                  ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                  : 'text-ink-secondary hover:text-ink border border-transparent'
               }`}
             >
               Tren Harian
@@ -111,7 +113,7 @@ export function SpeedAnalyticsCard({
       <div className="h-72">
         {mode === 'unit' ? (
           speedByUnitData.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-xs text-slate-500">
+            <div className="h-full flex items-center justify-center text-xs text-ink-muted">
               Belum ada data kecepatan pada rentang periode ini.
             </div>
           ) : (
@@ -177,7 +179,7 @@ export function SpeedAnalyticsCard({
             </ResponsiveContainer>
           )
         ) : dailySpeedData.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-xs text-slate-500">
+          <div className="h-full flex items-center justify-center text-xs text-ink-muted">
             Belum ada data kecepatan harian pada rentang periode ini.
           </div>
         ) : (
@@ -257,14 +259,14 @@ export function SpeedAnalyticsCard({
       </div>
 
       {overspeedUnits.length > 0 && (
-        <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3.5 py-2.5 flex items-center gap-2 flex-wrap text-xs">
-          <span className="font-bold text-red-600 dark:text-red-300 inline-flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5" /> Unit Terdeteksi Overspeed:
+        <div className="rounded-control bg-critical-soft border border-critical-line px-3.5 py-2.5 flex items-center gap-2 flex-wrap text-xs">
+          <span className="font-bold text-critical inline-flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> Unit Terdeteksi Overspeed:
           </span>
           {overspeedUnits.map((u) => (
             <span
               key={u.imei}
-              className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 border border-red-500/30 text-[11px] font-semibold text-red-700 dark:text-red-300"
+              className="px-2 py-0.5 rounded-md bg-surface border border-critical-line text-[11px] font-semibold text-critical"
             >
               {u.trackerName}: {u.overspeedCount}x (maks {u.overspeedPeakKmh ?? u.maxSpeedKmh} km/h)
             </span>

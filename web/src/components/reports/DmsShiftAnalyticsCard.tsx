@@ -29,106 +29,106 @@ export function DmsShiftAnalyticsCard({
   return (
     <div
       id="sec-dms-shift"
-      className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs"
+      className="scroll-mt-20 rounded-card bg-surface border border-line p-5 space-y-5 shadow-card"
     >
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Clock className="w-4 h-4 text-rose-500" />
+          <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+            <Clock className="w-4 h-4 text-critical" aria-hidden="true" />
             Analitik Jam Rawan DMS &amp; Perbandingan Shift ({shiftAnalytics.timezoneLabel})
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-secondary">
             Pola pelanggaran 24 jam berdasarkan waktu lokal operasional untuk evaluasi jadwal shift
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-300 font-medium">
-            <Sun className="w-3 h-3" /> {shiftAnalytics.dayShiftLabel}
+        <div className="flex items-center gap-2 text-[11px] text-ink-secondary">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-warning-soft text-warning border border-warning-line font-medium">
+            <Sun className="w-3 h-3" aria-hidden="true" /> {shiftAnalytics.dayShiftLabel}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-medium">
-            <Moon className="w-3 h-3" /> {shiftAnalytics.nightShiftLabel}
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25 font-medium">
+            <Moon className="w-3 h-3" aria-hidden="true" /> {shiftAnalytics.nightShiftLabel}
           </span>
         </div>
       </div>
 
       {/* 3 Shift & Peak Insight Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-500/25 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-amber-700 dark:text-amber-300">
+        <div className="rounded-control bg-warning-soft/70 border border-warning-line p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-warning">
             <span className="inline-flex items-center gap-1.5">
-              <Sun className="w-4 h-4" /> Shift Siang
+              <Sun className="w-4 h-4" aria-hidden="true" /> Shift Siang
             </span>
-            <span className="font-mono">{shiftAnalytics.day.percentage}%</span>
+            <span className="font-mono tabular-nums">{shiftAnalytics.day.percentage}%</span>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white">
+            <span className="text-2xl font-mono font-bold tabular-nums text-ink">
               {shiftAnalytics.day.total}
             </span>
-            <span className="text-xs text-slate-500">alarm</span>
+            <span className="text-xs text-ink-secondary">alarm</span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-amber-200/70 dark:bg-slate-800 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-surface-elevated border border-line/60 overflow-hidden">
             <div
               className="h-full bg-amber-500 rounded-full"
               style={{ width: `${shiftAnalytics.day.percentage}%` }}
             />
           </div>
-          <div className="text-[11px] text-slate-600 dark:text-slate-400">
-            DMS: <b>{shiftAnalytics.day.fatigueCount}</b> · True:{' '}
-            <b className="text-emerald-600 dark:text-emerald-400">
+          <div className="text-[11px] text-ink-secondary">
+            DMS: <b className="text-ink">{shiftAnalytics.day.fatigueCount}</b> · True:{' '}
+            <b className="text-live">
               {shiftAnalytics.day.trueAlarms}
             </b>{' '}
-            · Critical: <b className="text-red-500">{shiftAnalytics.day.criticalAlarms}</b>
+            · Critical: <b className="text-critical">{shiftAnalytics.day.criticalAlarms}</b>
           </div>
         </div>
 
-        <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-500/30 p-4 space-y-2">
+        <div className="rounded-control bg-indigo-500/10 border border-indigo-500/30 p-4 space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-indigo-700 dark:text-indigo-300">
             <span className="inline-flex items-center gap-1.5">
-              <Moon className="w-4 h-4" /> Shift Malam
+              <Moon className="w-4 h-4" aria-hidden="true" /> Shift Malam
             </span>
-            <span className="font-mono">{shiftAnalytics.night.percentage}%</span>
+            <span className="font-mono tabular-nums">{shiftAnalytics.night.percentage}%</span>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white">
+            <span className="text-2xl font-mono font-bold tabular-nums text-ink">
               {shiftAnalytics.night.total}
             </span>
-            <span className="text-xs text-slate-500">alarm</span>
+            <span className="text-xs text-ink-secondary">alarm</span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-indigo-200/70 dark:bg-slate-800 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-surface-elevated border border-line/60 overflow-hidden">
             <div
               className="h-full bg-indigo-500 rounded-full"
               style={{ width: `${shiftAnalytics.night.percentage}%` }}
             />
           </div>
-          <div className="text-[11px] text-slate-600 dark:text-slate-400">
-            DMS: <b>{shiftAnalytics.night.fatigueCount}</b> · True:{' '}
-            <b className="text-emerald-600 dark:text-emerald-400">
+          <div className="text-[11px] text-ink-secondary">
+            DMS: <b className="text-ink">{shiftAnalytics.night.fatigueCount}</b> · True:{' '}
+            <b className="text-live">
               {shiftAnalytics.night.trueAlarms}
             </b>{' '}
-            · Critical: <b className="text-red-500">{shiftAnalytics.night.criticalAlarms}</b>
+            · Critical: <b className="text-critical">{shiftAnalytics.night.criticalAlarms}</b>
           </div>
         </div>
 
-        <div className="rounded-xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200/80 dark:border-rose-500/30 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-rose-700 dark:text-rose-300">
+        <div className="rounded-control bg-critical-soft border border-critical-line p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-critical">
             <span className="inline-flex items-center gap-1.5">
-              <Flame className="w-4 h-4" /> Jam Paling Rawan
+              <Flame className="w-4 h-4" aria-hidden="true" /> Jam Paling Rawan
             </span>
             {shiftAnalytics.peakFatigueHour && (
-              <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15">
+              <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-critical-soft border border-critical-line">
                 {shiftAnalytics.peakFatigueHour.shift === 'night' ? 'Shift Malam' : 'Shift Siang'}
               </span>
             )}
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-rose-600 dark:text-rose-400 font-mono">
+            <span className="text-2xl font-bold text-critical font-mono tabular-nums">
               {shiftAnalytics.peakFatigueHour
                 ? shiftAnalytics.peakFatigueHour.label
                 : shiftAnalytics.peakHour
                 ? shiftAnalytics.peakHour.label
                 : '-'}
             </span>
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-ink-secondary">
               {shiftAnalytics.peakFatigueHour
                 ? `${shiftAnalytics.peakFatigueHour.fatigueCount} insiden DMS`
                 : shiftAnalytics.peakHour
@@ -136,9 +136,9 @@ export function DmsShiftAnalyticsCard({
                 : 'Belum ada data'}
             </span>
           </div>
-          <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-1 border-t border-rose-200/60 dark:border-rose-500/20">
-            Zona Subuh (<b>{shiftAnalytics.drowsyWindow.label}</b>):{' '}
-            <b className="text-rose-600 dark:text-rose-400">
+          <div className="text-[11px] text-ink-secondary pt-1 border-t border-critical-line/60">
+            Zona Subuh (<b className="text-ink">{shiftAnalytics.drowsyWindow.label}</b>):{' '}
+            <b className="text-critical">
               {shiftAnalytics.drowsyWindow.fatigueCount}
             </b>{' '}
             DMS ({shiftAnalytics.drowsyWindow.fatigueSharePct}% dari total DMS)
@@ -148,13 +148,13 @@ export function DmsShiftAnalyticsCard({
 
       {/* 24-Hour Heatmap Strip */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-[11px] text-slate-500 flex-wrap gap-2">
-          <span className="font-semibold text-slate-700 dark:text-slate-300">
+        <div className="flex items-center justify-between text-[11px] text-ink-secondary flex-wrap gap-2">
+          <span className="font-semibold text-ink">
             Heatmap Intensitas 24 Jam (Arahkan kursor untuk detail per jam)
           </span>
           <div className="flex items-center gap-1.5">
             <span>Rendah</span>
-            <span className="w-3 h-3 rounded bg-slate-200 dark:bg-slate-800 inline-block" />
+            <span className="w-3 h-3 rounded bg-surface-subtle border border-line inline-block" />
             <span className="w-3 h-3 rounded bg-sky-500/30 inline-block" />
             <span className="w-3 h-3 rounded bg-amber-400 inline-block" />
             <span className="w-3 h-3 rounded bg-orange-500 inline-block" />

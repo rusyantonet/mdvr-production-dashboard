@@ -359,9 +359,9 @@ export function TripReportCard({
 
   if (error) {
     return (
-      <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-5 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-start gap-2.5 text-sm text-rose-700 dark:text-rose-200">
-          <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+      <div className="rounded-card bg-critical-soft border border-critical-line p-5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-start gap-2.5 text-sm text-critical">
+          <AlertTriangle className="w-5 h-5 text-critical shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <div className="font-bold">Gagal memuat Trip Report</div>
             <div className="text-xs opacity-90 mt-0.5">{error}</div>
@@ -370,9 +370,9 @@ export function TripReportCard({
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-critical-solid hover:opacity-90 text-white transition-opacity cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5" /> Coba Lagi
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Coba Lagi
         </button>
       </div>
     );
@@ -394,79 +394,79 @@ export function TripReportCard({
 
       {/* 5 Kartu KPI Ringkasan Trip Report */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Trip Count</span>
-            <Route className="w-4 h-4 text-sky-500" />
+            <Route className="w-4 h-4 text-accent" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-ink mt-1.5">
             {(summary?.tripCount ?? 0).toLocaleString('id-ID')}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-[11px] text-ink-secondary mt-1">
             {summary?.deviceCount ?? 0} unit aktif berkendara
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Total Mileage</span>
-            <Navigation className="w-4 h-4 text-emerald-500" />
+            <Navigation className="w-4 h-4 text-live" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-live mt-1.5">
             {formatMileage(summary?.totalMileageKm ?? 0)}
-            <span className="text-xs font-semibold text-slate-400 ml-1">km</span>
+            <span className="text-xs font-sans font-semibold text-ink-muted ml-1">km</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Akumulasi jarak tempuh</div>
+          <div className="text-[11px] text-ink-secondary mt-1">Akumulasi jarak tempuh</div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Driving Duration</span>
-            <Clock className="w-4 h-4 text-violet-500" />
+            <Clock className="w-4 h-4 text-violet-500" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-ink mt-1.5">
             {summary?.drivingDuration ?? '00:00:00'}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-[11px] text-ink-secondary mt-1">
             {formatHumanDuration(summary?.drivingDurationSec ?? 0)} total operasional
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Average Speed</span>
-            <Gauge className="w-4 h-4 text-amber-500" />
+            <Gauge className="w-4 h-4 text-warning" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-ink mt-1.5">
             {(summary?.avgSpeedKmh ?? 0).toFixed(2)}
-            <span className="text-xs font-semibold text-slate-400 ml-1">km/h</span>
+            <span className="text-xs font-sans font-semibold text-ink-muted ml-1">km/h</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Rata-rata kecepatan armada</div>
+          <div className="text-[11px] text-ink-secondary mt-1">Rata-rata kecepatan armada</div>
         </div>
 
-        <div className="col-span-2 md:col-span-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="col-span-2 md:col-span-1 rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Max Speed</span>
-            <Zap className="w-4 h-4 text-rose-500" />
+            <Zap className="w-4 h-4 text-critical" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-rose-600 dark:text-rose-400 mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-critical mt-1.5">
             {(summary?.maxSpeedKmh ?? 0).toFixed(1)}
-            <span className="text-xs font-semibold text-slate-400 ml-1">km/h</span>
+            <span className="text-xs font-sans font-semibold text-ink-muted ml-1">km/h</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Kecepatan puncak tercatat</div>
+          <div className="text-[11px] text-ink-secondary mt-1">Kecepatan puncak tercatat</div>
         </div>
       </div>
 
       {/* Scatter Plot / Bubble Chart: Perbandingan Jarak Tempuh (km) & Durasi Mengemudi (jam) */}
       {scatterMeta.totalPoints > 0 && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3 shadow-xs">
+        <div className="rounded-card bg-surface border border-line p-5 space-y-3 shadow-card">
           <div className="flex items-start justify-between flex-wrap gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Navigation className="w-4 h-4 text-emerald-500" />
+              <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Navigation className="w-4 h-4 text-live" aria-hidden="true" />
                 Perbandingan Jarak Tempuh (km) dan Durasi Mengemudi
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-ink-secondary mt-0.5">
                 Bubble chart keselamatan kecepatan armada · Sumbu X: Durasi (jam), Sumbu Y: Jarak
                 (km), Ukuran bubble: Jumlah Trip, Warna: {scatterMeta.groupLegendTitle}
               </p>
@@ -474,7 +474,7 @@ export function TripReportCard({
 
             {/* Kontrol Skala 100+ Unit: Scope Grafik + Anti-Distorsi Outlier */}
             <div className="no-print flex items-center gap-2 flex-wrap">
-              <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800 text-[11px]">
+              <div className="inline-flex rounded-lg bg-surface-subtle p-0.5 border border-line text-[11px]">
                 {(
                   [
                     ['all', `Semua (${zoneFilteredDevices.length})`],
@@ -485,14 +485,15 @@ export function TripReportCard({
                   <button
                     key={k}
                     type="button"
+                    aria-pressed={chartScope === k}
                     onClick={() => {
                       setChartScope(k);
                       if (k === 'high_speed') setSafetyZoneFilter('all');
                     }}
-                    className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                       chartScope === k
-                        ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                        ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                        : 'text-ink-secondary hover:text-ink border border-transparent'
                     }`}
                   >
                     {lbl}
@@ -503,15 +504,16 @@ export function TripReportCard({
               {scatterMeta.hasExtremeOutlier && (
                 <button
                   type="button"
+                  aria-pressed={scatterMeta.effectiveClamp}
                   onClick={() => setClampOutliers((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
                     scatterMeta.effectiveClamp
-                      ? 'bg-sky-500/15 border-sky-500/45 text-sky-700 dark:text-sky-300'
-                      : 'bg-slate-100 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-sky-500/40'
+                      ? 'bg-accent-soft border-accent-line text-accent'
+                      : 'bg-surface-subtle border-line text-ink-secondary hover:border-accent-line hover:text-ink'
                   }`}
                   title="Potong skala Y pada persentil atas agar 1 anomali jarak ekstrem tidak menghimpit unit normal"
                 >
-                  <Focus className="w-3.5 h-3.5" />
+                  <Focus className="w-3.5 h-3.5" aria-hidden="true" />
                   {scatterMeta.effectiveClamp ? 'Skala: Fokus Normal' : 'Fokus Armada Normal'}
                 </button>
               )}
@@ -581,7 +583,7 @@ export function TripReportCard({
               {SPEED_REF_LINES.map((ref) => (
                 <span
                   key={ref.speed}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-mono"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-surface-subtle border border-line text-ink-secondary font-mono"
                 >
                   <span
                     className="inline-block w-3.5 border-t-2 border-dashed"
@@ -595,7 +597,7 @@ export function TripReportCard({
 
           <div className="h-80">
             {scatterMeta.visiblePoints === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-500">
+              <div className="h-full flex items-center justify-center text-xs text-ink-muted">
                 Tidak ada unit pada zona kecepatan / cakupan grafik ini.
               </div>
             ) : (
@@ -751,17 +753,17 @@ export function TripReportCard({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-[11px] text-ink-secondary">
             <span>
-              <b className="text-emerald-600 dark:text-emerald-400">≤ 35 km/h:</b> Safe Driving ·{' '}
-              <b className="text-sky-600 dark:text-sky-400">35–50 km/h:</b> Normal ·{' '}
-              <b className="text-rose-600 dark:text-rose-400">≥ 50 km/h:</b> High Speed
+              <b className="text-live">≤ 35 km/h:</b> Safe Driving ·{' '}
+              <b className="text-accent">35–50 km/h:</b> Normal ·{' '}
+              <b className="text-critical">≥ 50 km/h:</b> High Speed
               (batas kecepatan tambang)
               {scatterMeta.effectiveClamp && scatterMeta.clampedCount > 0
                 ? ` · ${scatterMeta.clampedCount} outlier ekstrem ditandai di tepi atas`
                 : ''}
             </span>
-            <span className="text-[10px] opacity-80">
+            <span className="text-[10px] text-ink-muted">
               Menampilkan {scatterMeta.visiblePoints} dari {scatterMeta.totalPoints} unit · klik
               titik untuk filter unit
             </span>
@@ -772,16 +774,16 @@ export function TripReportCard({
       {/* Tabel Trip Report per Unit */}
       <div
         id="sec-trip-table"
-        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs"
+        className="rounded-card bg-surface border border-line overflow-hidden shadow-card"
       >
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+        <div className="p-4 border-b border-line flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Route className="w-4 h-4 text-sky-500" />
+            <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+              <Route className="w-4 h-4 text-accent" aria-hidden="true" />
               Trip Report per Unit ({sortedDevices.length}
               {safetyZoneFilter !== 'all' ? ` dari ${devices.length}` : ''} Unit)
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-secondary">
               Ringkasan perjalanan armada: Trip Count, Total Mileage (km), Driving Duration, Average
               Speed, dan Max Speed.
             </p>
@@ -789,21 +791,21 @@ export function TripReportCard({
           <a
             href={exportUrl}
             download
-            className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
+            className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Export Trip CSV
+            <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export Trip CSV
           </a>
         </div>
 
         <div className="overflow-x-auto max-h-[560px] overflow-y-auto print:max-h-none print:overflow-visible">
           <table className="w-full text-xs text-left">
-            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950 text-slate-500 uppercase text-[10px] border-b border-slate-200 dark:border-slate-800">
+            <thead className="sticky top-0 z-10 bg-surface-subtle text-ink-muted uppercase text-[10px] border-b border-line">
               <tr>
                 <th className="px-4 py-3">
                   <button
                     type="button"
                     onClick={() => handleSort('trackerName')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Unit {renderSortIcon('trackerName')}
                   </button>
@@ -812,7 +814,7 @@ export function TripReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('tripCount')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Trip Count {renderSortIcon('tripCount')}
                   </button>
@@ -821,7 +823,7 @@ export function TripReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('totalMileageKm')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Total Mileage (km) {renderSortIcon('totalMileageKm')}
                   </button>
@@ -830,7 +832,7 @@ export function TripReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('drivingDurationSec')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Driving Duration {renderSortIcon('drivingDurationSec')}
                   </button>
@@ -839,7 +841,7 @@ export function TripReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('avgSpeedKmh')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Average Speed {renderSortIcon('avgSpeedKmh')}
                   </button>
@@ -848,17 +850,17 @@ export function TripReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('maxSpeedKmh')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Max Speed {renderSortIcon('maxSpeedKmh')}
                   </button>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-line/80">
               {sortedDevices.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-10 text-center text-ink-muted">
                     Tidak ada aktivitas perjalanan (trip) tercatat pada periode dan filter ini.
                   </td>
                 </tr>
@@ -871,48 +873,48 @@ export function TripReportCard({
                     <tr
                       key={rowKey}
                       onClick={() => row.imei && onSelectImei(isFilteredUnit ? '' : row.imei)}
-                      className={`transition ${row.imei ? 'cursor-pointer' : ''} ${
+                      className={`transition-colors ${row.imei ? 'cursor-pointer' : ''} ${
                         isFilteredUnit
-                          ? 'bg-sky-500/10 dark:bg-sky-500/15'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          ? 'bg-accent-soft'
+                          : 'hover:bg-surface-subtle'
                       }`}
                     >
                       <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                        <div className="font-bold text-ink flex items-center gap-1.5 flex-wrap">
                           <span>{row.trackerName}</span>
                           {row.primaryOwner && (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20">
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-accent-soft text-accent border border-accent-line">
                               {row.primaryOwner}
                             </span>
                           )}
                           {isFilteredUnit && (
-                            <span className="no-print text-[10px] font-medium text-sky-600 dark:text-sky-400">
+                            <span className="no-print text-[10px] font-medium text-accent">
                               (Terpilih — klik untuk reset)
                             </span>
                           )}
                         </div>
                         {row.imei && (
-                          <div className="text-[10px] font-mono text-slate-400">
+                          <div className="text-[10px] font-mono text-ink-muted">
                             IMEI {row.imei}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-ink">
                         {row.tripCount.toLocaleString('id-ID')}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-live">
                         {formatMileage(row.totalMileageKm)} km
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-secondary">
                         <div>{row.drivingDuration}</div>
-                        <div className="text-[10px] text-slate-400 font-sans">
+                        <div className="text-[10px] text-ink-muted font-sans">
                           {formatHumanDuration(row.drivingDurationSec)}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-secondary">
                         {row.avgSpeedKmh.toFixed(2)} km/h
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-rose-600 dark:text-rose-400">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-critical">
                         {row.maxSpeedKmh.toFixed(1)} km/h
                       </td>
                     </tr>
@@ -921,7 +923,7 @@ export function TripReportCard({
               )}
             </tbody>
             {sortedDevices.length > 0 && summary && (
-              <tfoot className="bg-slate-50 dark:bg-slate-950 font-bold border-t-2 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+              <tfoot className="bg-surface-subtle font-bold border-t-2 border-line text-ink">
                 <tr>
                   <td className="px-4 py-3">
                     Total Armada ({summary.deviceCount} unit aktif)
@@ -929,7 +931,7 @@ export function TripReportCard({
                   <td className="px-4 py-3 text-right font-mono tabular-nums">
                     {summary.tripCount.toLocaleString('id-ID')}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <td className="px-4 py-3 text-right font-mono tabular-nums text-live">
                     {formatMileage(summary.totalMileageKm)} km
                   </td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums">
@@ -938,7 +940,7 @@ export function TripReportCard({
                   <td className="px-4 py-3 text-right font-mono tabular-nums">
                     {summary.avgSpeedKmh.toFixed(2)} km/h
                   </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                  <td className="px-4 py-3 text-right font-mono tabular-nums text-critical">
                     {summary.maxSpeedKmh.toFixed(1)} km/h
                   </td>
                 </tr>

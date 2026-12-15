@@ -116,15 +116,15 @@ export function StreamTileCard({
   return (
     <div
       ref={tileRef}
-      className={`rounded-xl bg-white dark:bg-slate-900 border overflow-hidden flex flex-col shadow-xs transition ${
+      className={`rounded-control bg-surface border overflow-hidden flex flex-col shadow-card transition-colors ${
         audioEnabled
-          ? 'border-sky-500/70 ring-1 ring-sky-500/30'
-          : 'border-slate-200 dark:border-slate-800'
+          ? 'border-accent-line ring-1 ring-accent/30'
+          : 'border-line'
       } ${hiddenByFocus ? 'hidden' : ''}`}
     >
       {/* Tile Header */}
       <div
-        className={`border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-1.5 bg-slate-50/90 dark:bg-slate-950/80 ${
+        className={`border-b border-line flex items-center justify-between gap-1.5 bg-surface-subtle ${
           compact ? 'px-2 py-1.5' : 'px-3 py-2'
         }`}
       >
@@ -132,27 +132,28 @@ export function StreamTileCard({
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               player.status === 'live'
-                ? 'bg-rose-500 animate-pulse'
+                ? 'bg-critical-solid msd-dot-critical animate-pulse'
                 : player.status === 'paused'
-                  ? 'bg-amber-500'
+                  ? 'bg-warning'
                   : player.status === 'error'
-                    ? 'bg-slate-400'
-                    : 'bg-sky-500 animate-pulse'
+                    ? 'bg-ink-muted/60'
+                    : 'bg-accent animate-pulse'
             }`}
+            aria-hidden="true"
           />
           <span
-            className={`font-extrabold text-slate-900 dark:text-white truncate ${
+            className={`font-extrabold text-ink truncate ${
               compact ? 'text-[11px]' : 'text-xs'
             }`}
             title={`${trackerName} (${slot.imei})`}
           >
             {trackerName}
           </span>
-          <span className="px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold shrink-0">
+          <span className="px-1.5 py-0.5 rounded bg-accent-solid text-white text-[10px] font-bold shrink-0">
             CH{slot.channel}
           </span>
           {!compact && device?.primaryOwner && (
-            <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-sky-500/12 text-sky-600 dark:text-sky-300 text-[10px] font-semibold truncate max-w-[110px]">
+            <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-accent-soft text-accent border border-accent-line text-[10px] font-semibold truncate max-w-[110px]">
               {device.primaryOwner}
             </span>
           )}
@@ -176,8 +177,8 @@ export function StreamTileCard({
             }
             className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-colors cursor-pointer ${
               slot.quality === 'main'
-                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35'
-                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                ? 'bg-warning-soft text-warning border border-warning-line'
+                : 'bg-live-soft text-live border border-live-line'
             }`}
           >
             {slot.quality === 'main' ? 'HD' : 'SD'}
@@ -212,10 +213,10 @@ export function StreamTileCard({
               }
               className={`p-1 rounded-md border transition-colors cursor-pointer ${
                 audioEnabled && !player.audioSuspended
-                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/40'
+                  ? 'bg-accent-soft text-accent border-accent-line'
                   : audioEnabled && player.audioSuspended
-                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/40 animate-pulse'
-                    : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-warning-soft text-warning border-warning-line animate-pulse'
+                    : 'bg-surface text-ink-secondary border-line hover:text-ink'
               }`}
             >
               {audioEnabled && !player.audioSuspended ? (
@@ -241,7 +242,7 @@ export function StreamTileCard({
             }
             aria-pressed={slot.paused}
             title={slot.paused ? 'Lanjutkan stream' : 'Jeda stream'}
-            className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="p-1 rounded-md bg-surface border border-line text-ink-secondary hover:text-ink hover:border-line-strong transition-colors cursor-pointer"
           >
             {slot.paused ? (
               <Play className="w-3 h-3" aria-hidden="true" />
@@ -258,7 +259,7 @@ export function StreamTileCard({
               onClick={() => player.takeSnapshot(trackerName)}
               aria-label={`Simpan snapshot PNG ${trackerName} CH${slot.channel}`}
               title="Simpan Snapshot PNG"
-              className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
+              className="p-1 rounded-md bg-surface border border-line text-ink-secondary hover:text-ink hover:border-line-strong disabled:opacity-40 transition-colors cursor-pointer"
             >
               <Camera className="w-3 h-3" aria-hidden="true" />
             </button>
@@ -275,10 +276,10 @@ export function StreamTileCard({
             }
             aria-pressed={isFocused}
             title={isFocused ? 'Kembali ke tampilan grid' : 'Fokus perbesar tile ini (1×1)'}
-            className={`p-1 rounded-md transition-colors cursor-pointer ${
+            className={`p-1 rounded-md border transition-colors cursor-pointer ${
               isFocused
-                ? 'bg-sky-600 text-white'
-                : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-accent-solid border-accent-line text-white'
+                : 'bg-surface border-line text-ink-secondary hover:text-ink hover:border-line-strong'
             }`}
           >
             {isFocused ? (
@@ -300,7 +301,7 @@ export function StreamTileCard({
               }
               aria-pressed={isFullscreen}
               title={isFullscreen ? 'Keluar Fullscreen' : 'Fullscreen'}
-              className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+              className="p-1 rounded-md bg-surface border border-line text-ink-secondary hover:text-ink hover:border-line-strong transition-colors cursor-pointer"
             >
               {isFullscreen ? (
                 <Minimize2 className="w-3 h-3" aria-hidden="true" />
@@ -316,7 +317,7 @@ export function StreamTileCard({
             onClick={() => onRemove(slot.id)}
             aria-label={`Tutup slot kamera ${trackerName} CH${slot.channel}`}
             title="Hentikan & tutup slot kamera"
-            className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+            className="p-1 rounded-md text-ink-muted hover:text-critical hover:bg-critical-soft transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -345,7 +346,7 @@ export function StreamTileCard({
 
       {/* Tile Footer: Channel switcher (non-compact / focused) + Live Telemetry */}
       <div
-        className={`border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/90 flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400 ${
+        className={`border-t border-line bg-surface-subtle flex items-center justify-between gap-2 text-ink-secondary ${
           compact ? 'px-2 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
         }`}
       >
@@ -366,12 +367,12 @@ export function StreamTileCard({
                         ? `CH${ch} sudah tampil di slot lain`
                         : `Pindah ke CH${ch}`
                     }
-                    className={`px-1.5 py-0.5 rounded font-sans text-[10px] font-bold transition ${
+                    className={`px-1.5 py-0.5 rounded font-sans text-[10px] font-bold transition-colors ${
                       isCurrent
-                        ? 'bg-sky-600 text-white'
+                        ? 'bg-accent-solid text-white'
                         : usedElsewhere
-                          ? 'text-slate-300 dark:text-slate-700 cursor-not-allowed'
-                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer'
+                          ? 'text-ink-muted/40 cursor-not-allowed'
+                          : 'text-ink-secondary hover:bg-surface hover:text-ink cursor-pointer'
                     }`}
                   >
                     {ch}
@@ -380,7 +381,7 @@ export function StreamTileCard({
               })}
             </div>
           ) : (
-            <span className="truncate font-sans text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+            <span className="truncate font-sans text-[10px] font-semibold text-ink-secondary">
               {player.mode === 'raw' ? formatCodecBadge(player.codecStr) : 'Compat 10fps'}
             </span>
           )}
@@ -397,7 +398,7 @@ export function StreamTileCard({
           {device && <span>{device.speedKmh} km/h</span>}
           {player.viewers > 1 && (
             <span
-              className="inline-flex items-center gap-0.5 text-sky-600 dark:text-sky-400 font-semibold"
+              className="inline-flex items-center gap-0.5 text-accent font-semibold"
               title="Stream ini dibagikan (1× kuota SIM)"
             >
               <Users className="w-3 h-3" />

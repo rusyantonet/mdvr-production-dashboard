@@ -141,9 +141,9 @@ export function GeofenceReportCard({
 
   if (error) {
     return (
-      <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-5 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-start gap-2.5 text-sm text-rose-700 dark:text-rose-200">
-          <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+      <div className="rounded-card bg-critical-soft border border-critical-line p-5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-start gap-2.5 text-sm text-critical">
+          <AlertTriangle className="w-5 h-5 text-critical shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <div className="font-bold">Gagal memuat GeoFence Report</div>
             <div className="text-xs opacity-90 mt-0.5">{error}</div>
@@ -152,9 +152,9 @@ export function GeofenceReportCard({
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-critical-solid hover:opacity-90 text-white transition-opacity cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5" /> Coba Lagi
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Coba Lagi
         </button>
       </div>
     );
@@ -177,48 +177,48 @@ export function GeofenceReportCard({
 
       {/* 4 Kartu KPI Ringkasan GeoFence */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Total Masuk / Keluar</span>
-            <LogIn className="w-4 h-4 text-violet-500" />
+            <LogIn className="w-4 h-4 text-violet-500" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-ink mt-1.5">
             {(summary?.totalEntriesExits ?? 0).toLocaleString('id-ID')}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Total kejadian GeoFence tercatat</div>
+          <div className="text-[11px] text-ink-secondary mt-1">Total kejadian GeoFence tercatat</div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Unit Terdeteksi</span>
-            <Truck className="w-4 h-4 text-sky-500" />
+            <Truck className="w-4 h-4 text-accent" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-sky-600 dark:text-sky-400 mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-accent mt-1.5">
             {(summary?.activeDeviceCount ?? 0).toLocaleString('id-ID')}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Armada keluar/masuk zona</div>
+          <div className="text-[11px] text-ink-secondary mt-1">Armada keluar/masuk zona</div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Area GeoFence Aktif</span>
-            <MapPinned className="w-4 h-4 text-emerald-500" />
+            <MapPinned className="w-4 h-4 text-live" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-live mt-1.5">
             {(summary?.areaCount ?? 0).toLocaleString('id-ID')}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Zona/area yang dikunjungi</div>
+          <div className="text-[11px] text-ink-secondary mt-1">Zona/area yang dikunjungi</div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-4 shadow-card">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
             <span>Total Durasi di Area</span>
-            <Clock className="w-4 h-4 text-amber-500" />
+            <Clock className="w-4 h-4 text-warning" aria-hidden="true" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-ink mt-1.5">
             {summary?.totalStopDuration ?? '00:00:00'}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-[11px] text-ink-secondary mt-1">
             {formatHumanDuration(summary?.totalStopDurationSec ?? 0)} akumulasi durasi zona
           </div>
         </div>
@@ -226,14 +226,14 @@ export function GeofenceReportCard({
 
       {/* Grafik Aktivitas per Area GeoFence */}
       {areaChartData.length > 0 && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
+        <div className="rounded-card bg-surface border border-line p-5 shadow-card space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Layers className="w-4 h-4 text-violet-500" />
+              <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Layers className="w-4 h-4 text-violet-500" aria-hidden="true" />
                 Aktivitas Masuk / Keluar per Area GeoFence
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ink-secondary">
                 Klik nama/batang area untuk memfilter laporan pada area tersebut (hingga 12 area
                 terbanyak)
               </p>
@@ -242,7 +242,7 @@ export function GeofenceReportCard({
               <button
                 type="button"
                 onClick={() => onSelectAreaName('')}
-                className="no-print text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                className="no-print text-xs font-semibold text-accent hover:underline cursor-pointer"
               >
                 Reset Filter Area ({selectedAreaName})
               </button>
@@ -302,36 +302,36 @@ export function GeofenceReportCard({
       {/* Tabel 1: Ringkasan Unit x Area GeoFence (InOutArea.SumDetail) */}
       <div
         id="sec-geofence-summary"
-        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs"
+        className="rounded-card bg-surface border border-line overflow-hidden shadow-card"
       >
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+        <div className="p-4 border-b border-line flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <MapPinned className="w-4 h-4 text-violet-500" />
+            <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+              <MapPinned className="w-4 h-4 text-violet-500" aria-hidden="true" />
               Ringkasan per Unit &amp; Area GeoFence ({sortedSummaryRows.length} Baris)
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-secondary">
               Akumulasi frekuensi masuk/keluar dan total durasi di dalam area per unit.
             </p>
           </div>
           <a
             href={exportUrl}
             download
-            className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
+            className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Export GeoFence CSV
+            <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export GeoFence CSV
           </a>
         </div>
 
         <div className="overflow-x-auto max-h-88 overflow-y-auto print:max-h-none print:overflow-visible">
           <table className="w-full text-xs text-left">
-            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950 text-slate-500 uppercase text-[10px] border-b border-slate-200 dark:border-slate-800">
+            <thead className="sticky top-0 z-10 bg-surface-subtle text-ink-muted uppercase text-[10px] border-b border-line">
               <tr>
                 <th className="px-4 py-3">
                   <button
                     type="button"
                     onClick={() => handleSort('trackerName')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Unit {renderSortIcon('trackerName')}
                   </button>
@@ -340,7 +340,7 @@ export function GeofenceReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('areaName')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Area GeoFence {renderSortIcon('areaName')}
                   </button>
@@ -350,7 +350,7 @@ export function GeofenceReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('entryExitCount')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Masuk / Keluar {renderSortIcon('entryExitCount')}
                   </button>
@@ -359,17 +359,17 @@ export function GeofenceReportCard({
                   <button
                     type="button"
                     onClick={() => handleSort('stopDurationSec')}
-                    className="font-bold uppercase hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    className="font-bold uppercase hover:text-ink cursor-pointer"
                   >
                     Total Durasi di Area {renderSortIcon('stopDurationSec')}
                   </button>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-line/80">
               {sortedSummaryRows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={5} className="px-4 py-10 text-center text-ink-muted">
                     Tidak ada aktivitas masuk/keluar GeoFence tercatat pada periode dan filter ini.
                   </td>
                 </tr>
@@ -380,32 +380,32 @@ export function GeofenceReportCard({
                   return (
                     <tr
                       key={key}
-                      className={`transition ${
+                      className={`transition-colors ${
                         isFilteredUnit
-                          ? 'bg-sky-500/10 dark:bg-sky-500/15'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          ? 'bg-accent-soft'
+                          : 'hover:bg-surface-subtle'
                       }`}
                     >
                       <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                        <div className="font-bold text-ink flex items-center gap-1.5 flex-wrap">
                           <button
                             type="button"
                             onClick={() =>
                               row.imei && onSelectImei(isFilteredUnit ? '' : row.imei)
                             }
-                            className="hover:text-sky-500 cursor-pointer text-left"
+                            className="hover:text-accent cursor-pointer text-left"
                             title={row.imei ? 'Klik untuk filter unit ini' : undefined}
                           >
                             {row.trackerName}
                           </button>
                           {row.primaryOwner && (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20">
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-accent-soft text-accent border border-accent-line">
                               {row.primaryOwner}
                             </span>
                           )}
                         </div>
                         {row.imei && (
-                          <div className="text-[10px] font-mono text-slate-400">
+                          <div className="text-[10px] font-mono text-ink-muted">
                             IMEI {row.imei}
                           </div>
                         )}
@@ -425,16 +425,16 @@ export function GeofenceReportCard({
                         </button>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-surface-subtle border border-line text-ink-secondary">
                           {row.areaType}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-ink">
                         {row.entryExitCount.toLocaleString('id-ID')}x
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-secondary">
                         <div>{row.stopDuration}</div>
-                        <div className="text-[10px] text-slate-400 font-sans">
+                        <div className="text-[10px] text-ink-muted font-sans">
                           {formatHumanDuration(row.stopDurationSec)}
                         </div>
                       </td>
@@ -450,15 +450,15 @@ export function GeofenceReportCard({
       {/* Tabel 2: Log Kronologis Masuk & Keluar GeoFence (InOutArea.Detail) */}
       <div
         id="sec-geofence-events"
-        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs"
+        className="rounded-card bg-surface border border-line overflow-hidden shadow-card"
       >
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+        <div className="p-4 border-b border-line flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <LogIn className="w-4 h-4 text-sky-500" />
+            <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+              <LogIn className="w-4 h-4 text-accent" aria-hidden="true" />
               Log Masuk &amp; Keluar GeoFence ({events.length.toLocaleString('id-ID')} Kejadian)
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-secondary">
               Riwayat kronologis waktu masuk, waktu keluar, durasi di dalam area, dan titik koordinat
               GPS.
             </p>
@@ -469,18 +469,18 @@ export function GeofenceReportCard({
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setEventPage((p) => Math.max(1, p - 1))}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line text-ink hover:border-line-strong disabled:opacity-40 transition-colors cursor-pointer"
               >
                 Prev
               </button>
-              <span className="font-mono text-slate-500">
+              <span className="font-mono text-ink-secondary">
                 Hal {safePage} / {totalEventPages}
               </span>
               <button
                 type="button"
                 disabled={safePage >= totalEventPages}
                 onClick={() => setEventPage((p) => Math.min(totalEventPages, p + 1))}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line text-ink hover:border-line-strong disabled:opacity-40 transition-colors cursor-pointer"
               >
                 Next
               </button>
@@ -490,7 +490,7 @@ export function GeofenceReportCard({
 
         <div className="overflow-x-auto max-h-[520px] overflow-y-auto print:max-h-none print:overflow-visible">
           <table className="w-full text-xs text-left">
-            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950 text-slate-500 uppercase text-[10px] border-b border-slate-200 dark:border-slate-800">
+            <thead className="sticky top-0 z-10 bg-surface-subtle text-ink-muted uppercase text-[10px] border-b border-line">
               <tr>
                 <th className="px-4 py-3">Unit</th>
                 <th className="px-4 py-3">Area GeoFence</th>
@@ -500,10 +500,10 @@ export function GeofenceReportCard({
                 <th className="px-4 py-3 no-print">Lokasi GPS</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-line/80">
               {pagedEvents.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-10 text-center text-ink-muted">
                     Belum ada log masuk/keluar GeoFence pada rentang waktu ini.
                   </td>
                 </tr>
@@ -514,13 +514,13 @@ export function GeofenceReportCard({
                   return (
                     <tr
                       key={`${ev.imei || ev.trackerName}-${ev.areaName}-${ev.inTime}-${idx}`}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      className="hover:bg-surface-subtle transition-colors"
                     >
                       <td className="px-4 py-2.5">
-                        <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                        <div className="font-bold text-ink flex items-center gap-1.5 flex-wrap">
                           <span>{ev.trackerName}</span>
                           {ev.primaryOwner && (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20">
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-accent-soft text-accent border border-accent-line">
                               {ev.primaryOwner}
                             </span>
                           )}
@@ -530,15 +530,15 @@ export function GeofenceReportCard({
                         <div className="font-semibold text-violet-600 dark:text-violet-300">
                           {ev.areaName}
                         </div>
-                        <div className="text-[10px] text-slate-400">{ev.areaType}</div>
+                        <div className="text-[10px] text-ink-muted">{ev.areaType}</div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-300 font-medium">
+                      <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap text-live font-medium">
                         {ev.inTime || '-'}
                       </td>
-                      <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap text-amber-700 dark:text-amber-300 font-medium">
+                      <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap text-warning font-medium">
                         {ev.outTime || '-'}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-800 dark:text-slate-100">
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-ink">
                         {ev.stopDuration}
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap no-print">
@@ -548,27 +548,27 @@ export function GeofenceReportCard({
                               href={inUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
+                              className="inline-flex items-center gap-0.5 text-live hover:underline font-medium"
                             >
-                              <MapPin className="w-3 h-3" /> Masuk
-                              <ExternalLink className="w-2.5 h-2.5" />
+                              <MapPin className="w-3 h-3" aria-hidden="true" /> Masuk
+                              <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                             </a>
                           ) : (
-                            <span className="text-slate-400">-</span>
+                            <span className="text-ink-muted">-</span>
                           )}
-                          <span className="text-slate-400">·</span>
+                          <span className="text-ink-muted">·</span>
                           {outUrl ? (
                             <a
                               href={outUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400 hover:underline font-medium"
+                              className="inline-flex items-center gap-0.5 text-warning hover:underline font-medium"
                             >
-                              <MapPin className="w-3 h-3" /> Keluar
-                              <ExternalLink className="w-2.5 h-2.5" />
+                              <MapPin className="w-3 h-3" aria-hidden="true" /> Keluar
+                              <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                             </a>
                           ) : (
-                            <span className="text-slate-400">-</span>
+                            <span className="text-ink-muted">-</span>
                           )}
                         </div>
                       </td>

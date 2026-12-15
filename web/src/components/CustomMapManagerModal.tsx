@@ -211,24 +211,29 @@ export function CustomMapManagerModal({
   const activeCount = layers.filter((l) => l.enabled).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Kelola Custom GeoTIFF Map Layers"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-xs p-4"
+    >
       <div
         className="fixed inset-0"
         onClick={() => !uploading && onClose()}
         aria-hidden="true"
       />
-      <div className="animate-modal-in relative z-10 w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+      <div className="animate-modal-in relative z-10 w-full max-w-2xl max-h-[88vh] flex flex-col rounded-modal bg-surface border border-line shadow-modal overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-5 py-4 border-b border-line flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-sky-500/15 text-sky-500 border border-sky-500/30 shrink-0">
-              <Layers className="w-4 h-4" />
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-control bg-accent-soft text-accent border border-accent-line shrink-0">
+              <Layers className="w-4 h-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                Custom GeoTIFF Map Layers · Akun <span className="text-sky-500">{userId}</span>
+              <h3 className="text-sm font-bold text-ink truncate">
+                Custom GeoTIFF Map Layers · Akun <span className="text-accent">{userId}</span>
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-ink-secondary">
                 Layer yang diaktifkan otomatis terload setiap kali akun ini login ({activeCount}/{layers.length} aktif)
               </p>
             </div>
@@ -237,9 +242,10 @@ export function CustomMapManagerModal({
             type="button"
             disabled={uploading}
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer disabled:opacity-40"
+            aria-label="Tutup pengelola custom map"
+            className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors cursor-pointer disabled:opacity-40"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -259,20 +265,20 @@ export function CustomMapManagerModal({
               const f = e.dataTransfer.files?.[0] || null;
               if (f) handlePickFile(f);
             }}
-            className={`rounded-xl border-2 border-dashed p-4 space-y-3 transition ${
+            className={`rounded-control border-2 border-dashed p-4 space-y-3 transition-colors ${
               dragging
-                ? 'border-sky-500 bg-sky-500/10'
-                : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60'
+                ? 'border-accent-line bg-accent-soft'
+                : 'border-line-strong bg-surface-subtle'
             }`}
           >
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
-                <Upload className="w-4 h-4 text-sky-500" />
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                <Upload className="w-4 h-4 text-accent" aria-hidden="true" />
+                <span className="text-xs font-bold text-ink">
                   {dragging ? 'Lepaskan file GeoTIFF di sini...' : 'Seret & Lepas atau Pilih File (.tif / .tiff / .geotiff)'}
                 </span>
               </div>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-[10px] text-ink-muted">
                 Chunked upload 8 MB · Mendukung Optimized GeoTIFF / COG hingga 2 GB
               </span>
             </div>
@@ -285,7 +291,7 @@ export function CustomMapManagerModal({
                   accept=".tif,.tiff,.geotiff,.gtiff,image/tiff"
                   disabled={uploading}
                   onChange={(e) => handlePickFile(e.target.files?.[0] || null)}
-                  className="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-sky-500/15 file:text-sky-600 dark:file:text-sky-300 hover:file:bg-sky-500/25 cursor-pointer"
+                  className="block w-full text-xs text-ink-secondary file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-accent-soft file:text-accent hover:file:opacity-90 cursor-pointer"
                 />
               </div>
               <div className="sm:col-span-4">
@@ -295,7 +301,7 @@ export function CustomMapManagerModal({
                   disabled={uploading}
                   onChange={(e) => setLayerName(e.target.value)}
                   placeholder="Nama layer (mis. Pit Utara)"
-                  className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                  className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-surface border border-line text-ink placeholder:text-ink-muted focus:border-accent-line"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -303,24 +309,24 @@ export function CustomMapManagerModal({
                   type="button"
                   disabled={!selectedFile || uploading}
                   onClick={handleUpload}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-40 cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent-solid hover:bg-accent-hover text-white disabled:opacity-40 transition-colors cursor-pointer"
                 >
-                  {uploading ? <InlineButtonLoader color="#ffffff" size="xs" /> : <Upload className="w-3.5 h-3.5" />}
+                  {uploading ? <InlineButtonLoader color="#ffffff" size="xs" /> : <Upload className="w-3.5 h-3.5" aria-hidden="true" />}
                   Upload
                 </button>
               </div>
             </div>
 
             {selectedFile && !uploading && (
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                File dipilih: <b className="text-slate-700 dark:text-slate-200">{selectedFile.name}</b> ({formatBytes(selectedFile.size)})
+              <div className="text-[11px] text-ink-secondary">
+                File dipilih: <b className="text-ink">{selectedFile.name}</b> ({formatBytes(selectedFile.size)})
               </div>
             )}
 
             {uploadProgress && (
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-2">
+                  <span className="font-semibold text-accent flex items-center gap-2">
                     {uploadProgress.phase === 'processing' ? (
                       <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
                     ) : (
@@ -334,15 +340,15 @@ export function CustomMapManagerModal({
                     <button
                       type="button"
                       onClick={handleCancelUpload}
-                      className="text-[11px] text-rose-500 hover:underline font-semibold cursor-pointer"
+                      className="text-[11px] text-critical hover:underline font-semibold cursor-pointer"
                     >
                       Batalkan
                     </button>
                   )}
                 </div>
-                <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-surface-elevated border border-line overflow-hidden">
                   <div
-                    className="h-full bg-sky-500 transition-all duration-200"
+                    className="h-full bg-accent-solid transition-all duration-200"
                     style={{ width: `${uploadProgress.pct}%` }}
                   />
                 </div>
@@ -350,13 +356,13 @@ export function CustomMapManagerModal({
             )}
 
             {errorMsg && (
-              <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
+              <div className="rounded-lg bg-critical-soft border border-critical-line px-3 py-2 text-xs text-critical">
                 {errorMsg}
               </div>
             )}
             {successMsg && (
-              <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <div className="rounded-lg bg-live-soft border border-live-line px-3 py-2 text-xs text-live flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{successMsg}</span>
               </div>
             )}
@@ -365,21 +371,21 @@ export function CustomMapManagerModal({
           {/* Layer List */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 Daftar Layer Akun Ini ({layers.length})
               </h4>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-ink-muted">
                 Layer bawah berada di urutan paling atas pada peta
               </span>
             </div>
 
             {layers.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-6 text-center space-y-1.5">
-                <MapIcon className="w-7 h-7 text-slate-400 mx-auto" />
-                <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              <div className="rounded-control border border-line bg-surface-subtle p-6 text-center space-y-1.5">
+                <MapIcon className="w-7 h-7 text-ink-muted mx-auto" aria-hidden="true" />
+                <div className="text-xs font-semibold text-ink">
                   Belum ada Custom Map untuk akun {userId}
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-ink-muted">
                   Upload file GeoTIFF (.tif / .geotiff) di atas — bisa menambahkan beberapa layer sekaligus.
                 </div>
               </div>
@@ -390,10 +396,10 @@ export function CustomMapManagerModal({
                   return (
                     <div
                       key={layer.id}
-                      className={`rounded-xl border p-3.5 transition ${
+                      className={`rounded-control border p-3.5 transition-colors ${
                         layer.enabled
-                          ? 'bg-sky-50/50 dark:bg-sky-950/20 border-sky-300 dark:border-sky-500/40'
-                          : 'bg-slate-50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800 opacity-80'
+                          ? 'bg-accent-soft/60 border-accent-line'
+                          : 'bg-surface-subtle border-line opacity-80'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -403,37 +409,37 @@ export function CustomMapManagerModal({
                             disabled={busy}
                             onClick={() => handleToggleLayer(layer)}
                             title={layer.enabled ? 'Nonaktifkan layer' : 'Aktifkan layer'}
-                            className={`mt-0.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0 ${
+                            className={`mt-0.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer shrink-0 ${
                               layer.enabled
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-                                : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700'
+                                ? 'bg-live-soft text-live border-live-line'
+                                : 'bg-surface text-ink-muted border-line'
                             }`}
                           >
-                            {layer.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                            {layer.enabled ? <Eye className="w-3.5 h-3.5" aria-hidden="true" /> : <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />}
                             {layer.enabled ? 'ON' : 'OFF'}
                           </button>
 
                           <div className="min-w-0 flex-1">
-                            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                            <div className="text-sm font-bold text-ink truncate">
                               {layer.name}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            <div className="text-[11px] text-ink-secondary truncate">
                               {layer.originalFilename}
                             </div>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
+                              <span className="px-1.5 py-0.5 rounded bg-surface border border-line text-ink-secondary font-mono">
                                 {formatBytes(layer.fileSize)}
                               </span>
-                              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
+                              <span className="px-1.5 py-0.5 rounded bg-surface border border-line text-ink-secondary font-mono">
                                 {layer.width}×{layer.height} px
                               </span>
                               {layer.crs && (
-                                <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 font-mono">
+                                <span className="px-1.5 py-0.5 rounded bg-accent-soft text-accent border border-accent-line font-mono">
                                   {layer.crs}
                                 </span>
                               )}
                               {layer.isTiled && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                                <span className="px-1.5 py-0.5 rounded bg-live-soft text-live border border-live-line">
                                   COG/Tiled · {layer.overviewCount} overviews
                                 </span>
                               )}
@@ -450,44 +456,47 @@ export function CustomMapManagerModal({
                               onClose();
                             }}
                             title="Zoom peta ke area layer ini"
-                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-600 dark:text-sky-300 border border-sky-500/30 disabled:opacity-40 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-accent-soft hover:bg-accent-solid hover:text-white text-accent border border-accent-line disabled:opacity-40 transition-colors cursor-pointer"
                           >
-                            <Crosshair className="w-3.5 h-3.5" />
+                            <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
                             Zoom
                           </button>
                           <button
                             type="button"
                             disabled={busy || idx === 0}
                             onClick={() => handleMoveOrder(idx, -1)}
+                            aria-label="Turunkan urutan tumpukan"
                             title="Turunkan urutan tumpukan"
-                            className="p-1.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-surface border border-line hover:border-line-strong text-ink-secondary hover:text-ink disabled:opacity-30 transition-colors cursor-pointer"
                           >
-                            <ArrowUp className="w-3.5 h-3.5" />
+                            <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
                             disabled={busy || idx === layers.length - 1}
                             onClick={() => handleMoveOrder(idx, 1)}
+                            aria-label="Naikkan urutan tumpukan"
                             title="Naikkan urutan tumpukan (tampil di atas)"
-                            className="p-1.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-surface border border-line hover:border-line-strong text-ink-secondary hover:text-ink disabled:opacity-30 transition-colors cursor-pointer"
                           >
-                            <ArrowDown className="w-3.5 h-3.5" />
+                            <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => setConfirmDeleteLayer(layer)}
+                            aria-label={`Hapus layer ${layer.name}`}
                             title="Hapus layer"
-                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/20 disabled:opacity-40 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border border-critical-line disabled:opacity-40 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
 
                       {/* Opacity Slider */}
-                      <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80 flex items-center gap-3">
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 w-16 shrink-0">
+                      <div className="mt-3 pt-2.5 border-t border-line flex items-center gap-3">
+                        <span className="text-[11px] font-medium text-ink-secondary w-16 shrink-0">
                           Opacity
                         </span>
                         <input
@@ -496,10 +505,11 @@ export function CustomMapManagerModal({
                           max={1}
                           step={0.05}
                           value={layer.opacity}
+                          aria-label={`Opacity layer ${layer.name}`}
                           onChange={(e) => handleOpacityChangeLocal(layer.id, Number(e.target.value))}
                           className="flex-1 accent-sky-500 cursor-pointer"
                         />
-                        <span className="text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200 w-10 text-right">
+                        <span className="text-[11px] font-mono tabular-nums font-semibold text-ink w-10 text-right">
                           {Math.round(layer.opacity * 100)}%
                         </span>
                       </div>
@@ -512,15 +522,15 @@ export function CustomMapManagerModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-500">
+        <div className="px-5 py-3 border-t border-line bg-surface-subtle flex items-center justify-between gap-2">
+          <span className="text-[11px] text-ink-secondary">
             Tile peta di-cache otomatis di server sehingga akses berikutnya instan.
           </span>
           <button
             type="button"
             disabled={uploading}
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white cursor-pointer disabled:opacity-40"
+            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-accent-solid hover:bg-accent-hover text-white transition-colors cursor-pointer disabled:opacity-40"
           >
             Selesai
           </button>
@@ -529,18 +539,18 @@ export function CustomMapManagerModal({
 
       {/* Custom Confirmation Modal (Pengganti window.confirm) */}
       {confirmDeleteLayer && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-scrim backdrop-blur-xs p-4">
+          <div className="animate-modal-in w-full max-w-sm rounded-modal bg-surface border border-line shadow-modal p-5 space-y-4">
             <div className="flex items-start gap-3">
-              <span className="p-2 rounded-xl bg-rose-500/15 text-rose-500 shrink-0">
-                <Trash2 className="w-4 h-4" />
+              <span className="p-2 rounded-control bg-critical-soft text-critical border border-critical-line shrink-0">
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
               </span>
               <div className="space-y-1">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h4 className="text-sm font-bold text-ink">
                   Hapus Custom Map?
                 </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Layer <b className="text-slate-800 dark:text-slate-200">{confirmDeleteLayer.name}</b> ({formatBytes(confirmDeleteLayer.fileSize)}) beserta cache tile-nya akan dihapus permanen.
+                <p className="text-xs text-ink-secondary">
+                  Layer <b className="text-ink">{confirmDeleteLayer.name}</b> ({formatBytes(confirmDeleteLayer.fileSize)}) beserta cache tile-nya akan dihapus permanen.
                 </p>
               </div>
             </div>
@@ -548,14 +558,14 @@ export function CustomMapManagerModal({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteLayer(null)}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-surface-subtle border border-line text-ink-secondary hover:text-ink hover:border-line-strong transition-colors cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleDeleteLayerConfirmed}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-critical-solid hover:opacity-90 text-white transition-opacity cursor-pointer"
               >
                 Ya, Hapus Permanen
               </button>

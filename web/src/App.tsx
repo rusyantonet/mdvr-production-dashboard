@@ -632,7 +632,7 @@ export function App() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-slate-100 dark:bg-slate-950">
+      <div className="min-h-screen bg-canvas">
         <FullScreenLoader
           open
           label="Memeriksa sesi autentikasi ..."
@@ -655,7 +655,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-dvh bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-dvh bg-canvas text-ink transition-colors">
       <a href="#main-content" className="msd-skip-link no-print">
         Lewati ke konten utama
       </a>
@@ -687,11 +687,11 @@ export function App() {
             : 'Menyinkronkan lokasi unit, status jaringan, dan feed alarm 24 jam'
         }
       />
-      <header className="no-print sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/90 shadow-xs">
+      <header className="no-print sticky top-0 z-30 bg-surface-glass backdrop-blur-md border-b border-line shadow-card">
         <div className="w-full max-w-[2400px] mx-auto px-4 sm:px-6 xl:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-sm ring-1 ring-slate-200/90 dark:ring-white/15 shrink-0">
+              <div className="w-9 h-9 rounded-control bg-white p-1.5 flex items-center justify-center shadow-xs ring-1 ring-line shrink-0">
                 <img
                   src="/icons/logo.png"
                   alt="MineSafeDrive"
@@ -704,7 +704,7 @@ export function App() {
                   alt="MineSafeDrive"
                   className="h-4 sm:h-[18px] w-auto object-contain"
                 />
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                <div className="text-[11px] text-ink-secondary mt-0.5">
                   Fleet Safety &amp; Fatigue Monitoring
                 </div>
               </div>
@@ -712,7 +712,7 @@ export function App() {
 
             <nav
               aria-label="Navigasi utama"
-              className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800"
+              className="hidden md:flex items-center gap-1 bg-surface-subtle p-1 rounded-control border border-line"
             >
               <button
                 type="button"
@@ -720,15 +720,15 @@ export function App() {
                 aria-current={tab === 'live' ? 'page' : undefined}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'live'
-                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-surface-elevated text-accent shadow-card border border-line'
+                    : 'text-ink-secondary hover:text-ink border border-transparent'
                 }`}
               >
                 <Bell className="w-3.5 h-3.5" aria-hidden="true" />
                 Live Operations
                 {alarmSummary.open > 0 && (
                   <span
-                    className="px-1.5 rounded-full text-[10px] bg-rose-500 text-white font-bold tabular-nums"
+                    className="px-1.5 rounded-full text-[10px] bg-critical-solid text-white font-bold tabular-nums"
                     aria-label={`${alarmSummary.open} alarm open`}
                   >
                     {alarmSummary.open}
@@ -741,8 +741,8 @@ export function App() {
                 aria-current={tab === 'streaming' ? 'page' : undefined}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'streaming'
-                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-surface-elevated text-accent shadow-card border border-line'
+                    : 'text-ink-secondary hover:text-ink border border-transparent'
                 }`}
               >
                 <Video className="w-3.5 h-3.5" aria-hidden="true" />
@@ -754,8 +754,8 @@ export function App() {
                 aria-current={tab === 'reports' ? 'page' : undefined}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'reports'
-                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-surface-elevated text-accent shadow-card border border-line'
+                    : 'text-ink-secondary hover:text-ink border border-transparent'
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -767,8 +767,8 @@ export function App() {
                 aria-current={tab === 'fleet' ? 'page' : undefined}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'fleet'
-                    ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-surface-elevated text-accent shadow-card border border-line'
+                    : 'text-ink-secondary hover:text-ink border border-transparent'
                 }`}
               >
                 <Truck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -781,25 +781,25 @@ export function App() {
             <div
               role="status"
               aria-live="polite"
-              className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+              className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-subtle border border-line text-xs"
             >
               <span
                 className={`w-2 h-2 rounded-full ${
                   sseConnected && health?.status === 'ok'
-                    ? 'bg-emerald-500 animate-pulse'
-                    : 'bg-amber-500'
+                    ? 'bg-live msd-dot-live animate-pulse'
+                    : 'bg-warning'
                 }`}
                 aria-hidden="true"
               />
-              <span className="font-semibold">SERVER</span>
-              <span className="text-slate-400" aria-hidden="true">|</span>
-              <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+              <span className="font-mono font-bold tracking-wide text-[11px] text-ink">SERVER</span>
+              <span className="text-ink-muted" aria-hidden="true">|</span>
+              <span className="text-ink-secondary font-mono text-[11px] tabular-nums">
                 Sync {formatRelativeTime(health?.lastSyncAt)}
               </span>
             </div>
 
             <div
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs font-semibold text-sky-700 dark:text-sky-300"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-accent-soft border border-accent-line text-xs font-semibold text-accent"
               title={`Login sebagai ${user.userId}`}
             >
               <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -813,7 +813,7 @@ export function App() {
               aria-busy={syncing}
               aria-label="Sinkronisasi data armada dan alarm sekarang"
               title="Sinkronisasi sekarang"
-              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 hover:border-sky-500/40 transition-colors cursor-pointer flex items-center justify-center disabled:opacity-60"
+              className="p-2 rounded-lg bg-surface-subtle border border-line text-ink-secondary hover:text-accent hover:border-accent-line transition-colors cursor-pointer flex items-center justify-center disabled:opacity-60"
             >
               {syncing ? (
                 <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
@@ -840,8 +840,8 @@ export function App() {
               aria-pressed={soundEnabled}
               className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                 soundEnabled
-                  ? 'bg-sky-500/10 border-sky-500/30 text-sky-600 dark:text-sky-400 hover:bg-sky-500/15'
-                  : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                  ? 'bg-accent-soft border-accent-line text-accent hover:brightness-110'
+                  : 'bg-surface-subtle border-line text-ink-secondary hover:text-ink hover:border-line-strong'
               }`}
               title={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
             >
@@ -857,7 +857,7 @@ export function App() {
               onClick={() => setDarkMode((v) => !v)}
               aria-label={darkMode ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
               aria-pressed={darkMode}
-              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500/40 transition-colors cursor-pointer"
+              className="p-2 rounded-lg bg-surface-subtle border border-line text-ink-secondary hover:text-ink hover:border-accent-line transition-colors cursor-pointer"
               title="Ganti tema Gelap/Terang"
             >
               {darkMode ? (
@@ -874,7 +874,7 @@ export function App() {
               aria-busy={loggingOut}
               aria-label="Keluar dan ganti akun"
               title="Keluar & ganti akun"
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-semibold text-rose-600 dark:text-rose-300 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-critical-soft hover:brightness-110 border border-critical-line text-xs font-semibold text-critical transition-colors cursor-pointer disabled:opacity-50"
             >
               {loggingOut ? (
                 <InlineButtonLoader color="#fb7185" size="xs" />
@@ -942,23 +942,23 @@ export function App() {
       {/* Mobile / Tablet Bottom Navigation Bar (44px+ touch targets + safe-area) */}
       <nav
         aria-label="Navigasi mobile"
-        className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 pt-1.5 msd-safe-bottom"
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-glass backdrop-blur-md border-t border-line px-2 pt-1.5 msd-safe-bottom"
       >
         <div className="grid grid-cols-4 gap-1">
           <button
             type="button"
             onClick={() => setTab('live')}
             aria-current={tab === 'live' ? 'page' : undefined}
-            className={`relative min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+            className={`relative min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-control text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'live'
-                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-accent-soft text-accent'
+                : 'text-ink-secondary hover:text-ink'
             }`}
           >
             <Bell className="w-4 h-4" aria-hidden="true" />
             <span>Live</span>
             {alarmSummary.open > 0 && (
-              <span className="absolute top-1 right-2 px-1.5 rounded-full text-[9px] bg-rose-500 text-white font-bold tabular-nums">
+              <span className="absolute top-1 right-2 px-1.5 rounded-full text-[9px] bg-critical-solid text-white font-bold tabular-nums">
                 {alarmSummary.open}
               </span>
             )}
@@ -967,10 +967,10 @@ export function App() {
             type="button"
             onClick={() => setTab('streaming')}
             aria-current={tab === 'streaming' ? 'page' : undefined}
-            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-control text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'streaming'
-                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-accent-soft text-accent'
+                : 'text-ink-secondary hover:text-ink'
             }`}
           >
             <Video className="w-4 h-4" aria-hidden="true" />
@@ -980,10 +980,10 @@ export function App() {
             type="button"
             onClick={() => setTab('reports')}
             aria-current={tab === 'reports' ? 'page' : undefined}
-            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-control text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'reports'
-                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-accent-soft text-accent'
+                : 'text-ink-secondary hover:text-ink'
             }`}
           >
             <BarChart3 className="w-4 h-4" aria-hidden="true" />
@@ -993,10 +993,10 @@ export function App() {
             type="button"
             onClick={() => setTab('fleet')}
             aria-current={tab === 'fleet' ? 'page' : undefined}
-            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-control text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'fleet'
-                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-accent-soft text-accent'
+                : 'text-ink-secondary hover:text-ink'
             }`}
           >
             <Truck className="w-4 h-4" aria-hidden="true" />
@@ -1055,7 +1055,7 @@ export function App() {
                 key={key}
                 onMouseEnter={() => setPausedToastKey(key)}
                 onMouseLeave={() => setPausedToastKey((curr) => (curr === key ? null : curr))}
-                className={`animate-alarm-in rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border ${accent.border} shadow-2xl shadow-black/25 overflow-hidden`}
+                className={`animate-alarm-in rounded-card bg-surface-elevated/95 backdrop-blur-md border ${accent.border} shadow-modal overflow-hidden`}
               >
                 <div className="p-3.5">
                   <div className="flex items-start justify-between gap-2">
@@ -1066,7 +1066,7 @@ export function App() {
                       >
                         {alarm.severity}
                       </span>
-                      <span className="text-xs font-mono tabular-nums text-slate-400">
+                      <span className="text-xs font-mono tabular-nums text-ink-muted">
                         {formatTimeOnly(alarm.occurredAt)}
                       </span>
                     </div>
@@ -1074,18 +1074,20 @@ export function App() {
                       <span
                         className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold ${
                           isPaused
-                            ? 'bg-sky-500/15 text-sky-500'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                            ? 'bg-accent-soft text-accent'
+                            : 'bg-surface-subtle border border-line text-ink-secondary'
                         }`}
                         title={isPaused ? 'Timer dijeda saat cursor di atas notifikasi' : 'Auto-close countdown'}
                       >
                         {isPaused ? 'PAUSE' : `${remainSec}s`}
                       </span>
                       <button
+                        type="button"
+                        aria-label="Tutup notifikasi alarm"
                         onClick={() => setToasts((prev) => prev.filter((t) => t.key !== key))}
-                        className="p-0.5 rounded text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                        className="p-0.5 rounded text-ink-muted hover:text-ink transition-colors cursor-pointer"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -1105,10 +1107,10 @@ export function App() {
                       />
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="font-bold text-sm text-slate-900 dark:text-white">
+                      <div className="font-bold text-sm text-ink">
                         {formatEventLabel(alarm.eventName)}
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
+                      <div className="text-xs text-ink-secondary mt-0.5">
                         {alarm.trackerName} · {alarm.speedKmh} km/h
                       </div>
                     </div>
@@ -1116,23 +1118,25 @@ export function App() {
 
                   <div className="mt-2.5 flex items-center gap-2">
                     <button
+                      type="button"
                       onClick={() => {
                         handleInspectAlarm(alarm, alarms);
                         setToasts((prev) => prev.filter((t) => t.key !== key));
                       }}
-                      className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
+                      className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-accent-solid hover:bg-accent-hover text-white transition-colors cursor-pointer"
                     >
                       Detail
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleQuickStatus(alarm, 'acknowledged')}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-warning-soft hover:opacity-90 text-warning border border-warning-line transition-opacity cursor-pointer"
                     >
-                      <Check className="w-3.5 h-3.5" /> ACK
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" /> ACK
                     </button>
                   </div>
                 </div>
-                <div className="h-1 w-full bg-slate-200 dark:bg-slate-800">
+                <div className="h-1 w-full bg-surface-subtle">
                   <div
                     className={`h-full ${accent.bar} transition-all duration-1000 ease-linear`}
                     style={{ width: `${pct}%` }}

@@ -83,20 +83,20 @@ export function StreamUnitSidebar({
   const full = slotCount >= maxSlots;
 
   return (
-    <aside className="flex flex-col h-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+    <aside className="flex flex-col h-full bg-surface border border-line rounded-card overflow-hidden shadow-card">
       {/* Header Sidebar */}
-      <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+      <div className="px-3.5 py-3 border-b border-line flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <Video className="w-4 h-4 text-rose-500 shrink-0" />
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+            <Video className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+            <h2 className="text-sm font-extrabold text-ink truncate">
               Pilih Kamera Armada
             </h2>
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            <span className="font-bold text-emerald-600 dark:text-emerald-400">{readyCount}</span> siap
+          <p className="text-[11px] text-ink-secondary mt-0.5">
+            <span className="font-mono font-bold text-live">{readyCount}</span> siap
             (Online &amp; ACC ON) ·{' '}
-            <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+            <span className="font-mono tabular-nums font-bold text-ink">
               {slotCount}/{maxSlots}
             </span>{' '}
             slot
@@ -106,32 +106,35 @@ export function StreamUnitSidebar({
           <button
             type="button"
             onClick={onCloseMobile}
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            aria-label="Tutup panel unit"
+            className="lg:hidden p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors cursor-pointer"
             title="Tutup panel unit"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
       </div>
 
       {/* Filter Controls */}
-      <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2 bg-slate-50/70 dark:bg-slate-950/50">
+      <div className="p-3 border-b border-line space-y-2 bg-surface-subtle">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="Cari unit atau IMEI untuk streaming"
             placeholder="Cari unit / IMEI..."
-            className="w-full pl-8 pr-7 py-1.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+            className="w-full pl-8 pr-7 py-1.5 rounded-control text-xs bg-surface border border-line text-ink placeholder:text-ink-muted focus:border-accent-line"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              aria-label="Hapus pencarian unit"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -147,13 +150,13 @@ export function StreamUnitSidebar({
           />
         )}
 
-        <label className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer select-none pt-0.5">
+        <label className="flex items-center justify-between gap-2 text-[11px] text-ink-secondary cursor-pointer select-none pt-0.5">
           <span>Hanya tampilkan unit siap (ACC ON)</span>
           <input
             type="checkbox"
             checked={onlyReady}
             onChange={(e) => setOnlyReady(e.target.checked)}
-            className="rounded border-slate-300 dark:border-slate-700 text-sky-600 focus:ring-sky-500 cursor-pointer"
+            className="rounded border-line-strong text-accent focus:ring-accent cursor-pointer"
           />
         </label>
       </div>
@@ -161,7 +164,7 @@ export function StreamUnitSidebar({
       {/* Device List */}
       <div className="flex-1 overflow-y-auto p-2.5 space-y-2 max-h-[65vh] lg:max-h-[calc(100vh-270px)]">
         {filteredDevices.length === 0 ? (
-          <div className="py-10 px-4 text-center text-xs text-slate-400">
+          <div className="py-10 px-4 text-center text-xs text-ink-muted">
             Tidak ada unit yang sesuai filter.
           </div>
         ) : (
@@ -174,12 +177,12 @@ export function StreamUnitSidebar({
             return (
               <div
                 key={dev.imei}
-                className={`rounded-xl border p-2.5 transition ${
+                className={`rounded-control border p-2.5 transition-colors ${
                   activeChs.length > 0
-                    ? 'bg-sky-500/5 dark:bg-sky-500/8 border-sky-500/35'
+                    ? 'bg-accent-soft/60 border-accent-line'
                     : isReady
-                      ? 'bg-white dark:bg-slate-900/90 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                      : 'bg-slate-50/80 dark:bg-slate-950/60 border-slate-200/70 dark:border-slate-800/70 opacity-65'
+                      ? 'bg-surface border-line hover:border-line-strong'
+                      : 'bg-surface-subtle border-line/70 opacity-65'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -188,24 +191,25 @@ export function StreamUnitSidebar({
                       <span
                         className={`w-2 h-2 rounded-full shrink-0 ${
                           isReady
-                            ? 'bg-emerald-500'
+                            ? 'bg-live msd-dot-live'
                             : dev.online
-                              ? 'bg-amber-500'
-                              : 'bg-slate-400'
+                              ? 'bg-warning'
+                              : 'bg-ink-muted/60'
                         }`}
+                        aria-hidden="true"
                       />
-                      <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                      <span className="text-xs font-extrabold text-ink truncate">
                         {dev.trackerName}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10px] text-ink-muted font-mono tabular-nums">
                       <span>{dev.speedKmh} km/h</span>
                       <span>·</span>
                       <SignalBars signal={dev.gsmSignal} showValue={false} />
                       {dev.primaryOwner && (
                         <>
                           <span>·</span>
-                          <span className="font-sans truncate max-w-[110px] text-sky-600 dark:text-sky-400 font-semibold">
+                          <span className="font-sans truncate max-w-[110px] text-accent font-semibold">
                             {dev.primaryOwner}
                           </span>
                         </>
@@ -217,13 +221,13 @@ export function StreamUnitSidebar({
                   <span
                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 border ${
                       isReady
-                        ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                        ? 'bg-live-soft text-live border-live-line'
                         : dev.online
-                          ? 'bg-amber-500/12 text-amber-600 dark:text-amber-300 border-amber-500/25'
-                          : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 border-slate-300/60 dark:border-slate-700'
+                          ? 'bg-warning-soft text-warning border-warning-line'
+                          : 'bg-surface-subtle text-ink-muted border-line'
                     }`}
                   >
-                    <Power className="w-2.5 h-2.5" />
+                    <Power className="w-2.5 h-2.5" aria-hidden="true" />
                     {!dev.online ? 'Offline' : dev.accOn === true ? 'ACC ON' : 'ACC OFF'}
                   </span>
                 </div>
@@ -250,12 +254,12 @@ export function StreamUnitSidebar({
                                   ? `Grid penuh (${maxSlots} kamera)`
                                   : `Tambahkan ${dev.trackerName} CH${ch} ke grid`
                         }
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
                           isActive
-                            ? 'bg-rose-600 text-white border-rose-500 hover:bg-rose-500 cursor-pointer shadow-xs'
+                            ? 'bg-critical-solid text-white border-critical-line hover:opacity-90 cursor-pointer shadow-card'
                             : disabled
-                              ? 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-600 border-slate-200 dark:border-slate-800 cursor-not-allowed'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-sky-600 hover:text-white hover:border-sky-500 cursor-pointer'
+                              ? 'bg-surface-subtle text-ink-muted/60 border-line cursor-not-allowed'
+                              : 'bg-surface-subtle text-ink border-line hover:bg-accent-solid hover:text-white hover:border-accent-line cursor-pointer'
                         }`}
                       >
                         {isActive && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
@@ -269,9 +273,9 @@ export function StreamUnitSidebar({
                       type="button"
                       onClick={() => onAddAllChannels(dev, remainingChs)}
                       title={`Tambahkan semua channel tersisa (${remainingChs.map((c) => `CH${c}`).join(', ')})`}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25 hover:bg-sky-500/20 transition cursor-pointer ml-auto"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-accent-soft text-accent border border-accent-line hover:bg-accent-solid hover:text-white transition-colors cursor-pointer ml-auto"
                     >
-                      <Layers className="w-3 h-3" /> +{remainingChs.length} CH
+                      <Layers className="w-3 h-3" aria-hidden="true" /> +{remainingChs.length} CH
                     </button>
                   )}
                 </div>

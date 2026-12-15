@@ -48,12 +48,12 @@ function renderAccBadge(accOn: boolean | null | undefined, compact = false) {
   if (accOn === true) {
     return (
       <span
-        className={`inline-flex items-center gap-1 rounded-full font-bold border bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 ${
+        className={`inline-flex items-center gap-1 rounded-full font-bold border bg-live-soft text-live border-live-line ${
           compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[10px]'
         }`}
         title="Status Kontak / Ignition ACC ON"
       >
-        <Power className="w-2.5 h-2.5 shrink-0" />
+        <Power className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
         ACC ON
       </span>
     );
@@ -61,17 +61,17 @@ function renderAccBadge(accOn: boolean | null | undefined, compact = false) {
   if (accOn === false) {
     return (
       <span
-        className={`inline-flex items-center gap-1 rounded-full font-bold border bg-slate-500/12 text-slate-500 dark:text-slate-400 border-slate-400/25 ${
+        className={`inline-flex items-center gap-1 rounded-full font-bold border bg-surface-subtle text-ink-secondary border-line ${
           compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[10px]'
         }`}
         title="Status Kontak / Ignition ACC OFF"
       >
-        <Power className="w-2.5 h-2.5 shrink-0" />
+        <Power className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
         ACC OFF
       </span>
     );
   }
-  return <span className="text-[11px] text-slate-400">-</span>;
+  return <span className="text-[11px] text-ink-muted">-</span>;
 }
 
 export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: FleetViewProps) {
@@ -209,24 +209,24 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
       label: 'Total Unit',
       value: stats.total,
       icon: Truck,
-      color: 'text-sky-500',
-      activeClass: 'border-sky-400 bg-sky-50/70 dark:bg-sky-950/30',
+      color: 'text-accent',
+      activeClass: 'border-accent-line bg-accent-soft',
     },
     {
       key: 'online',
       label: 'Online',
       value: stats.online,
       icon: Radio,
-      color: 'text-emerald-500',
-      activeClass: 'border-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30',
+      color: 'text-live',
+      activeClass: 'border-live-line bg-live-soft',
     },
     {
       key: 'offline',
       label: 'Offline',
       value: stats.offline,
       icon: WifiOff,
-      color: 'text-slate-400',
-      activeClass: 'border-slate-400 bg-slate-100 dark:bg-slate-800/70',
+      color: 'text-ink-muted',
+      activeClass: 'border-line-strong bg-surface-elevated',
     },
     {
       key: 'driving',
@@ -234,7 +234,7 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
       value: stats.driving,
       icon: Navigation,
       color: 'text-teal-500',
-      activeClass: 'border-teal-400 bg-teal-50/70 dark:bg-teal-950/30',
+      activeClass: 'border-teal-500/40 bg-teal-500/10',
     },
     {
       key: 'parking',
@@ -242,15 +242,15 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
       value: stats.parking,
       icon: ParkingCircle,
       color: 'text-indigo-500',
-      activeClass: 'border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/30',
+      activeClass: 'border-indigo-500/40 bg-indigo-500/10',
     },
     {
       key: 'expiring',
       label: 'Exp ≤ 30 Hari',
       value: stats.expiring,
       icon: AlertTriangle,
-      color: stats.expiring > 0 ? 'text-amber-500' : 'text-slate-400',
-      activeClass: 'border-amber-400 bg-amber-50/70 dark:bg-amber-950/30',
+      color: stats.expiring > 0 ? 'text-warning' : 'text-ink-muted',
+      activeClass: 'border-warning-line bg-warning-soft',
     },
   ];
 
@@ -267,17 +267,17 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
               type="button"
               aria-pressed={active}
               onClick={() => setFilterKey(active && c.key !== 'all' ? 'all' : c.key)}
-              className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer shadow-xs hover:shadow-sm ${
+              className={`text-left rounded-card p-3.5 border transition-all cursor-pointer shadow-card hover:shadow-elevated ${
                 active
-                  ? `${c.activeClass} ring-1 ring-inset ring-black/5 dark:ring-white/10`
-                  : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700'
+                  ? `${c.activeClass}`
+                  : 'bg-surface border-line hover:border-line-strong'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-ink-secondary">
                 <span>{c.label}</span>
                 <Icon className={`w-3.5 h-3.5 shrink-0 ${c.color}`} aria-hidden="true" />
               </div>
-              <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+              <div className="mt-1.5 text-2xl font-mono font-extrabold tabular-nums text-ink">
                 {c.value}
               </div>
             </button>
@@ -286,15 +286,15 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
       </div>
 
       {/* Toolbar */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+      <div className="rounded-card bg-surface border border-line p-4 flex flex-wrap items-center justify-between gap-3 shadow-card">
         <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+          <h2 className="text-base font-bold text-ink">
             Direktori Armada Production{' '}
-            <span className="font-mono tabular-nums text-sm text-sky-500">
+            <span className="font-mono tabular-nums text-sm text-accent">
               ({filtered.length}/{ownerScopedDevices.length})
             </span>
           </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
+          <p className="text-xs text-ink-secondary">
             Status online/offline realtime
             {accountGroups.length > 0 ? ' · mendukung pengelompokan per akun pemilik' : ''}.
           </p>
@@ -336,8 +336,8 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
               aria-pressed={groupByOwner}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                 groupByOwner
-                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/35'
-                  : 'bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  ? 'bg-accent-soft text-accent border-accent-line'
+                  : 'bg-surface-subtle text-ink-secondary border-line hover:border-line-strong hover:text-ink'
               }`}
               title="Kelompokkan daftar unit berdasarkan akun pemilik"
             >
@@ -348,7 +348,7 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
 
           <div className="relative">
             <Search
-              className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -357,14 +357,14 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Cari unit, IMEI, atau pemilik armada"
               placeholder="Cari unit, IMEI, pemilik..."
-              className="pl-8 pr-3 py-1.5 w-56 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-sky-500 transition-colors"
+              className="pl-8 pr-3 py-1.5 w-56 rounded-lg text-xs bg-surface-subtle border border-line text-ink placeholder:text-ink-muted focus:border-accent-line transition-colors"
             />
           </div>
 
           <div
             role="group"
             aria-label="Mode tampilan daftar armada"
-            className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800"
+            className="inline-flex rounded-lg bg-surface-subtle p-0.5 border border-line"
           >
             <button
               type="button"
@@ -373,8 +373,8 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
               title="Tampilan Kartu Grid"
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === 'grid'
-                  ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                  : 'text-ink-secondary hover:text-ink border border-transparent'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" /> Grid
@@ -386,8 +386,8 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
               title="Tampilan Tabel Kompak"
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                  : 'text-ink-secondary hover:text-ink border border-transparent'
               }`}
             >
               <List className="w-3.5 h-3.5" aria-hidden="true" /> Tabel
@@ -398,7 +398,7 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
 
       {/* Empty State / Grouped / Flat View */}
       {filtered.length === 0 ? (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-12 text-center text-sm text-slate-500">
+        <div className="rounded-card bg-surface border border-line p-12 text-center text-sm text-ink-secondary shadow-card">
           Tidak ada unit armada yang cocok dengan filter saat ini.
         </div>
       ) : groupedSections ? (
@@ -407,14 +407,14 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
             <div key={section.key} className="space-y-3">
               <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400 border border-sky-500/25">
-                    <Building2 className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-accent-soft text-accent border border-accent-line">
+                    <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </span>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-ink flex items-center gap-2">
                       <span>{section.title}</span>
                       {section.depth >= 2 && section.parentAccount && (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-500">
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface-subtle border border-line text-ink-secondary">
                           sub-akun {section.parentAccount}
                         </span>
                       )}
@@ -422,14 +422,14 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                   </div>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
-                  <span className="font-mono tabular-nums px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 font-semibold">
+                  <span className="font-mono tabular-nums px-2 py-0.5 rounded-full bg-live-soft text-live border border-live-line font-semibold">
                     {section.onlineCount}/{section.devices.length} Online
                   </span>
                   {section.key !== '__ungrouped__' && (
                     <button
                       type="button"
                       onClick={() => setOwnerFilter(section.key)}
-                      className="text-xs font-semibold text-sky-500 hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-accent hover:underline cursor-pointer"
                     >
                       Fokus Akun →
                     </button>
@@ -445,33 +445,32 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                     return (
                       <div
                         key={`${section.key}-${d.imei}`}
-                        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-500/40 p-4 space-y-3 shadow-xs transition"
+                        className="rounded-card bg-surface border border-line hover:border-accent-line p-4 space-y-3 shadow-card transition-colors"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                            <div className="font-bold text-base text-ink flex items-center gap-2">
                               <span
                                 className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                                  d.online
-                                    ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]'
-                                    : 'bg-slate-400'
+                                  d.online ? 'bg-live msd-dot-live' : 'bg-ink-muted/60'
                                 }`}
+                                aria-hidden="true"
                               />
                               <span className="truncate">{d.trackerName}</span>
                             </div>
-                            <div className="text-xs font-mono text-slate-500 mt-0.5">
+                            <div className="text-xs font-mono text-ink-muted mt-0.5">
                               {d.imei} · {d.trackerType}
                             </div>
                           </div>
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             <div className="flex items-center gap-1 flex-wrap justify-end">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                                   d.online
                                     ? isDriving
-                                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                      : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                                    : 'bg-slate-500/15 text-slate-500'
+                                      ? 'bg-live-soft text-live border-live-line'
+                                      : 'bg-accent-soft text-accent border-accent-line'
+                                    : 'bg-surface-subtle text-ink-muted border-line'
                                 }`}
                               >
                                 {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
@@ -480,10 +479,10 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                             </div>
                             {exp.status !== 'ok' && (
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
                                   exp.status === 'expired'
-                                    ? 'bg-rose-500/15 text-rose-500'
-                                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                    ? 'bg-critical-soft text-critical border-critical-line'
+                                    : 'bg-warning-soft text-warning border-warning-line'
                                 }`}
                               >
                                 {exp.status === 'expired' ? 'EXPIRED' : `EXP ${exp.daysLeft} HARI`}
@@ -492,37 +491,37 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
-                          <div className="flex items-center gap-1.5 tabular-nums">
-                            <Gauge className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                        <div className="grid grid-cols-2 gap-2 text-xs text-ink-secondary">
+                          <div className="flex items-center gap-1.5 font-mono tabular-nums text-ink">
+                            <Gauge className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
                             <b>{d.speedKmh}</b> km/h
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <Satellite className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                            <span className="tabular-nums">Sat {d.satellites ?? '-'}</span>
-                            <span className="text-slate-400">·</span>
+                            <Satellite className="w-3.5 h-3.5 text-live shrink-0" aria-hidden="true" />
+                            <span className="font-mono tabular-nums">Sat {d.satellites ?? '-'}</span>
+                            <span className="text-ink-muted">·</span>
                             <SignalBars signal={d.gsmSignal} />
                           </div>
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <Wifi className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                            <Wifi className="w-3.5 h-3.5 text-indigo-500 shrink-0" aria-hidden="true" />
                             <span className="truncate">{formatNetworkType(d.networkType)}</span>
                           </div>
-                          <div className="flex items-center gap-1.5 tabular-nums">
-                            <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                            <Clock className="w-3.5 h-3.5 text-warning shrink-0" aria-hidden="true" />
                             {d.mileageM ? `${(d.mileageM / 1000).toFixed(1)} km` : '-'} ·{' '}
                             {formatDuration(d.runTimeSec)}
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
-                          <span className="inline-flex items-center gap-1 text-slate-500">
-                            <Camera className="w-3.5 h-3.5 text-violet-500" />
+                        <div className="flex items-center justify-between text-xs pt-2 border-t border-line">
+                          <span className="inline-flex items-center gap-1 text-ink-secondary">
+                            <Camera className="w-3.5 h-3.5 text-violet-500" aria-hidden="true" />
                             {d.connectedChannels.length > 0
                               ? `CH ${d.connectedChannels.join(', ')}`
                               : `${d.channelCount} CH`}
                           </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
-                            <Cpu className="w-3 h-3" /> {d.firmware}
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-muted">
+                            <Cpu className="w-3 h-3" aria-hidden="true" /> {d.firmware}
                           </span>
                           {d.online && onOpenLiveVideo && (
                             <button
@@ -534,20 +533,20 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                                   ? `Buka Live Kamera ${d.trackerName}`
                                   : 'Live kamera tidak tersedia (ACC OFF)'
                               }
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
                                 d.accOn === true
-                                  ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
-                                  : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                                  ? 'bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border-critical-line cursor-pointer'
+                                  : 'bg-surface-subtle text-ink-muted border-line opacity-60 cursor-not-allowed'
                               }`}
                             >
-                              <Video className="w-3 h-3" /> Live
+                              <Video className="w-3 h-3" aria-hidden="true" /> Live
                             </button>
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <div className="flex items-center justify-between text-[11px] text-ink-muted">
                           <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                            <MapPin className="w-3 h-3" />
+                            <MapPin className="w-3 h-3" aria-hidden="true" />
                             {d.latitude !== null && d.longitude !== null
                               ? `${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}`
                               : 'No GPS'}
@@ -559,10 +558,10 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                   })}
                 </div>
               ) : (
-                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+                <div className="rounded-card bg-surface border border-line overflow-hidden shadow-card">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase">
+                      <thead className="bg-surface-subtle text-ink-muted uppercase border-b border-line">
                         <tr>
                           <th className="px-4 py-3">Unit / IMEI</th>
                           <th className="px-4 py-3">Status</th>
@@ -575,43 +574,43 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                           <th className="px-4 py-3">Update</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <tbody className="divide-y divide-line/80">
                         {section.devices.map((d) => {
                           const exp = getExpiryInfo(d.expiredAt);
                           const isDriving = d.online && d.speedKmh > 0;
                           return (
                             <tr
                               key={`${section.key}-${d.imei}`}
-                              className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                              className="hover:bg-surface-subtle transition-colors"
                             >
                               <td className="px-4 py-2.5">
-                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <div className="font-bold text-ink flex items-center gap-1.5">
                                   <span>{d.trackerName}</span>
                                   {exp.status !== 'ok' && (
                                     <span
-                                      className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                      className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${
                                         exp.status === 'expired'
-                                          ? 'bg-rose-500/15 text-rose-500'
-                                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                          ? 'bg-critical-soft text-critical border-critical-line'
+                                          : 'bg-warning-soft text-warning border-warning-line'
                                       }`}
                                     >
                                       {exp.status === 'expired' ? 'EXP' : `${exp.daysLeft}h`}
                                     </span>
                                   )}
                                 </div>
-                                <div className="font-mono text-[10px] text-slate-500">
+                                <div className="font-mono text-[10px] text-ink-muted">
                                   {d.imei} · {d.trackerType}
                                 </div>
                               </td>
                               <td className="px-4 py-2.5 whitespace-nowrap">
                                 <div className="flex items-center gap-1.5">
                                   <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                                       d.online
                                         ? isDriving
-                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                          : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                                        : 'bg-slate-500/15 text-slate-500'
+                                          ? 'bg-live-soft text-live border-live-line'
+                                          : 'bg-accent-soft text-accent border-accent-line'
+                                        : 'bg-surface-subtle text-ink-muted border-line'
                                     }`}
                                   >
                                     {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
@@ -626,13 +625,13 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                                           ? `Buka Live Kamera ${d.trackerName}`
                                           : 'Live kamera tidak tersedia (ACC OFF)'
                                       }
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${
                                         d.accOn === true
-                                          ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
-                                          : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                                          ? 'bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border-critical-line cursor-pointer'
+                                          : 'bg-surface-subtle text-ink-muted border-line opacity-60 cursor-not-allowed'
                                       }`}
                                     >
-                                      <Video className="w-3 h-3" /> Live
+                                      <Video className="w-3 h-3" aria-hidden="true" /> Live
                                     </button>
                                   )}
                                 </div>
@@ -640,29 +639,29 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                               <td className="px-4 py-2.5 whitespace-nowrap">
                                 {renderAccBadge(d.accOn)}
                               </td>
-                              <td className="px-4 py-2.5 font-mono tabular-nums font-bold">
+                              <td className="px-4 py-2.5 font-mono tabular-nums font-bold text-ink">
                                 {d.speedKmh} km/h
                               </td>
-                              <td className="px-4 py-2.5 whitespace-nowrap">
+                              <td className="px-4 py-2.5 whitespace-nowrap text-ink-secondary">
                                 <div className="flex items-center gap-2">
                                   <span>{formatNetworkType(d.networkType)}</span>
                                   <SignalBars signal={d.gsmSignal} />
                                 </div>
                               </td>
-                              <td className="px-4 py-2.5 font-mono tabular-nums">
+                              <td className="px-4 py-2.5 font-mono tabular-nums text-ink-secondary">
                                 {d.satellites ?? '-'}
                               </td>
                               <td className="px-4 py-2.5 font-mono tabular-nums">
                                 {d.openAlarms24h > 0 ? (
-                                  <span className="font-bold text-rose-500">{d.openAlarms24h}</span>
+                                  <span className="font-bold text-critical">{d.openAlarms24h}</span>
                                 ) : (
-                                  <span className="text-slate-400">0</span>
+                                  <span className="text-ink-muted">0</span>
                                 )}
                               </td>
-                              <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
+                              <td className="px-4 py-2.5 font-mono text-[11px] text-ink-muted">
                                 {d.firmware}
                               </td>
-                              <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
+                              <td className="px-4 py-2.5 text-ink-muted whitespace-nowrap">
                                 {formatRelativeTime(d.lastSeenAt)}
                               </td>
                             </tr>
@@ -684,38 +683,37 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
             return (
               <div
                 key={d.imei}
-                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-500/40 p-4 space-y-3 shadow-xs transition"
+                className="rounded-card bg-surface border border-line hover:border-accent-line p-4 space-y-3 shadow-card transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
+                    <div className="font-bold text-base text-ink flex items-center gap-2">
                       <span
                         className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          d.online
-                            ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]'
-                            : 'bg-slate-400'
+                          d.online ? 'bg-live msd-dot-live' : 'bg-ink-muted/60'
                         }`}
+                        aria-hidden="true"
                       />
                       <span className="truncate">{d.trackerName}</span>
                       {d.primaryOwner && (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20 shrink-0">
+                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-accent-soft text-accent border border-accent-line shrink-0">
                           {d.primaryOwner}
                         </span>
                       )}
                     </div>
-                    <div className="text-xs font-mono text-slate-500 mt-0.5">
+                    <div className="text-xs font-mono text-ink-muted mt-0.5">
                       {d.imei} · {d.trackerType}
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <div className="flex items-center gap-1 flex-wrap justify-end">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           d.online
                             ? isDriving
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                            : 'bg-slate-500/15 text-slate-500'
+                              ? 'bg-live-soft text-live border-live-line'
+                              : 'bg-accent-soft text-accent border-accent-line'
+                            : 'bg-surface-subtle text-ink-muted border-line'
                         }`}
                       >
                         {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
@@ -724,10 +722,10 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                     </div>
                     {exp.status !== 'ok' && (
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
                           exp.status === 'expired'
-                            ? 'bg-rose-500/15 text-rose-500'
-                            : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                            ? 'bg-critical-soft text-critical border-critical-line'
+                            : 'bg-warning-soft text-warning border-warning-line'
                         }`}
                       >
                         {exp.status === 'expired' ? 'EXPIRED' : `EXP ${exp.daysLeft} HARI`}
@@ -736,36 +734,36 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300">
-                  <div className="flex items-center gap-1.5 tabular-nums">
-                    <Gauge className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                <div className="grid grid-cols-2 gap-2 text-xs text-ink-secondary">
+                  <div className="flex items-center gap-1.5 font-mono tabular-nums text-ink">
+                    <Gauge className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
                     <b>{d.speedKmh}</b> km/h
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Satellite className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span className="tabular-nums">Sat {d.satellites ?? '-'}</span>
-                    <span className="text-slate-400">·</span>
+                    <Satellite className="w-3.5 h-3.5 text-live shrink-0" aria-hidden="true" />
+                    <span className="font-mono tabular-nums">Sat {d.satellites ?? '-'}</span>
+                    <span className="text-ink-muted">·</span>
                     <SignalBars signal={d.gsmSignal} />
                   </div>
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <Wifi className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <Wifi className="w-3.5 h-3.5 text-indigo-500 shrink-0" aria-hidden="true" />
                     <span className="truncate">{formatNetworkType(d.networkType)}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 tabular-nums">
-                    <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <div className="flex items-center gap-1.5 font-mono tabular-nums">
+                    <Clock className="w-3.5 h-3.5 text-warning shrink-0" aria-hidden="true" />
                     {d.mileageM ? `${(d.mileageM / 1000).toFixed(1)} km` : '-'} · {formatDuration(d.runTimeSec)}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <span className="inline-flex items-center gap-1 text-slate-500">
-                    <Camera className="w-3.5 h-3.5 text-violet-500" />
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-line">
+                  <span className="inline-flex items-center gap-1 text-ink-secondary">
+                    <Camera className="w-3.5 h-3.5 text-violet-500" aria-hidden="true" />
                     {d.connectedChannels.length > 0
                       ? `CH ${d.connectedChannels.join(', ')}`
                       : `${d.channelCount} CH`}
                   </span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
-                    <Cpu className="w-3 h-3" /> {d.firmware}
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-muted">
+                    <Cpu className="w-3 h-3" aria-hidden="true" /> {d.firmware}
                   </span>
                   {d.online && onOpenLiveVideo && (
                     <button
@@ -777,20 +775,20 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                           ? `Buka Live Kamera ${d.trackerName}`
                           : 'Live kamera tidak tersedia (ACC OFF)'
                       }
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
                         d.accOn === true
-                          ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
-                          : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                          ? 'bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border-critical-line cursor-pointer'
+                          : 'bg-surface-subtle text-ink-muted border-line opacity-60 cursor-not-allowed'
                       }`}
                     >
-                      <Video className="w-3 h-3" /> Live
+                      <Video className="w-3 h-3" aria-hidden="true" /> Live
                     </button>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <div className="flex items-center justify-between text-[11px] text-ink-muted">
                   <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                    <MapPin className="w-3 h-3" />
+                    <MapPin className="w-3 h-3" aria-hidden="true" />
                     {d.latitude !== null && d.longitude !== null
                       ? `${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)}`
                       : 'No GPS'}
@@ -803,10 +801,10 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
         </div>
       ) : (
         /* Compact Table View */
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+        <div className="rounded-card bg-surface border border-line overflow-hidden shadow-card">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-950/60 text-slate-500 uppercase">
+              <thead className="bg-surface-subtle text-ink-muted uppercase border-b border-line">
                 <tr>
                   <th className="px-4 py-3">Unit / IMEI</th>
                   {accountGroups.length > 0 && <th className="px-4 py-3">Akun Pemilik</th>}
@@ -820,28 +818,28 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                   <th className="px-4 py-3">Update</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-line/80">
                 {filtered.map((d) => {
                   const exp = getExpiryInfo(d.expiredAt);
                   const isDriving = d.online && d.speedKmh > 0;
                   return (
-                    <tr key={d.imei} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <tr key={d.imei} className="hover:bg-surface-subtle transition-colors">
                       <td className="px-4 py-2.5">
-                        <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <div className="font-bold text-ink flex items-center gap-1.5">
                           <span>{d.trackerName}</span>
                           {exp.status !== 'ok' && (
                             <span
-                              className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                              className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${
                                 exp.status === 'expired'
-                                  ? 'bg-rose-500/15 text-rose-500'
-                                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                  ? 'bg-critical-soft text-critical border-critical-line'
+                                  : 'bg-warning-soft text-warning border-warning-line'
                               }`}
                             >
                               {exp.status === 'expired' ? 'EXP' : `${exp.daysLeft}h`}
                             </span>
                           )}
                         </div>
-                        <div className="font-mono text-[10px] text-slate-500">
+                        <div className="font-mono text-[10px] text-ink-muted">
                           {d.imei} · {d.trackerType}
                         </div>
                       </td>
@@ -852,26 +850,26 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                               {d.ownerAccounts.map((acc) => (
                                 <span
                                   key={acc}
-                                  className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20"
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-soft text-accent border border-accent-line"
                                 >
                                   {acc}
                                 </span>
                               ))}
                             </div>
                           ) : (
-                            <span className="text-slate-400">-</span>
+                            <span className="text-ink-muted">-</span>
                           )}
                         </td>
                       )}
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                               d.online
                                 ? isDriving
-                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                  : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                                : 'bg-slate-500/15 text-slate-500'
+                                  ? 'bg-live-soft text-live border-live-line'
+                                  : 'bg-accent-soft text-accent border-accent-line'
+                                : 'bg-surface-subtle text-ink-muted border-line'
                             }`}
                           >
                             {d.online ? (isDriving ? 'DRIVING' : 'PARKIR') : 'OFFLINE'}
@@ -886,13 +884,13 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                                   ? `Buka Live Kamera ${d.trackerName}`
                                   : 'Live kamera tidak tersedia (ACC OFF)'
                               }
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${
                                 d.accOn === true
-                                  ? 'bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/25 cursor-pointer'
-                                  : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-300/60 dark:border-slate-700/60 opacity-60 cursor-not-allowed'
+                                  ? 'bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border-critical-line cursor-pointer'
+                                  : 'bg-surface-subtle text-ink-muted border-line opacity-60 cursor-not-allowed'
                               }`}
                             >
-                              <Video className="w-3 h-3" /> Live
+                              <Video className="w-3 h-3" aria-hidden="true" /> Live
                             </button>
                           )}
                         </div>
@@ -900,25 +898,25 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         {renderAccBadge(d.accOn)}
                       </td>
-                      <td className="px-4 py-2.5 font-mono tabular-nums font-bold">
+                      <td className="px-4 py-2.5 font-mono tabular-nums font-bold text-ink">
                         {d.speedKmh} km/h
                       </td>
-                      <td className="px-4 py-2.5 whitespace-nowrap">
+                      <td className="px-4 py-2.5 whitespace-nowrap text-ink-secondary">
                         <div className="flex items-center gap-2">
                           <span>{formatNetworkType(d.networkType)}</span>
                           <SignalBars signal={d.gsmSignal} />
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono tabular-nums">{d.satellites ?? '-'}</td>
+                      <td className="px-4 py-2.5 font-mono tabular-nums text-ink-secondary">{d.satellites ?? '-'}</td>
                       <td className="px-4 py-2.5 font-mono tabular-nums">
                         {d.openAlarms24h > 0 ? (
-                          <span className="font-bold text-rose-500">{d.openAlarms24h}</span>
+                          <span className="font-bold text-critical">{d.openAlarms24h}</span>
                         ) : (
-                          <span className="text-slate-400">0</span>
+                          <span className="text-ink-muted">0</span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">{d.firmware}</td>
-                      <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-ink-muted">{d.firmware}</td>
+                      <td className="px-4 py-2.5 text-ink-muted whitespace-nowrap">
                         {formatRelativeTime(d.lastSeenAt)}
                       </td>
                     </tr>

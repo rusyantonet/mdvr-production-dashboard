@@ -275,23 +275,23 @@ export function DateTimeRangePicker({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
+        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-control text-xs font-medium border transition-colors cursor-pointer ${
           open
-            ? 'bg-sky-500/15 border-sky-500 text-sky-700 dark:text-sky-300 shadow-xs'
-            : 'bg-slate-100 dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-sky-500/60'
+            ? 'bg-accent-soft border-accent-line text-accent shadow-card'
+            : 'bg-surface-subtle border-line-strong text-ink hover:border-accent-line'
         }`}
       >
-        <Calendar className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-        <span className="font-mono">{formatReadable(initialDates.from)}</span>
-        <span className="text-slate-400">→</span>
-        <span className="font-mono">{formatReadable(initialDates.to)}</span>
+        <Calendar className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+        <span className="font-mono tabular-nums">{formatReadable(initialDates.from)}</span>
+        <span className="text-ink-muted">→</span>
+        <span className="font-mono tabular-nums">{formatReadable(initialDates.to)}</span>
       </button>
 
       {/* Interactive Calendar & Time Popover */}
       {open && (
-        <div className="absolute left-0 mt-2 z-50 w-[min(94vw,640px)] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+        <div className="absolute left-0 mt-2 z-50 w-[min(94vw,640px)] rounded-modal bg-surface-elevated border border-line-strong shadow-modal overflow-hidden">
           {/* Top Summary Bar */}
-          <div className="px-4 py-3 bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <div className="px-4 py-3 bg-surface-subtle border-b border-line flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 text-xs">
               <button
                 type="button"
@@ -300,16 +300,16 @@ export function DateTimeRangePicker({
                   setViewYear(draftFrom.getFullYear());
                   setViewMonth(draftFrom.getMonth());
                 }}
-                className={`px-2.5 py-1 rounded-lg border text-left transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg border text-left transition-colors cursor-pointer ${
                   picking === 'start'
-                    ? 'bg-sky-500/15 border-sky-500 text-sky-700 dark:text-sky-300'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    ? 'bg-accent-soft border-accent-line text-accent'
+                    : 'bg-surface border-line text-ink-secondary hover:text-ink'
                 }`}
               >
                 <div className="text-[10px] uppercase font-bold opacity-75">Dari (Mulai)</div>
-                <div className="font-mono font-semibold text-[11px]">{formatReadable(draftFrom)}</div>
+                <div className="font-mono tabular-nums font-semibold text-[11px]">{formatReadable(draftFrom)}</div>
               </button>
-              <span className="text-slate-400 font-bold">→</span>
+              <span className="text-ink-muted font-bold">→</span>
               <button
                 type="button"
                 onClick={() => {
@@ -317,47 +317,50 @@ export function DateTimeRangePicker({
                   setViewYear(draftTo.getFullYear());
                   setViewMonth(draftTo.getMonth());
                 }}
-                className={`px-2.5 py-1 rounded-lg border text-left transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg border text-left transition-colors cursor-pointer ${
                   picking === 'end'
-                    ? 'bg-sky-500/15 border-sky-500 text-sky-700 dark:text-sky-300'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    ? 'bg-accent-soft border-accent-line text-accent'
+                    : 'bg-surface border-line text-ink-secondary hover:text-ink'
                 }`}
               >
                 <div className="text-[10px] uppercase font-bold opacity-75">Sampai (Selesai)</div>
-                <div className="font-mono font-semibold text-[11px]">{formatReadable(draftTo)}</div>
+                <div className="font-mono tabular-nums font-semibold text-[11px]">{formatReadable(draftTo)}</div>
               </button>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              aria-label="Tutup pemilih rentang tanggal"
+              className="p-1 rounded-lg text-ink-muted hover:text-ink hover:bg-surface transition-colors cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
+          <div className="grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-line">
             {/* Left: Visual Month Calendar */}
             <div className="md:col-span-7 p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                  aria-label="Bulan sebelumnya"
+                  className="p-1.5 rounded-lg hover:bg-surface-subtle text-ink-secondary hover:text-ink transition-colors cursor-pointer"
                   title="Bulan sebelumnya"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                 </button>
-                <div className="text-sm font-bold text-slate-900 dark:text-white">
+                <div className="text-sm font-bold text-ink">
                   {MONTH_NAMES[viewMonth]} {viewYear}
                 </div>
                 <button
                   type="button"
                   onClick={handleNextMonth}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                  aria-label="Bulan berikutnya"
+                  className="p-1.5 rounded-lg hover:bg-surface-subtle text-ink-secondary hover:text-ink transition-colors cursor-pointer"
                   title="Bulan berikutnya"
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
@@ -365,7 +368,7 @@ export function DateTimeRangePicker({
                 {DAY_HEADERS.map((d) => (
                   <div
                     key={d}
-                    className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500 py-1"
+                    className="text-[10px] font-bold uppercase text-ink-muted py-1"
                   >
                     {d}
                   </div>
@@ -377,16 +380,16 @@ export function DateTimeRangePicker({
                   const isToday = ymd === todayYmd;
 
                   let cellClass = inMonth
-                    ? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    : 'text-slate-400/60 dark:text-slate-600 hover:bg-slate-100/60 dark:hover:bg-slate-800/50';
+                    ? 'text-ink hover:bg-surface-subtle'
+                    : 'text-ink-muted/50 hover:bg-surface-subtle/60';
 
                   if (isInRange) {
                     cellClass =
-                      'bg-sky-500/15 text-sky-700 dark:text-sky-300 hover:bg-sky-500/25 rounded-md';
+                      'bg-accent-soft text-accent hover:opacity-90 rounded-md';
                   }
                   if (isStart || isEnd) {
                     cellClass =
-                      'bg-sky-600 text-white font-bold shadow-sm hover:bg-sky-500 rounded-lg';
+                      'bg-accent-solid text-white font-bold shadow-card hover:bg-accent-hover rounded-lg';
                   }
 
                   return (
@@ -394,18 +397,18 @@ export function DateTimeRangePicker({
                       key={ymd}
                       type="button"
                       onClick={() => handleDayClick(date)}
-                      className={`relative h-8 w-full text-xs transition flex items-center justify-center rounded-lg cursor-pointer ${cellClass}`}
+                      className={`relative h-8 w-full text-xs font-mono tabular-nums transition-colors flex items-center justify-center rounded-lg cursor-pointer ${cellClass}`}
                     >
                       <span>{date.getDate()}</span>
                       {isToday && !isStart && !isEnd && (
-                        <span className="absolute bottom-1 w-1 h-1 rounded-full bg-sky-500" />
+                        <span className="absolute bottom-1 w-1 h-1 rounded-full bg-accent" />
                       )}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] text-ink-secondary">
                 {picking === 'start'
                   ? 'Klik tanggal pada kalender untuk memilih tanggal mulai.'
                   : 'Sekarang klik tanggal selesai pada kalender.'}
@@ -413,16 +416,16 @@ export function DateTimeRangePicker({
             </div>
 
             {/* Right: Time Selectors & Shift Shortcuts */}
-            <div className="md:col-span-5 p-4 flex flex-col justify-between gap-4 bg-slate-50/50 dark:bg-slate-950/30">
+            <div className="md:col-span-5 p-4 flex flex-col justify-between gap-4 bg-surface-subtle/60">
               <div className="space-y-3.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
-                  <Clock className="w-3.5 h-3.5 text-sky-500" />
+                <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                  <Clock className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                   Atur Waktu (Jam : Menit)
                 </div>
 
                 {/* Waktu Mulai */}
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <label className="block text-[11px] font-semibold text-ink-secondary">
                     Waktu Mulai ({pad2(draftFrom.getDate())} {SHORT_MONTHS[draftFrom.getMonth()]})
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -455,7 +458,7 @@ export function DateTimeRangePicker({
 
                 {/* Waktu Selesai */}
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  <label className="block text-[11px] font-semibold text-ink-secondary">
                     Waktu Selesai ({pad2(draftTo.getDate())} {SHORT_MONTHS[draftTo.getMonth()]})
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -487,60 +490,60 @@ export function DateTimeRangePicker({
                 </div>
 
                 {/* Shortcut Shift & Waktu Cepat */}
-                <div className="space-y-1.5 pt-1 border-t border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="space-y-1.5 pt-1 border-t border-line">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                     Shortcut Waktu Cepat
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => applyTimePreset('full_day')}
-                      className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-sky-500/60 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                      className="px-2 py-1.5 rounded-lg bg-surface border border-line hover:border-accent-line text-ink font-medium transition-colors cursor-pointer"
                     >
                       00:00 – 23:59
                     </button>
                     <button
                       type="button"
                       onClick={() => applyTimePreset('until_now')}
-                      className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-sky-500/60 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                      className="px-2 py-1.5 rounded-lg bg-surface border border-line hover:border-accent-line text-ink font-medium transition-colors cursor-pointer"
                     >
                       Sampai Sekarang
                     </button>
                     <button
                       type="button"
                       onClick={() => applyTimePreset('day_shift')}
-                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-medium cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-warning-soft border border-warning-line hover:opacity-90 text-warning font-medium transition-opacity cursor-pointer"
                     >
-                      <Sun className="w-3 h-3" /> Shift Siang
+                      <Sun className="w-3 h-3" aria-hidden="true" /> Shift Siang
                     </button>
                     <button
                       type="button"
                       onClick={() => applyTimePreset('night_shift')}
-                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-medium cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-medium transition-colors cursor-pointer"
                     >
-                      <Moon className="w-3 h-3" /> Shift Malam
+                      <Moon className="w-3 h-3" aria-hidden="true" /> Shift Malam
                     </button>
                   </div>
                 </div>
               </div>
 
               {isInvalidOrder && (
-                <div className="text-[11px] font-medium text-rose-500 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
+                <div className="text-[11px] font-medium text-critical bg-critical-soft border border-critical-line rounded-lg px-2.5 py-1.5">
                   Waktu mulai harus lebih kecil atau sama dengan waktu selesai.
                 </div>
               )}
 
               {isExceedingMaxRange && (
-                <div className="text-[11px] font-medium text-rose-500 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
+                <div className="text-[11px] font-medium text-critical bg-critical-soft border border-critical-line rounded-lg px-2.5 py-1.5">
                   Rentang maksimal adalah {maxRangeDays} hari. Perkecil rentang tanggal untuk melanjutkan.
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface border border-line text-ink-secondary hover:text-ink hover:border-line-strong transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
@@ -548,9 +551,9 @@ export function DateTimeRangePicker({
                   type="button"
                   disabled={isInvalidOrder || isExceedingMaxRange}
                   onClick={handleConfirm}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-xs disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-accent-solid hover:bg-accent-hover text-white shadow-card disabled:opacity-40 transition-colors cursor-pointer"
                 >
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   Terapkan
                 </button>
               </div>

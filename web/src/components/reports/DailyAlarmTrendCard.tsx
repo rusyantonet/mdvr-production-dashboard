@@ -50,15 +50,15 @@ export function DailyAlarmTrendCard({
   return (
     <div
       id="sec-daily-trend"
-      className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs"
+      className="scroll-mt-20 rounded-card bg-surface border border-line p-5 space-y-4 shadow-card"
     >
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-sky-500" />
+          <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-accent" aria-hidden="true" />
             Tren Agregat Alarm Harian ({hasSelectedUnit ? 'Unit Terpilih' : 'Semua Unit'})
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-secondary">
             Agregasi total kejadian per hari ({timezoneLabel}) sepanjang rentang periode terpilih
           </p>
         </div>
@@ -66,37 +66,39 @@ export function DailyAlarmTrendCard({
         <div className="flex items-center gap-2 flex-wrap">
           {dailyTrendData.length > 0 && (
             <div className="flex items-center gap-2 text-[11px]">
-              <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                Rata-rata: <b className="font-mono text-slate-900 dark:text-white">{dailyAvg}</b> /
+              <span className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line text-ink-secondary">
+                Rata-rata: <b className="font-mono tabular-nums text-ink">{dailyAvg}</b> /
                 hari
               </span>
               {dailyPeak && dailyPeak.total > 0 && (
-                <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300">
+                <span className="px-2.5 py-1 rounded-lg bg-critical-soft border border-critical-line text-critical">
                   Puncak: <b className="font-mono">{dailyPeak.label}</b> ({dailyPeak.total})
                 </span>
               )}
             </div>
           )}
 
-          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="inline-flex rounded-lg bg-surface-subtle p-0.5 border border-line text-xs">
             <button
               type="button"
+              aria-pressed={mode === 'overview'}
               onClick={() => onModeChange('overview')}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
                 mode === 'overview'
-                  ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-500'
+                  ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                  : 'text-ink-secondary hover:text-ink border border-transparent'
               }`}
             >
               Total &amp; Validasi
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'category'}
               onClick={() => onModeChange('category')}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
                 mode === 'category'
-                  ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-500'
+                  ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                  : 'text-ink-secondary hover:text-ink border border-transparent'
               }`}
             >
               Per Kategori
@@ -107,7 +109,7 @@ export function DailyAlarmTrendCard({
 
       <div className="h-72">
         {dailyTrendData.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-xs text-slate-500">
+          <div className="h-full flex items-center justify-center text-xs text-ink-muted">
             Belum ada data alarm pada rentang periode ini.
           </div>
         ) : (

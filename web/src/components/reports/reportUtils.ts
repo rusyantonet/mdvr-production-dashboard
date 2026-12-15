@@ -31,26 +31,28 @@ export interface ChartTheme {
 export function buildChartTheme(darkMode: boolean): ChartTheme {
   return {
     axisColor: darkMode ? '#94a3b8' : '#475569',
-    gridColor: darkMode ? '#1e293b' : '#e2e8f0',
-    cursorFill: darkMode ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.18)',
+    gridColor: darkMode ? '#1b2840' : '#dbe3ee',
+    cursorFill: darkMode ? 'rgba(56, 189, 248, 0.1)' : 'rgba(2, 132, 199, 0.1)',
     legendStyle: {
       fontSize: 12,
       color: darkMode ? '#cbd5e1' : '#334155',
     },
     tooltipLabelStyle: {
-      color: darkMode ? '#f8fafc' : '#0f172a',
+      color: darkMode ? '#f1f5f9' : '#0b1220',
       fontWeight: 600,
     },
     tooltipItemStyle: {
       color: darkMode ? '#e2e8f0' : '#1e293b',
     },
     tooltipStyle: {
-      backgroundColor: darkMode ? 'rgba(15, 23, 42, 0.96)' : 'rgba(255, 255, 255, 0.98)',
-      borderColor: darkMode ? '#334155' : '#cbd5e1',
-      color: darkMode ? '#f1f5f9' : '#0f172a',
+      backgroundColor: darkMode ? 'rgba(18, 28, 49, 0.96)' : 'rgba(255, 255, 255, 0.98)',
+      borderColor: darkMode ? '#2c4063' : '#bcc9db',
+      color: darkMode ? '#f1f5f9' : '#0b1220',
       borderRadius: '12px',
       fontSize: '12px',
-      boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.35)',
+      boxShadow: darkMode
+        ? '0 14px 32px rgba(0, 0, 0, 0.55)'
+        : '0 10px 25px -5px rgba(15, 23, 42, 0.14)',
     },
   };
 }
@@ -115,7 +117,7 @@ export const BAR_COLORS: Record<string, string> = {
 
 export function heatmapCellClass(intensity: number, count: number): string {
   if (count === 0) {
-    return 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 border-slate-200 dark:border-slate-800';
+    return 'bg-surface-subtle text-ink-muted border-line';
   }
   if (intensity >= 0.75) {
     return 'bg-red-600 text-white border-red-500 shadow-sm shadow-red-600/30';

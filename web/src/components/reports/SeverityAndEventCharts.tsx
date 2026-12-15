@@ -60,16 +60,16 @@ export function SeverityAndEventCharts({
     <>
       {/* Charts */}
       <div id="sec-charts" className="scroll-mt-20 grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
+        <div className="rounded-card bg-surface border border-line p-5 shadow-card">
+          <h3 className="text-sm font-bold text-ink mb-1">
             Tren Alarm Production (Severity)
           </h3>
-          <p className="text-xs text-slate-500 mb-4">
+          <p className="text-xs text-ink-secondary mb-4">
             Distribusi per {granularity === 'day' ? 'hari' : 'jam'}
           </p>
           <div className="h-64">
             {timelineData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-500">
+              <div className="h-full flex items-center justify-center text-xs text-ink-muted">
                 Belum ada alarm pada periode ini.
               </div>
             ) : (
@@ -94,14 +94,14 @@ export function SeverityAndEventCharts({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">
+        <div className="rounded-card bg-surface border border-line p-5 shadow-card">
+          <h3 className="text-sm font-bold text-ink mb-1">
             Distribusi Jenis Alarm
           </h3>
-          <p className="text-xs text-slate-500 mb-4">Urutan kejadian terbanyak seluruh armada</p>
+          <p className="text-xs text-ink-secondary mb-4">Urutan kejadian terbanyak seluruh armada</p>
           <div className="h-64">
             {eventData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-500">
+              <div className="h-full flex items-center justify-center text-xs text-ink-muted">
                 Belum ada data pelanggaran.
               </div>
             ) : (
@@ -136,21 +136,21 @@ export function SeverityAndEventCharts({
       {/* True vs False Validation Breakdown Chart */}
       <div
         id="sec-validation-chart"
-        className="scroll-mt-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs"
+        className="scroll-mt-20 rounded-card bg-surface border border-line p-5 shadow-card"
       >
         <div className="flex items-center justify-between flex-wrap gap-2 mb-4">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h3 className="text-sm font-bold text-ink">
               Perbandingan Validasi True vs False per Jenis Alarm
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-ink-secondary">
               Identifikasi fitur AI yang akurat vs false positive
             </p>
           </div>
         </div>
         <div className="h-64">
           {eventData.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-xs text-slate-500">
+            <div className="h-full flex items-center justify-center text-xs text-ink-muted">
               Belum ada data validasi pada periode ini.
             </div>
           ) : (

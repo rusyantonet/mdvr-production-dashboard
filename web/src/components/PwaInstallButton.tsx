@@ -72,46 +72,52 @@ export function PwaInstallButton() {
         type="button"
         onClick={handleInstallClick}
         title="Install aplikasi di Desktop / HP Anda"
-        className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition cursor-pointer"
+        className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-live-soft hover:opacity-90 border border-live-line text-xs font-semibold text-live transition-opacity cursor-pointer"
       >
-        <Download className="w-3.5 h-3.5" />
+        <Download className="w-3.5 h-3.5" aria-hidden="true" />
         <span className="hidden sm:inline">Install App</span>
       </button>
 
       {iosGuideOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Panduan install aplikasi iOS"
+          className="fixed inset-0 z-60 flex items-center justify-center bg-scrim backdrop-blur-xs p-4"
+        >
           <div className="fixed inset-0" onClick={() => setIosGuideOpen(false)} aria-hidden="true" />
-          <div className="animate-modal-in relative z-10 w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+          <div className="animate-modal-in relative z-10 w-full max-w-sm rounded-modal bg-surface border border-line shadow-modal p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="p-2 rounded-xl bg-sky-500/15 text-sky-500">
-                  <Smartphone className="w-4 h-4" />
+                <span className="p-2 rounded-control bg-accent-soft text-accent border border-accent-line">
+                  <Smartphone className="w-4 h-4" aria-hidden="true" />
                 </span>
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <h4 className="text-sm font-bold text-ink">
                     Install di iPhone / iPad
                   </h4>
-                  <p className="text-[11px] text-slate-500">Buka penuh layaknya aplikasi native</p>
+                  <p className="text-[11px] text-ink-secondary">Buka penuh layaknya aplikasi native</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIosGuideOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                aria-label="Tutup panduan install"
+                className="p-1 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            <ol className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300 list-decimal pl-4">
+            <ol className="space-y-2.5 text-xs text-ink-secondary list-decimal pl-4">
               <li>
-                Ketuk ikon <b className="inline-flex items-center gap-0.5 text-sky-500"><Share className="w-3.5 h-3.5" /> Share</b> di bilah bawah Safari.
+                Ketuk ikon <b className="inline-flex items-center gap-0.5 text-accent"><Share className="w-3.5 h-3.5" aria-hidden="true" /> Share</b> di bilah bawah Safari.
               </li>
               <li>
-                Scroll ke bawah lalu pilih <b>Add to Home Screen</b> (<i>Tambah ke Layar Utama</i>).
+                Scroll ke bawah lalu pilih <b className="text-ink">Add to Home Screen</b> (<i>Tambah ke Layar Utama</i>).
               </li>
               <li>
-                Ketuk <b>Add</b> — ikon <b>MineSafeDrive</b> langsung muncul di layar utama HP Anda.
+                Ketuk <b className="text-ink">Add</b> — ikon <b className="text-ink">MineSafeDrive</b> langsung muncul di layar utama HP Anda.
               </li>
             </ol>
 
@@ -119,7 +125,7 @@ export function PwaInstallButton() {
               <button
                 type="button"
                 onClick={() => setIosGuideOpen(false)}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-accent-solid hover:bg-accent-hover text-white transition-colors cursor-pointer"
               >
                 Mengerti
               </button>

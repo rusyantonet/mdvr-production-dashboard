@@ -222,11 +222,16 @@ export function AlarmDetailDrawer({
         : [];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/65 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Detail Alarm ${alarm.trackerName}`}
+      className="fixed inset-0 z-50 flex justify-end bg-scrim backdrop-blur-xs"
+    >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <aside className="animate-drawer-in relative z-10 w-full max-w-xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl">
+      <aside className="animate-drawer-in relative z-10 w-full max-w-xl bg-surface border-l border-line h-full flex flex-col shadow-modal">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+        <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1.5">
               <span
@@ -246,27 +251,27 @@ export function AlarmDetailDrawer({
                   {validationLabel(alarm.validation)}
                 </span>
               )}
-              <span className="text-[11px] font-mono text-slate-500">
+              <span className="text-[11px] font-mono text-ink-muted">
                 #{alarm.eventCode} · {alarm.category}
               </span>
             </div>
-            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0" />
+            <h3 className="text-base sm:text-lg font-extrabold text-ink flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-critical shrink-0" aria-hidden="true" />
               <span className="truncate">{formatEventLabel(alarm.eventName)}</span>
             </h3>
-            <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+            <p className="text-[11px] text-ink-muted font-mono mt-0.5">
               {alarm.trackerName} · IMEI {alarm.imei} {alarm.ms06Id !== null ? `· ID #${alarm.ms06Id}` : ''}
             </p>
             {ownerList.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary">
+                  <Building2 className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
                   Pemilik:
                 </span>
                 {ownerList.map((acc) => (
                   <span
                     key={acc}
-                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25"
+                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-accent-soft text-accent border border-accent-line"
                   >
                     {acc}
                   </span>
@@ -280,37 +285,39 @@ export function AlarmDetailDrawer({
                 type="button"
                 onClick={onOpenLiveVideo}
                 title="Buka Live Kamera unit ini"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/30 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border border-critical-line transition-colors cursor-pointer"
               >
-                <Video className="w-3.5 h-3.5" />
+                <Video className="w-3.5 h-3.5" aria-hidden="true" />
                 Live
               </button>
             )}
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Tutup panel detail alarm"
               title="Tutup (Esc)"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors cursor-pointer shrink-0"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
         {/* Review Mode Bar: Prev / Next + Auto-Next Toggle */}
         {queueTotal > 1 && (
-          <div className="px-5 py-2 bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <div className="px-5 py-2 bg-surface-subtle border-b border-line flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={!hasPrev || validatingType !== null || saving}
                 onClick={onPrev}
                 title="Alarm sebelumnya (Alt + ←)"
-                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-sky-500/50 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-semibold bg-surface border border-line text-ink hover:border-accent-line disabled:opacity-40 transition-colors cursor-pointer"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 Prev
               </button>
-              <span className="px-2 py-1 rounded-md text-[11px] font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300 bg-slate-200/70 dark:bg-slate-800">
+              <span className="px-2 py-1 rounded-md text-[11px] font-mono tabular-nums font-semibold text-ink-secondary bg-surface-elevated border border-line">
                 {queueIndex >= 0 ? queueIndex + 1 : '-'} / {queueTotal}
               </span>
               <button
@@ -318,10 +325,10 @@ export function AlarmDetailDrawer({
                 disabled={!hasNext || validatingType !== null || saving}
                 onClick={onNext}
                 title="Alarm berikutnya (Alt + →)"
-                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-sky-500/50 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-semibold bg-surface border border-line text-ink hover:border-accent-line disabled:opacity-40 transition-colors cursor-pointer"
               >
                 Next
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
@@ -330,14 +337,14 @@ export function AlarmDetailDrawer({
                 <button
                   type="button"
                   onClick={onNextUnvalidated}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-warning-soft hover:opacity-90 text-warning border border-warning-line transition-opacity cursor-pointer"
                 >
-                  <FastForward className="w-3 h-3" />
+                  <FastForward className="w-3 h-3" aria-hidden="true" />
                   Belum Validasi ({unvalidatedRemaining})
                 </button>
               )}
               <label
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none"
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-secondary cursor-pointer select-none"
                 title="Otomatis lanjut ke alarm belum divalidasi berikutnya setelah klik True/False"
               >
                 <input
@@ -358,19 +365,19 @@ export function AlarmDetailDrawer({
           {alarm.media && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                   Bukti Media {alarm.media.channel ? `(CH ${alarm.media.channel})` : ''}
                 </h4>
                 {alarm.ms06SyncedAt && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span className="inline-flex items-center gap-1 text-[11px] text-live font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                     Sync · {formatDateTime(alarm.ms06SyncedAt)}
                   </span>
                 )}
               </div>
 
               {alarm.media.snapshotUrl && (
-                <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-black">
+                <div className="rounded-control overflow-hidden border border-line bg-black">
                   <SnapshotThumbnail
                     variant="detail"
                     src={alarm.media.snapshotUrl}
@@ -380,14 +387,14 @@ export function AlarmDetailDrawer({
                     fileName={alarm.media.snapshotFile}
                     onClick={(url) => setLightboxUrl(url)}
                   />
-                  <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-950 text-[11px] font-mono text-slate-500 truncate border-t border-slate-200 dark:border-slate-800">
+                  <div className="px-3 py-1.5 bg-surface-subtle text-[11px] font-mono text-ink-muted truncate border-t border-line">
                     {alarm.media.snapshotFile}
                   </div>
                 </div>
               )}
 
               {alarm.media.videoUrl && (
-                <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+                <div className="rounded-control overflow-hidden border border-line bg-surface-subtle">
                   {!videoError ? (
                     <video
                       controls
@@ -398,7 +405,7 @@ export function AlarmDetailDrawer({
                     />
                   ) : (
                     <div className="p-4 text-center space-y-2">
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-ink-secondary">
                         File video <code>.avmsg</code> (format proprietary) tidak dapat diputar langsung di browser.
                       </div>
                       {alarm.media.videoDownloadUrl && (
@@ -407,23 +414,23 @@ export function AlarmDetailDrawer({
                           download
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white"
                         >
-                          <Download className="w-3.5 h-3.5" /> Unduh Video ({alarm.media.videoFile})
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" /> Unduh Video ({alarm.media.videoFile})
                         </a>
                       )}
                     </div>
                   )}
-                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] border-t border-slate-200 dark:border-slate-800">
-                    <span className="font-mono text-slate-500 truncate flex items-center gap-1.5">
-                      <Film className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] border-t border-line">
+                    <span className="font-mono text-ink-muted truncate flex items-center gap-1.5">
+                      <Film className="w-3.5 h-3.5 text-violet-500 shrink-0" aria-hidden="true" />
                       {alarm.media.videoFile}
                     </span>
                     {alarm.media.videoDownloadUrl && (
                       <a
                         href={alarm.media.videoDownloadUrl}
                         download
-                        className="text-sky-500 hover:underline shrink-0 inline-flex items-center gap-1 font-medium"
+                        className="text-accent hover:underline shrink-0 inline-flex items-center gap-1 font-medium"
                       >
-                        <Download className="w-3.5 h-3.5" /> Unduh
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" /> Unduh
                       </a>
                     )}
                   </div>
@@ -434,35 +441,35 @@ export function AlarmDetailDrawer({
 
           {/* Compact Telemetry Grid */}
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-amber-500" /> Waktu Kejadian
+            <div className="p-3 rounded-control bg-surface-subtle border border-line">
+              <div className="text-[11px] text-ink-muted flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-warning" aria-hidden="true" /> Waktu Kejadian
               </div>
-              <div className="text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+              <div className="text-xs font-bold font-mono tabular-nums text-ink mt-1">
                 {formatDateTime(alarm.occurredAt)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                <Satellite className="w-3.5 h-3.5 text-sky-500" /> Diterima
+            <div className="p-3 rounded-control bg-surface-subtle border border-line">
+              <div className="text-[11px] text-ink-muted flex items-center gap-1">
+                <Satellite className="w-3.5 h-3.5 text-accent" aria-hidden="true" /> Diterima
               </div>
-              <div className="text-xs font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+              <div className="text-xs font-bold font-mono tabular-nums text-ink mt-1">
                 {formatDateTime(alarm.receivedAt)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                <Gauge className="w-3.5 h-3.5 text-sky-500" /> Kecepatan
+            <div className="p-3 rounded-control bg-surface-subtle border border-line">
+              <div className="text-[11px] text-ink-muted flex items-center gap-1">
+                <Gauge className="w-3.5 h-3.5 text-accent" aria-hidden="true" /> Kecepatan
               </div>
-              <div className="text-base font-extrabold tabular-nums text-slate-900 dark:text-white mt-0.5">
-                {alarm.speedKmh} <span className="text-xs font-normal text-slate-400">km/h</span>
+              <div className="text-base font-mono font-extrabold tabular-nums text-ink mt-0.5">
+                {alarm.speedKmh} <span className="text-xs font-sans font-normal text-ink-muted">km/h</span>
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
-              <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                <Wifi className="w-3.5 h-3.5 text-emerald-500" /> Jaringan / Signal
+            <div className="p-3 rounded-control bg-surface-subtle border border-line">
+              <div className="text-[11px] text-ink-muted flex items-center gap-1">
+                <Wifi className="w-3.5 h-3.5 text-live" aria-hidden="true" /> Jaringan / Signal
               </div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-white mt-1 flex items-center gap-2">
+              <div className="text-xs font-semibold text-ink mt-1 flex items-center gap-2">
                 <span className="truncate">{formatNetworkType(alarm.networkType)}</span>
                 <SignalBars signal={alarm.gsmSignal} />
               </div>
@@ -470,12 +477,12 @@ export function AlarmDetailDrawer({
           </div>
 
           {hasGps && (
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="p-3 rounded-control bg-surface-subtle border border-line flex items-center justify-between gap-2">
               <div className="text-xs">
-                <div className="text-slate-500 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-rose-500" /> Lokasi GPS
+                <div className="text-ink-muted flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-critical" aria-hidden="true" /> Lokasi GPS
                 </div>
-                <div className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="font-mono tabular-nums font-semibold text-ink mt-0.5">
                   {alarm.latitude}, {alarm.longitude}
                 </div>
               </div>
@@ -484,22 +491,22 @@ export function AlarmDetailDrawer({
                   href={mapsUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 border border-sky-500/30"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent-soft text-accent hover:bg-accent-solid hover:text-white border border-accent-line transition-colors"
                 >
-                  Google Maps <ExternalLink className="w-3.5 h-3.5" />
+                  Google Maps <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               )}
             </div>
           )}
 
           {/* Operator Local Workflow */}
-          <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
+          <div className="rounded-control bg-surface-subtle border border-line p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                 Tindak Lanjut Lokal
               </h4>
               {alarm.acknowledgedAt && (
-                <span className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                <span className="text-[11px] text-live">
                   Oleh <b>{alarm.acknowledgedBy}</b> · {formatDateTime(alarm.acknowledgedAt)}
                 </span>
               )}
@@ -510,7 +517,8 @@ export function AlarmDetailDrawer({
                 value={operatorName}
                 onChange={(e) => setOperatorName(e.target.value)}
                 placeholder="Nama Operator"
-                className="flex-1 min-w-[130px] px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                aria-label="Nama Operator"
+                className="flex-1 min-w-[130px] px-2.5 py-1.5 text-xs rounded-lg bg-surface border border-line text-ink placeholder:text-ink-muted focus:border-accent-line"
               />
               {alarm.status === 'open' && (
                 <button
@@ -532,11 +540,12 @@ export function AlarmDetailDrawer({
               )}
               {alarm.status !== 'open' && (
                 <button
+                  type="button"
                   disabled={saving}
                   onClick={() => handleAction('open')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-elevated border border-line text-ink hover:border-line-strong transition-colors cursor-pointer"
                 >
-                  {saving ? <InlineButtonLoader color="#94a3b8" size="xs" /> : <RotateCcw className="w-3 h-3" />} Reopen
+                  {saving ? <InlineButtonLoader color="#94a3b8" size="xs" /> : <RotateCcw className="w-3 h-3" aria-hidden="true" />} Reopen
                 </button>
               )}
             </div>
@@ -544,15 +553,15 @@ export function AlarmDetailDrawer({
         </div>
 
         {/* Sticky Validation Footer — Selalu Terlihat Saat Review Foto/Video! */}
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md space-y-2.5">
+        <div className="px-5 py-3.5 border-t border-line bg-surface-glass backdrop-blur-md space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-accent flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               Validasi Alarm
             </span>
-            <span className="hidden sm:inline text-[10px] text-slate-400 font-mono">
-              Shortcut: <kbd className="px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-800">T</kbd> True ·{' '}
-              <kbd className="px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-800">F</kbd> False
+            <span className="hidden sm:inline text-[10px] text-ink-muted font-mono">
+              Shortcut: <kbd className="px-1 py-0.5 rounded bg-surface-subtle border border-line text-ink">T</kbd> True ·{' '}
+              <kbd className="px-1 py-0.5 rounded bg-surface-subtle border border-line text-ink">F</kbd> False
             </span>
           </div>
 
@@ -561,15 +570,16 @@ export function AlarmDetailDrawer({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Catatan / Handler Remark ..."
-            className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+            aria-label="Catatan atau Handler Remark"
+            className="w-full px-3 py-1.5 text-xs rounded-lg bg-surface border border-line text-ink placeholder:text-ink-muted focus:border-accent-line"
           />
 
           {validateFeedback && (
             <div
               className={`text-[11px] rounded-lg px-2.5 py-1.5 border ${
                 validateFeedback.ok
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+                  ? 'bg-live-soft border-live-line text-live'
+                  : 'bg-critical-soft border-critical-line text-critical'
               }`}
             >
               {validateFeedback.msg}
@@ -578,14 +588,15 @@ export function AlarmDetailDrawer({
 
           <div className="grid grid-cols-2 gap-2.5">
             <button
+              type="button"
               disabled={validatingType !== null || saving || alarm.ms06Id === null}
               onClick={() => handleValidate(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-600/20 disabled:opacity-50 transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-control text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card disabled:opacity-50 transition-colors cursor-pointer"
             >
               {validatingType === 'true' ? (
                 <InlineButtonLoader color="#ffffff" size="sm" />
               ) : (
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               )}
               <span>True Alarm</span>
               <kbd className="hidden sm:inline ml-1 px-1.5 py-0.2 rounded bg-white/20 text-[10px] font-mono">
@@ -593,14 +604,15 @@ export function AlarmDetailDrawer({
               </kbd>
             </button>
             <button
+              type="button"
               disabled={validatingType !== null || saving || alarm.ms06Id === null}
               onClick={() => handleValidate(false)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-sm shadow-rose-600/20 disabled:opacity-50 transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-control text-xs font-bold bg-critical-solid hover:opacity-90 text-white shadow-card disabled:opacity-50 transition-opacity cursor-pointer"
             >
               {validatingType === 'false' ? (
                 <InlineButtonLoader color="#ffffff" size="sm" />
               ) : (
-                <XCircle className="w-4 h-4" />
+                <XCircle className="w-4 h-4" aria-hidden="true" />
               )}
               <span>False Alarm</span>
               <kbd className="hidden sm:inline ml-1 px-1.5 py-0.2 rounded bg-white/20 text-[10px] font-mono">

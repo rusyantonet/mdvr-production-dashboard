@@ -115,7 +115,7 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-xs">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-5 bg-scrim backdrop-blur-xs">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
 
       <div
@@ -123,13 +123,13 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
         role="dialog"
         aria-modal="true"
         aria-label={`Live Video ${device.trackerName} Channel ${channel}`}
-        className="animate-modal-in relative z-10 w-full max-w-4xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="animate-modal-in relative z-10 w-full max-w-4xl rounded-modal bg-surface border border-line shadow-modal overflow-hidden flex flex-col max-h-[92vh]"
       >
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-600 text-white">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-critical-solid text-white">
                 <span
                   className={`w-1.5 h-1.5 rounded-full bg-white ${
                     player.status === 'live' ? 'animate-pulse' : ''
@@ -143,16 +143,16 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
                       ? 'STOPPED'
                       : 'CONNECTING'}
               </span>
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
+              <h3 className="text-sm sm:text-base font-extrabold text-ink truncate">
                 {device.trackerName} · CH{channel}
               </h3>
               {device.primaryOwner && (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/12 text-sky-600 dark:text-sky-300 border border-sky-500/20">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-accent-soft text-accent border border-accent-line">
                   {device.primaryOwner}
                 </span>
               )}
             </div>
-            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-2.5 flex-wrap mt-0.5">
+            <div className="text-[11px] font-mono text-ink-muted flex items-center gap-2.5 flex-wrap mt-0.5">
               <span>IMEI {device.imei}</span>
               <span>·</span>
               <span>{device.speedKmh} km/h</span>
@@ -169,30 +169,31 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
             onClick={onClose}
             aria-label="Tutup dan hentikan live stream"
             title="Tutup & hentikan live stream (Esc)"
-            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Control Toolbar: Channel, Kualitas (SD / HD), Audio & Actions */}
-        <div className="px-4 sm:px-5 py-2.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-4 sm:px-5 py-2.5 bg-surface-subtle border-b border-line flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
             {/* Channel pills */}
-            <div className="inline-flex items-center gap-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 p-0.5 border border-slate-300/70 dark:border-slate-800">
+            <div className="inline-flex items-center gap-1 rounded-control bg-surface p-0.5 border border-line">
               {channels.map((ch) => (
                 <button
                   key={ch}
                   type="button"
+                  aria-pressed={channel === ch}
                   onClick={() => {
                     setChannel(ch);
                     setPaused(false);
                     setPausedReason(null);
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                     channel === ch
-                      ? 'bg-sky-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-accent-solid text-white shadow-card'
+                      : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
                   CH{ch}
@@ -201,18 +202,19 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
             </div>
 
             {/* Stream Quality (SD / HD) */}
-            <div className="inline-flex items-center gap-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 p-0.5 border border-slate-300/70 dark:border-slate-800">
+            <div className="inline-flex items-center gap-1 rounded-control bg-surface p-0.5 border border-line">
               <button
                 type="button"
+                aria-pressed={quality === 'sub'}
                 onClick={() => {
                   setQuality('sub');
                   setPaused(false);
                   setPausedReason(null);
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                   quality === 'sub'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-emerald-600 text-white shadow-card'
+                    : 'text-ink-secondary hover:text-ink'
                 }`}
                 title="Sub-Stream resolusi standar (hemat kuota SIM)"
               >
@@ -220,15 +222,16 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
               </button>
               <button
                 type="button"
+                aria-pressed={quality === 'main'}
                 onClick={() => {
                   setQuality('main');
                   setPaused(false);
                   setPausedReason(null);
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                   quality === 'main'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-amber-600 text-white shadow-card'
+                    : 'text-ink-secondary hover:text-ink'
                 }`}
                 title="Main-Stream resolusi tinggi (konsumsi kuota lebih besar)"
               >
@@ -258,18 +261,18 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
                       ? 'Bisukan suara (juga menghentikan audio MDVR bila semua viewer mute)'
                       : 'Aktifkan suara live kabin'
                 }
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
                   audioEnabled && !player.audioSuspended
-                    ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/35'
+                    ? 'bg-accent-soft text-accent border-accent-line'
                     : player.audioSuspended
-                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/40 animate-pulse'
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
+                      ? 'bg-warning-soft text-warning border-warning-line animate-pulse'
+                      : 'bg-surface text-ink-secondary border-line hover:text-ink'
                 }`}
               >
                 {audioEnabled && !player.audioSuspended ? (
-                  <Volume2 className="w-3.5 h-3.5" />
+                  <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
                 ) : (
-                  <VolumeX className="w-3.5 h-3.5" />
+                  <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
                 <span>
                   {player.audioSuspended ? 'Aktifkan Suara' : audioEnabled ? 'Suara ON' : 'Mute'}
@@ -281,17 +284,17 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
               <button
                 type="button"
                 onClick={handleResume}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer"
               >
-                <Play className="w-3.5 h-3.5" /> Lanjutkan
+                <Play className="w-3.5 h-3.5" aria-hidden="true" /> Lanjutkan
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handlePause}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-surface border border-line hover:border-line-strong text-ink transition-colors cursor-pointer"
               >
-                <Pause className="w-3.5 h-3.5" /> Jeda
+                <Pause className="w-3.5 h-3.5" aria-hidden="true" /> Jeda
               </button>
             )}
 
@@ -301,7 +304,7 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
               disabled={player.status !== 'live'}
               aria-label="Simpan snapshot PNG"
               title="Simpan Snapshot PNG"
-              className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg bg-surface border border-line hover:border-line-strong text-ink disabled:opacity-40 transition-colors cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -312,7 +315,7 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
               aria-label={isFullscreen ? 'Keluar dari fullscreen' : 'Masuk ke mode fullscreen'}
               aria-pressed={isFullscreen}
               title={isFullscreen ? 'Keluar Fullscreen' : 'Fullscreen'}
-              className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg bg-surface border border-line hover:border-line-strong text-ink transition-colors cursor-pointer"
             >
               {isFullscreen ? (
                 <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -343,10 +346,10 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
         />
 
         {/* Bottom Telemetry & Efficiency Footer */}
-        <div className="px-4 sm:px-5 py-2.5 bg-slate-50 dark:bg-slate-950/90 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="px-4 sm:px-5 py-2.5 bg-surface-subtle border-t border-line flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
           <div className="flex items-center gap-3 flex-wrap font-mono tabular-nums">
-            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold font-sans">
-              <Radio className="w-3.5 h-3.5" />
+            <span className="inline-flex items-center gap-1 text-live font-semibold font-sans">
+              <Radio className="w-3.5 h-3.5" aria-hidden="true" />
               {player.mode === 'raw' ? 'Zero-Transcode WS' : 'Mode Kompatibilitas (10 FPS)'}
             </span>
             {player.mode === 'raw' && (
@@ -356,8 +359,8 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
                   <span
                     className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${
                       player.confirmedBitrate === 0
-                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                        ? 'bg-warning-soft text-warning border border-warning-line'
+                        : 'bg-live-soft text-live border border-live-line'
                     }`}
                   >
                     {player.confirmedBitrate === 0 ? 'HD' : 'SD'}
@@ -367,19 +370,19 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
                 <span>{player.fps} fps</span>
                 <span>{player.kbps} kbps</span>
                 {audioEnabled && player.audioInfo && (
-                  <span className="text-sky-600 dark:text-sky-400">{player.audioInfo}</span>
+                  <span className="text-accent">{player.audioInfo}</span>
                 )}
               </>
             )}
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
-            <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-semibold">
-              <Users className="w-3.5 h-3.5" />
+            <span className="inline-flex items-center gap-1 text-accent font-semibold">
+              <Users className="w-3.5 h-3.5" aria-hidden="true" />
               {player.viewers} penonton {player.viewers > 1 ? '(1× kuota SIM · shared)' : ''}
             </span>
             <span className="inline-flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <ShieldCheck className="w-3.5 h-3.5 text-live" aria-hidden="true" />
               Auto-stop aktif
             </span>
           </div>

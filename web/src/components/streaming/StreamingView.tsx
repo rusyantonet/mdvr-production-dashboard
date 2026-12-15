@@ -372,7 +372,7 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
   return (
     <div className="space-y-4">
       {/* Top Control Bar */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-card bg-surface border border-line px-4 py-3 shadow-card flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
           {/* Desktop Sidebar Toggle */}
           <button
@@ -380,7 +380,7 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
             onClick={() => setSidebarOpen((v) => !v)}
             aria-pressed={sidebarOpen}
             title={sidebarOpen ? 'Sembunyikan panel unit (perluas grid)' : 'Tampilkan panel unit'}
-            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-control text-xs font-bold bg-surface-subtle hover:border-line-strong text-ink border border-line transition-colors cursor-pointer"
           >
             {sidebarOpen ? (
               <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
@@ -394,9 +394,9 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
           <button
             type="button"
             onClick={() => setMobileSidebarOpen((v) => !v)}
-            className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-sky-600 text-white cursor-pointer"
+            className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-control text-xs font-bold bg-accent-solid hover:bg-accent-hover text-white transition-colors cursor-pointer"
           >
-            <Video className="w-3.5 h-3.5" />
+            <Video className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Pilih Kamera ({readyUnitsCount} ACC ON)</span>
           </button>
 
@@ -404,7 +404,7 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
           <div
             role="group"
             aria-label="Tata letak grid kamera"
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800"
+            className="inline-flex items-center gap-1 rounded-control bg-surface-subtle p-1 border border-line"
           >
             {LAYOUT_OPTIONS.map((opt) => {
               const Icon =
@@ -428,8 +428,8 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
                   title={`Tata letak grid ${opt.label} (hingga ${opt.capacity} kamera)`}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     active
-                      ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                      : 'text-ink-secondary hover:text-ink border border-transparent'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -441,19 +441,20 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
 
           {/* Live Telemetry & Server Quota Summary */}
           <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono tabular-nums">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-subtle border border-line text-ink-secondary">
               <Radio
                 className={`w-3.5 h-3.5 ${
-                  liveCount > 0 ? 'text-rose-500 animate-pulse' : 'text-slate-400'
+                  liveCount > 0 ? 'text-critical animate-pulse' : 'text-ink-muted'
                 }`}
+                aria-hidden="true"
               />
               <span>
-                Slot <strong className="text-slate-900 dark:text-white">{slots.length}</strong>/{maxSlots}
+                Slot <strong className="text-ink">{slots.length}</strong>/{maxSlots}
               </span>
               {liveCount > 0 && (
                 <>
-                  <span className="text-slate-400">·</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                  <span className="text-ink-muted">·</span>
+                  <span className="text-live font-bold">
                     {liveCount} LIVE
                   </span>
                 </>
@@ -461,14 +462,14 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
             </span>
 
             {webCodecsSupported && totalKbps > 0 && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300 font-bold">
+              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent-soft border border-accent-line text-accent font-bold">
                 ∑ {totalKbps >= 1000 ? `${(totalKbps / 1000).toFixed(2)} Mbps` : `${totalKbps} kbps`}
               </span>
             )}
 
             {serverStatus && (
               <span
-                className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400"
+                className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-subtle border border-line text-ink-secondary"
                 title="Kuota stream aktif di server saat ini (termasuk stream yang dibagikan antar pengguna)"
               >
                 Server: {serverStatus.accountActiveStreams}/{serverStatus.maxStreamsPerAccount} akun
@@ -483,10 +484,10 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
             <button
               type="button"
               onClick={() => setActiveAudioSlotId(null)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25 hover:bg-sky-500/20 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control text-xs font-bold bg-accent-soft text-accent border border-accent-line hover:bg-accent-solid hover:text-white transition-colors cursor-pointer"
               title="Bisukan suara kamera yang sedang aktif"
             >
-              <VolumeX className="w-3.5 h-3.5" /> Mute Audio
+              <VolumeX className="w-3.5 h-3.5" aria-hidden="true" /> Mute Audio
             </button>
           )}
 
@@ -494,10 +495,10 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
             <button
               type="button"
               onClick={handleQuickFillReady}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer shadow-card"
               title={`Isi otomatis slot kosong hingga kapasitas layout ${layout.toUpperCase()} dengan unit ACC ON`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Isi Otomatis</span>
             </button>
           )}
@@ -508,26 +509,26 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
                 <button
                   type="button"
                   onClick={handleResumeAll}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control text-xs font-bold bg-live-soft text-live border border-live-line hover:opacity-90 transition-opacity cursor-pointer"
                 >
-                  <Play className="w-3.5 h-3.5" /> Lanjut Semua
+                  <Play className="w-3.5 h-3.5" aria-hidden="true" /> Lanjut Semua
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handlePauseAll}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control text-xs font-bold bg-surface-subtle hover:border-line-strong text-ink border border-line transition-colors cursor-pointer"
                 >
-                  <Pause className="w-3.5 h-3.5" /> Jeda Semua
+                  <Pause className="w-3.5 h-3.5" aria-hidden="true" /> Jeda Semua
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={handleStopAll}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/25 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control text-xs font-bold bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border border-critical-line transition-colors cursor-pointer"
               >
-                <StopCircle className="w-3.5 h-3.5" /> Hentikan Semua
+                <StopCircle className="w-3.5 h-3.5" aria-hidden="true" /> Hentikan Semua
               </button>
             </>
           )}
@@ -536,8 +537,8 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
 
       {/* Compat Mode Info Banner (HTTP non-HTTPS) */}
       {!webCodecsSupported && (
-        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
-          <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+        <div className="rounded-control bg-warning-soft border border-warning-line px-4 py-2.5 text-xs text-warning flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <strong>Mode Kompatibilitas MJPEG Aktif (Akses Non-HTTPS):</strong> Browser memerlukan{' '}
             <code className="font-mono">HTTPS</code> untuk menjalankan dekoder WebCodecs 0% CPU hingga 16
@@ -572,18 +573,18 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
         {/* Video Wall Stage */}
         <div className="flex-1 min-w-0 w-full">
           {slots.length === 0 ? (
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-8 sm:p-14 text-center flex flex-col items-center justify-center gap-3">
-              <div className="w-14 h-14 rounded-2xl bg-rose-500/12 text-rose-500 border border-rose-500/25 flex items-center justify-center">
-                <Video className="w-7 h-7" />
+            <div className="rounded-card bg-surface border border-dashed border-line-strong p-8 sm:p-14 text-center flex flex-col items-center justify-center gap-3 shadow-card">
+              <div className="w-14 h-14 rounded-card bg-critical-soft text-critical border border-critical-line flex items-center justify-center">
+                <Video className="w-7 h-7" aria-hidden="true" />
               </div>
               <div className="max-w-md space-y-1">
-                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                <h3 className="text-base font-extrabold text-ink">
                   Multi-Device Live Streaming Wall
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Pilih hingga <strong>{maxSlots} kamera (4×4 grid)</strong> secara bersamaan — termasuk
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  Pilih hingga <strong className="text-ink">{maxSlots} kamera (4×4 grid)</strong> secara bersamaan — termasuk
                   beberapa channel dari unit yang sama — melalui panel daftar unit. Hanya unit berstatus{' '}
-                  <strong className="text-emerald-600 dark:text-emerald-400">Online &amp; ACC ON</strong>{' '}
+                  <strong className="text-live">Online &amp; ACC ON</strong>{' '}
                   yang dapat diputar.
                 </p>
               </div>
@@ -592,16 +593,16 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
                   <button
                     type="button"
                     onClick={handleQuickFillReady}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-control text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <Sparkles className="w-4 h-4" aria-hidden="true" />
                     Mulai Otomatis ({Math.min(readyUnitsCount, currentLayoutMeta.capacity)} Unit ACC ON)
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setMobileSidebarOpen(true)}
-                  className="lg:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 text-white cursor-pointer"
+                  className="lg:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-control text-xs font-bold bg-accent-solid hover:bg-accent-hover text-white transition-colors cursor-pointer"
                 >
                   Pilih Unit Manual
                 </button>

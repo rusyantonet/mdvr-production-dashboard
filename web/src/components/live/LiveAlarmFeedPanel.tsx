@@ -148,30 +148,32 @@ export function LiveAlarmFeedPanel({
   );
 
   return (
-    <section className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs flex flex-col xl:h-[calc(100vh-225px)] xl:min-h-[760px]">
-      <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
+    <section className="xl:col-span-7 rounded-card bg-surface border border-line overflow-hidden shadow-card flex flex-col xl:h-[calc(100vh-225px)] xl:min-h-[760px]">
+      <div className="p-4 border-b border-line space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-500" />
+            <h2 className="text-base font-bold text-ink flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-critical" aria-hidden="true" />
               Production Alarm Feed (24 Jam Terakhir)
-              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800">
+              <span className="text-xs font-mono font-semibold tabular-nums px-2 py-0.5 rounded-full bg-surface-subtle border border-line text-ink-secondary">
                 {filteredAlarms.length}
               </span>
             </h2>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
               {selectedOwnerLabel && (
                 <button
+                  type="button"
                   onClick={onClearSelectedOwner}
-                  className="text-xs text-sky-500 hover:underline mt-0.5 cursor-pointer"
+                  className="text-xs text-accent hover:underline mt-0.5 cursor-pointer"
                 >
                   Akun: {selectedOwnerLabel} · Klik untuk semua akun
                 </button>
               )}
               {selectedImei && (
                 <button
+                  type="button"
                   onClick={onClearSelectedDevice}
-                  className="text-xs text-sky-500 hover:underline mt-0.5 cursor-pointer"
+                  className="text-xs text-accent hover:underline mt-0.5 cursor-pointer"
                 >
                   Unit terpilih ({selectedImei}) · Klik untuk semua unit
                 </button>
@@ -181,10 +183,11 @@ export function LiveAlarmFeedPanel({
           <div className="flex items-center gap-2 flex-wrap">
             {scopedUnvalidatedCount > 0 && (
               <button
+                type="button"
                 onClick={onOpenBulkValidate}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-600 dark:text-sky-300 border border-sky-500/30 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent-soft hover:bg-accent-solid hover:text-white text-accent border border-accent-line transition-colors cursor-pointer"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
+                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 {selectedDeviceName
                   ? `Validasi Unit (${scopedUnvalidatedCount})`
                   : `Validasi Semua (${scopedUnvalidatedCount})`}
@@ -192,14 +195,15 @@ export function LiveAlarmFeedPanel({
             )}
             {scopedOpenCount > 0 && (
               <button
+                type="button"
                 disabled={bulkBusy}
                 onClick={onBulkAck}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 border border-amber-500/30 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-warning-soft hover:opacity-90 text-warning border border-warning-line disabled:opacity-50 transition-opacity cursor-pointer"
               >
                 {bulkBusy ? (
                   <InlineButtonLoader color="#f59e0b" size="xs" />
                 ) : (
-                  <CheckCheck className="w-3.5 h-3.5" />
+                  <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
                 {bulkBusy
                   ? 'Memproses...'
@@ -212,15 +216,17 @@ export function LiveAlarmFeedPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="inline-flex rounded-lg bg-surface-subtle p-0.5 border border-line text-xs">
             {(['all', 'open', 'acknowledged', 'resolved'] as const).map((st) => (
               <button
                 key={st}
+                type="button"
+                aria-pressed={statusFilter === st}
                 onClick={() => onStatusFilterChange(st)}
-                className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
                   statusFilter === st
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-500'
+                    ? 'bg-surface-elevated text-ink shadow-card border border-line/70'
+                    : 'text-ink-secondary hover:text-ink border border-transparent'
                 }`}
               >
                 {st === 'all' ? 'Semua' : statusLabel(st)}
@@ -266,13 +272,14 @@ export function LiveAlarmFeedPanel({
           />
 
           <div className="relative flex-1 min-w-[160px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Cari unit, IMEI, jenis alarm..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+              aria-label="Cari alarm berdasarkan unit, IMEI, atau jenis alarm"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-surface-subtle border border-line text-ink placeholder:text-ink-muted focus:border-accent-line"
             />
           </div>
 
@@ -280,17 +287,17 @@ export function LiveAlarmFeedPanel({
             <button
               type="button"
               onClick={onResetAllFilters}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/25 transition cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border border-critical-line transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3 h-3" /> Reset Filter
+              <RotateCcw className="w-3 h-3" aria-hidden="true" /> Reset Filter
             </button>
           )}
         </div>
       </div>
 
-      <div className="divide-y divide-slate-100 dark:divide-slate-800/80 flex-1 min-h-0 max-h-[640px] xl:max-h-none overflow-y-auto">
+      <div className="divide-y divide-line/80 flex-1 min-h-0 max-h-[640px] xl:max-h-none overflow-y-auto">
         {filteredAlarms.length === 0 ? (
-          <div className="p-12 text-center text-sm text-slate-500">
+          <div className="p-12 text-center text-sm text-ink-secondary">
             Tidak ada alarm sesuai filter saat ini.
           </div>
         ) : (
@@ -312,7 +319,7 @@ export function LiveAlarmFeedPanel({
                   onClick={() =>
                     onInspectAlarm(alarm, filteredAlarms.slice(0, Math.max(visibleLimit, 200)))
                   }
-                  className={`p-3.5 border-l-4 ${borderLeft} hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer ${
+                  className={`p-3.5 border-l-4 ${borderLeft} hover:bg-surface-subtle transition-colors cursor-pointer ${
                     isNew ? 'animate-alarm-in' : ''
                   }`}
                 >
@@ -333,7 +340,7 @@ export function LiveAlarmFeedPanel({
                         >
                           {alarm.severity}
                         </span>
-                        <span className="font-semibold text-sm text-slate-900 dark:text-white">
+                        <span className="font-semibold text-sm text-ink">
                           {formatEventLabel(alarm.eventName)}
                         </span>
                         <span
@@ -348,26 +355,26 @@ export function LiveAlarmFeedPanel({
                             {validationLabel(alarm.validation)}
                           </span>
                         ) : (
-                          <span className="px-1.5 py-0.5 text-[10px] font-medium uppercase rounded border bg-slate-100 dark:bg-slate-800/80 text-slate-500 border-slate-200 dark:border-slate-700">
+                          <span className="px-1.5 py-0.5 text-[10px] font-medium uppercase rounded border bg-surface-subtle text-ink-secondary border-line">
                             BELUM VALIDASI
                           </span>
                         )}
                       </div>
 
-                      <div className="mt-1.5 flex items-center gap-3 flex-wrap text-xs text-slate-500 dark:text-slate-400">
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      <div className="mt-1.5 flex items-center gap-3 flex-wrap text-xs text-ink-secondary">
+                        <span className="font-semibold text-ink">
                           {alarm.trackerName}
                         </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Gauge className="w-3.5 h-3.5 text-sky-500" />
+                        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                          <Gauge className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                           {alarm.speedKmh} km/h
                         </span>
                         {alarm.media?.snapshotFile && (
-                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                            <Camera className="w-3.5 h-3.5" /> Foto
+                          <span className="inline-flex items-center gap-1 text-live">
+                            <Camera className="w-3.5 h-3.5" aria-hidden="true" /> Foto
                           </span>
                         )}
-                        <span>
+                        <span className="font-mono text-[11px] text-ink-muted">
                           {formatTimeOnly(alarm.occurredAt)} ({formatRelativeTime(alarm.occurredAt)})
                         </span>
                       </div>
@@ -379,28 +386,33 @@ export function LiveAlarmFeedPanel({
                     >
                       {alarm.latitude !== null && (
                         <button
+                          type="button"
                           onClick={() => onFocusAlarm(alarm)}
                           title="Fokus di peta"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-sky-500 hover:bg-sky-500/10 cursor-pointer"
+                          aria-label={`Fokus ${alarm.trackerName} di peta`}
+                          className="p-1.5 rounded-lg text-ink-muted hover:text-accent hover:bg-accent-soft transition-colors cursor-pointer"
                         >
-                          <MapPin className="w-4 h-4" />
+                          <MapPin className="w-4 h-4" aria-hidden="true" />
                         </button>
                       )}
                       {alarm.status === 'open' && (
                         <button
+                          type="button"
                           onClick={() => onQuickStatus(alarm, 'acknowledged')}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-warning-soft hover:opacity-90 text-warning border border-warning-line transition-opacity cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" /> ACK
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" /> ACK
                         </button>
                       )}
                       {alarm.status !== 'resolved' && (
                         <button
+                          type="button"
                           onClick={() => onQuickStatus(alarm, 'resolved')}
                           title="Tandai selesai"
-                          className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-300 cursor-pointer"
+                          aria-label={`Tandai selesai alarm ${alarm.trackerName}`}
+                          className="p-1.5 rounded-lg bg-live-soft hover:opacity-90 text-live border border-live-line transition-opacity cursor-pointer"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -409,24 +421,24 @@ export function LiveAlarmFeedPanel({
               );
             })}
             {filteredAlarms.length > visibleLimit && (
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-2 flex-wrap text-xs">
-                <span className="text-slate-500">
-                  Menampilkan <b className="text-slate-700 dark:text-slate-200">{visibleLimit}</b>{' '}
-                  dari <b className="text-slate-700 dark:text-slate-200">{filteredAlarms.length}</b>{' '}
+              <div className="p-3.5 bg-surface-subtle flex items-center justify-between gap-2 flex-wrap text-xs">
+                <span className="text-ink-secondary">
+                  Menampilkan <b className="font-mono tabular-nums text-ink">{visibleLimit}</b>{' '}
+                  dari <b className="font-mono tabular-nums text-ink">{filteredAlarms.length}</b>{' '}
                   alarm
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={onLoadMore}
-                    className="px-3 py-1.5 rounded-lg font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-600 dark:text-sky-300 border border-sky-500/30 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg font-semibold bg-accent-soft hover:bg-accent-solid hover:text-white text-accent border border-accent-line transition-colors cursor-pointer"
                   >
                     Muat +100 Lagi
                   </button>
                   <button
                     type="button"
                     onClick={onShowAll}
-                    className="px-3 py-1.5 rounded-lg font-semibold bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg font-semibold bg-surface-elevated hover:border-line-strong text-ink border border-line transition-colors cursor-pointer"
                   >
                     Tampilkan Semua ({filteredAlarms.length})
                   </button>

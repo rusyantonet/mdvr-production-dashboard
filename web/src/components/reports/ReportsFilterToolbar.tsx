@@ -198,13 +198,13 @@ export function ReportsFilterToolbar({
   );
 
   return (
-    <div className="no-print rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
+    <div className="no-print rounded-card bg-surface border border-line p-4 space-y-3 shadow-card">
       {/* Baris 0: Sub-Tab Laporan (Safety & Alarm vs Trip Report vs GeoFence Report) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-200/80 dark:border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-line">
         <div
           role="tablist"
           aria-label="Jenis laporan"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs"
+          className="inline-flex flex-wrap items-center gap-1 rounded-control bg-surface-subtle p-1 border border-line text-xs"
         >
           <button
             type="button"
@@ -213,8 +213,8 @@ export function ReportsFilterToolbar({
             onClick={() => onReportTabChange('safety')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
               reportTab === 'safety'
-                ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-surface-elevated text-accent shadow-card border border-line/70'
+                : 'text-ink-secondary hover:text-ink border border-transparent'
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
@@ -227,8 +227,8 @@ export function ReportsFilterToolbar({
             onClick={() => onReportTabChange('trip')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
               reportTab === 'trip'
-                ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-surface-elevated text-live shadow-card border border-line/70'
+                : 'text-ink-secondary hover:text-ink border border-transparent'
             }`}
           >
             <Route className="w-3.5 h-3.5" aria-hidden="true" />
@@ -241,8 +241,8 @@ export function ReportsFilterToolbar({
             onClick={() => onReportTabChange('geofence')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
               reportTab === 'geofence'
-                ? 'bg-white dark:bg-slate-800 text-violet-600 dark:text-violet-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-surface-elevated text-violet-600 dark:text-violet-400 shadow-card border border-line/70'
+                : 'text-ink-secondary hover:text-ink border border-transparent'
             }`}
           >
             <MapPinned className="w-3.5 h-3.5" aria-hidden="true" />
@@ -250,7 +250,7 @@ export function ReportsFilterToolbar({
           </button>
         </div>
 
-        <div className="text-[11px] text-slate-600 dark:text-slate-400">
+        <div className="text-[11px] text-ink-secondary">
           {reportTab === 'safety'
             ? 'Analitik alarm keselamatan, validasi AI, kecepatan & safety scorecard'
             : reportTab === 'trip'
@@ -261,8 +261,8 @@ export function ReportsFilterToolbar({
 
       {/* Baris 1: Preset Periode & Aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
-          <Calendar className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 ml-1.5 mr-0.5" aria-hidden="true" />
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-control bg-surface-subtle p-1 border border-line text-xs">
+          <Calendar className="w-3.5 h-3.5 text-ink-muted ml-1.5 mr-0.5" aria-hidden="true" />
           {(
             [
               ['today', 'Hari Ini'],
@@ -277,8 +277,8 @@ export function ReportsFilterToolbar({
               onClick={() => onSelectPreset(k)}
               className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
                 preset === k
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                  ? 'bg-accent-solid text-white shadow-card'
+                  : 'text-ink-secondary hover:bg-surface hover:text-ink'
               }`}
             >
               {label}
@@ -292,7 +292,7 @@ export function ReportsFilterToolbar({
             onClick={onRefresh}
             disabled={blockingLoading}
             aria-busy={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-70 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-subtle hover:border-line-strong text-ink border border-line transition-colors disabled:opacity-70 cursor-pointer"
           >
             {loading ? (
               <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
@@ -304,14 +304,14 @@ export function ReportsFilterToolbar({
           <a
             href={exportUrl}
             download
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
           </a>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent-solid hover:bg-accent-hover text-white shadow-card transition-colors cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" aria-hidden="true" /> Print / PDF
           </button>
@@ -319,8 +319,8 @@ export function ReportsFilterToolbar({
       </div>
 
       {/* Baris 2: Filter Dimensi + Reset */}
-      <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800/80">
-        <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+      <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-line">
+        <Filter className="w-3.5 h-3.5 text-ink-muted shrink-0" aria-hidden="true" />
         {accountGroups.length > 0 && (
           <SelectDropdown
             value={owner}
@@ -416,17 +416,17 @@ export function ReportsFilterToolbar({
           <button
             type="button"
             onClick={onResetDimensionFilters}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/25 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-critical-soft hover:bg-critical-solid hover:text-white text-critical border border-critical-line transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-3 h-3" /> Reset Filter
+            <RotateCcw className="w-3 h-3" aria-hidden="true" /> Reset Filter
           </button>
         )}
       </div>
 
       {preset === 'custom' && (
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
-          <span className="text-slate-500 font-medium">
-            Rentang Custom <span className="text-[11px] text-slate-400">(maks. {MAX_REPORT_RANGE_DAYS} hari)</span>:
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-line text-xs">
+          <span className="text-ink-secondary font-medium">
+            Rentang Custom <span className="text-[11px] text-ink-muted">(maks. {MAX_REPORT_RANGE_DAYS} hari)</span>:
           </span>
           <DateTimeRangePicker
             fromValue={customFrom}
@@ -435,14 +435,14 @@ export function ReportsFilterToolbar({
             maxRangeDays={MAX_REPORT_RANGE_DAYS}
             onApply={onApplyCustomRange}
           />
-          {rangeError && <span className="text-xs font-medium text-rose-500">{rangeError}</span>}
+          {rangeError && <span className="text-xs font-medium text-critical">{rangeError}</span>}
         </div>
       )}
 
       {/* Section Quick-Jump Bar */}
       {reportTab === 'safety' && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
-          <span className="text-slate-400 font-semibold shrink-0 mr-1">Lompat ke:</span>
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-line text-[11px]">
+          <span className="text-ink-muted font-semibold shrink-0 mr-1">Lompat ke:</span>
           {[
             ['#sec-dms-shift', 'Jam Rawan DMS'],
             ['#sec-charts', 'Severity & Distribusi'],
@@ -455,7 +455,7 @@ export function ReportsFilterToolbar({
             <a
               key={href}
               href={href}
-              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-sky-500/15 hover:text-sky-600 dark:hover:text-sky-300 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap transition"
+              className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line hover:bg-accent-soft hover:text-accent hover:border-accent-line text-ink-secondary font-medium whitespace-nowrap transition-colors"
             >
               {label}
             </a>
@@ -464,8 +464,8 @@ export function ReportsFilterToolbar({
       )}
 
       {reportTab === 'geofence' && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
-          <span className="text-slate-400 font-semibold shrink-0 mr-1">Lompat ke:</span>
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-line text-[11px]">
+          <span className="text-ink-muted font-semibold shrink-0 mr-1">Lompat ke:</span>
           {[
             ['#sec-geofence-summary', 'Ringkasan Area & Unit'],
             ['#sec-geofence-events', 'Riwayat Masuk / Keluar'],
@@ -473,7 +473,7 @@ export function ReportsFilterToolbar({
             <a
               key={href}
               href={href}
-              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-300 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap transition"
+              className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line hover:bg-violet-500/15 hover:text-violet-600 dark:hover:text-violet-300 text-ink-secondary font-medium whitespace-nowrap transition-colors"
             >
               {label}
             </a>

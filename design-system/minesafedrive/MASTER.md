@@ -19,23 +19,31 @@
 
 ---
 
-## 2. Semantic Color & Surface Tokens (`web/src/index.css`)
+## 2. Semantic Color, Elevation & Radius Tokens (`web/src/index.css` + `@theme inline`)
 
-| Token | Light Mode | Dark Mode | Role & Contrast Target |
-|---|---|---|---|
-| `--msd-canvas` | `#f1f5f9` (`slate-100`) | `#020617` (`slate-950`) | Page background canvas |
-| `--msd-surface` | `#ffffff` | `#0f172a` (`slate-900`) | Primary cards, panels, modals |
-| `--msd-surface-subtle` | `#f8fafc` (`slate-50`) | `#091124` | Sub-toolbars, table headers, input wells |
-| `--msd-border` | `#e2e8f0` (`slate-200`) | `#1e293b` (`slate-800`) | Default 1px structural divider |
-| `--msd-border-strong` | `#cbd5e1` (`slate-300`) | `#334155` (`slate-700`) | Interactive control borders & hover edge |
-| `--msd-text-primary` | `#0f172a` (`slate-900`) | `#f8fafc` (`slate-50`) | Primary headings & body (`>= 12:1`) |
-| `--msd-text-secondary` | `#475569` (`slate-600`) | `#94a3b8` (`slate-400`) | Secondary labels & metadata (`>= 4.5:1`) |
-| `--msd-accent` | `#0284c7` (`sky-600`) | `#38bdf8` (`sky-400`) | Primary brand CTA, active tab, focus ring |
-| `--msd-critical` | `#e11d48` (`rose-600`) | `#fb7185` (`rose-400`) | Critical safety alarms, High Speed `>= 50 km/h`, LIVE dot |
-| `--msd-high` | `#ea580c` (`orange-600`) | `#fb923c` (`orange-400`) | High severity alarms & Fatigue Escalation |
-| `--msd-medium` | `#d97706` (`amber-600`) | `#fbbf24` (`amber-400`) | Medium severity alarms & ACC OFF warning |
-| `--msd-low` | `#0284c7` (`sky-600`) | `#38bdf8` (`sky-400`) | Low severity / Normal speed (`35–50 km/h`) |
-| `--msd-safe` | `#059669` (`emerald-600`) | `#34d399` (`emerald-400`) | Online, `ACC ON`, True Alarm verified, Safe Driving (`<= 35 km/h`) |
+Seluruh komponen React mengonsumsi satu sumber kebenaran token `--msd-*` yang didaftarkan ke Tailwind CSS v4 melalui blok `@theme inline` (tanpa sistem tema paralel).
+
+| Token (`--msd-*`) | Tailwind v4 Utility | Light Mode | Dark Mode (OLED) | Role & Contrast Target |
+|---|---|---|---|---|
+| `--msd-canvas` | `bg-canvas` | `#eef2f7` | `#060b14` | Page background canvas |
+| `--msd-surface` | `bg-surface` | `#ffffff` | `#0c1322` | Primary cards, panels, modals |
+| `--msd-surface-elevated` | `bg-surface-elevated` | `#ffffff` | `#121c31` | Active pills, dropdowns, popovers, toasts |
+| `--msd-surface-subtle` | `bg-surface-subtle` | `#f5f8fc` | `#080e1a` | Sub-toolbars, table headers, input wells |
+| `--msd-surface-glass` | `bg-surface-glass` | `rgba(255,255,255,0.90)` | `rgba(12,19,34,0.88)` | Sticky glass header, bottom nav, sticky drawer footer |
+| `--msd-scrim` | `bg-scrim` | `rgba(15,23,42,0.58)` | `rgba(2,6,18,0.78)` | Modal & drawer backdrop scrim |
+| `--msd-border` | `border-line` | `#dbe3ee` | `#1b2840` | Default 1px structural divider |
+| `--msd-border-strong` | `border-line-strong` | `#bcc9db` | `#2c4063` | Interactive control borders & hover edge |
+| `--msd-text-primary` | `text-ink` | `#0b1220` | `#f1f5f9` | Primary headings & body (`>= 14:1` light, `>= 15:1` dark) |
+| `--msd-text-secondary` | `text-ink-secondary` | `#475569` | `#94a3b8` | Secondary labels & metadata (`>= 6.5:1` light, `>= 6.8:1` dark) |
+| `--msd-text-muted` | `text-ink-muted` | `#64748b` | `#64748b` | Tertiary metadata, timestamps, placeholders |
+| `--msd-accent` / `-solid` / `-soft` / `-border` | `text-accent`, `bg-accent-solid`, `bg-accent-soft`, `border-accent-line` | `#0284c7` | `#38bdf8` / `#0284c7` | Primary brand CTA, active tab, focus ring |
+| `--msd-live` / `-soft` / `-border` | `text-live`, `bg-live-soft`, `border-live-line` | `#059669` | `#22c55e` | Online, `ACC ON`, True Alarm verified, Safe Driving (`<= 35 km/h`) |
+| `--msd-warning` / `-soft` / `-border` | `text-warning`, `bg-warning-soft`, `border-warning-line` | `#b45309` | `#fbbf24` | Medium severity, `ACC OFF` warning, Unvalidated, HD stream |
+| `--msd-high` / `-soft` / `-border` | `text-high`, `bg-high-soft`, `border-high-line` | `#ea580c` | `#fb923c` | High severity alarms & escalation |
+| `--msd-critical` / `-solid` / `-soft` / `-border` | `text-critical`, `bg-critical-solid`, `bg-critical-soft`, `border-critical-line` | `#e11d48` | `#fb7185` / `#e11d48` | Critical alarms, High Speed `>= 50 km/h`, LIVE broadcast |
+| `--msd-shadow-card` / `-elevated` / `-modal` | `shadow-card`, `shadow-elevated`, `shadow-modal` | Crisp slate drop shadow | Deep dark + subtle top-edge rim | 3-tier elevation hierarchy |
+| `--msd-radius-md` / `-lg` / `-xl` | `rounded-control`, `rounded-card`, `rounded-modal` | `12px` / `16px` / `20px` | `12px` / `16px` / `20px` | Consistent geometry across controls, cards, and dialogs |
+| `.msd-dot-live` / `.msd-dot-critical` | CSS helper class | Subtle halo (`3px`) | OLED telemetry glow (`3px`) | Live telemetry & critical status dot indicators |
 
 ---
 
