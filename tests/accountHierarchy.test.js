@@ -143,3 +143,47 @@ test('reportsEngine: preserves owner metadata in byDevice and includes Akun Pemi
   assert.ok(header.includes('Akun Pemilik'));
   assert.ok(row.includes('freeport'));
 });
+
+test('parseAccountHierarchy: hides ignored service sub-accounts (e.g. ftpadmin) from groups & owner badges without hiding devices', () => {
+  const treeWithFtp = {
+    account: 'admin',
+    nickName: 'admin',
+    trackers: [
+      { imei: '200', name: 'BU089' },
+      { imei: '500', name: 'ADMIN-ONLY-01' },
+    ],
+    users: [
+      {
+        account: 'ftpadmin',
+        nickName: 'FTP Admin',
+        trackers: [
+          { imei: '200', name: 'BU089' },
+          { imei: '500', name: 'ADMIN-ONLY-01' },
+        ],
+        users: [],
+      },
+      {
+        account: 'amman',
+        nickName: 'amman',
+        trackers: [{ imei: '200', name: 'BU089' }],
+        users: [],
+      },
+    ],
+  };
+
+  const parsed = parseAccountHierarchy(treeWithFtp, { ignoredAccounts: ['FTPADMIN'] });
+  const groupAccounts = parsed.groups.map((g) => g.account);
+  assert.deepEqual(groupAccounts, ['amman', 'admin']);
+  assert.ok(!groupAccounts.includes('ftpadmin'), 'ftpadmin must not appear in owner groups');
+
+  // IMEI 200 tetap milik amman (bukan ftpadmin meskipun ftpadmin muncul lebih dulu)
+  assert.deepEqual(parsed.ownerByImei.get('200').ownerAccounts, ['amman']);
+  assert.equal(parsed.ownerByImei.get('200').primaryOwner, 'amman');
+
+  // IMEI 500 (yang hanya di-share ke ftpadmin + root) tetap masuk root-only group admin (Langsung)
+  const rootOnly = parsed.groups.find((g) => g.account === 'admin');
+  assert.equal(rootOnly.isRootOnly, true);
+  assert.deepEqual(rootOnly.imeis, ['500']);
+  assert.deepEqual(parsed.ownerByImei.get('500').ownerAccounts, ['admin']);
+  assert.equal(parsed.ownerByImei.get('500').primaryOwner, 'admin');
+});

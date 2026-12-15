@@ -200,47 +200,57 @@ export function ReportsFilterToolbar({
   return (
     <div className="no-print rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
       {/* Baris 0: Sub-Tab Laporan (Safety & Alarm vs Trip Report vs GeoFence Report) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-200/80 dark:border-slate-800/80">
+        <div
+          role="tablist"
+          aria-label="Jenis laporan"
+          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={reportTab === 'safety'}
             onClick={() => onReportTabChange('safety')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
               reportTab === 'safety'
                 ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            <ShieldAlert className="w-3.5 h-3.5" />
+            <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
             Safety &amp; Alarm Report
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={reportTab === 'trip'}
             onClick={() => onReportTabChange('trip')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
               reportTab === 'trip'
                 ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            <Route className="w-3.5 h-3.5" />
+            <Route className="w-3.5 h-3.5" aria-hidden="true" />
             Trip Report
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={reportTab === 'geofence'}
             onClick={() => onReportTabChange('geofence')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
               reportTab === 'geofence'
                 ? 'bg-white dark:bg-slate-800 text-violet-600 dark:text-violet-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            <MapPinned className="w-3.5 h-3.5" />
+            <MapPinned className="w-3.5 h-3.5" aria-hidden="true" />
             GeoFence Report
           </button>
         </div>
 
-        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="text-[11px] text-slate-600 dark:text-slate-400">
           {reportTab === 'safety'
             ? 'Analitik alarm keselamatan, validasi AI, kecepatan & safety scorecard'
             : reportTab === 'trip'
@@ -252,7 +262,7 @@ export function ReportsFilterToolbar({
       {/* Baris 1: Preset Periode & Aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800 text-xs">
-          <Calendar className="w-3.5 h-3.5 text-slate-400 ml-1.5 mr-0.5" />
+          <Calendar className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 ml-1.5 mr-0.5" aria-hidden="true" />
           {(
             [
               ['today', 'Hari Ini'],
@@ -262,8 +272,10 @@ export function ReportsFilterToolbar({
           ).map(([k, label]) => (
             <button
               key={k}
+              type="button"
+              aria-pressed={preset === k}
               onClick={() => onSelectPreset(k)}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
                 preset === k
                   ? 'bg-sky-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
@@ -276,29 +288,32 @@ export function ReportsFilterToolbar({
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
+            type="button"
             onClick={onRefresh}
             disabled={blockingLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-70 cursor-pointer"
+            aria-busy={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-70 cursor-pointer"
           >
             {loading ? (
               <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
             ) : (
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             )}
             Refresh
           </button>
           <a
             href={exportUrl}
             download
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Export CSV
+            <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
           </a>
           <button
+            type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-xs cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-xs transition-colors cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5" /> Print / PDF
+            <Printer className="w-3.5 h-3.5" aria-hidden="true" /> Print / PDF
           </button>
         </div>
       </div>

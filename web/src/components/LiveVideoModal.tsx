@@ -120,7 +120,10 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
 
       <div
         ref={stageRef}
-        className="relative z-10 w-full max-w-4xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Live Video ${device.trackerName} Channel ${channel}`}
+        className="animate-modal-in relative z-10 w-full max-w-4xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -162,11 +165,13 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
           </div>
 
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Tutup dan hentikan live stream"
             title="Tutup & hentikan live stream (Esc)"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -294,22 +299,25 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
               type="button"
               onClick={() => player.takeSnapshot(device.trackerName)}
               disabled={player.status !== 'live'}
+              aria-label="Simpan snapshot PNG"
               title="Simpan Snapshot PNG"
-              className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40 transition-colors cursor-pointer"
             >
-              <Camera className="w-3.5 h-3.5" />
+              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
 
             <button
               type="button"
               onClick={handleToggleFullscreen}
+              aria-label={isFullscreen ? 'Keluar dari fullscreen' : 'Masuk ke mode fullscreen'}
+              aria-pressed={isFullscreen}
               title={isFullscreen ? 'Keluar Fullscreen' : 'Fullscreen'}
-              className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+              className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
             >
               {isFullscreen ? (
-                <Minimize2 className="w-3.5 h-3.5" />
+                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
               ) : (
-                <Maximize2 className="w-3.5 h-3.5" />
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
               )}
             </button>
           </div>

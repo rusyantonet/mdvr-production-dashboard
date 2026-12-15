@@ -4,7 +4,26 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
-## [2.11.1] — 2026-12-15
+## [2.11.2] — 2026-12-15
+### Added
+- **Integrasi Skill Desain `ui-ux-pro-max` & Design System Master (`MASTER.md`):**
+  - Memasang skill lokal **`.agents/skills/ui-ux-pro-max/`** (`SKILL.md`, dataset CSV offline, `references/`, `scripts/`) yang terdeteksi otomatis oleh Antigravity di workspace.
+  - Menambahkan **[design-system/minesafedrive/MASTER.md](./design-system/minesafedrive/MASTER.md)** sebagai *Single Source of Truth* desain MineSafeDrive (profil *Incident Management + IoT Real-Time Monitoring + Data-Dense Analytics*, token warna semantik Dark/Light, tipografi tabular, skala spasi, dan checklist WCAG 2.2 AA).
+- **Pengecualian Sub-Akun Teknis/Service dari Hierarki Pemilik (`MS06_IGNORED_OWNER_ACCOUNTS`):**
+  - Menambahkan konfigurasi `MS06_IGNORED_OWNER_ACCOUNTS` di `server/config.js`, `.env.example`, dan `deploy/.env.production.example` (default: **`ftpadmin`**) serta parameter `options.ignoredAccounts` pada `parseAccountHierarchy()` di `server/ms06Client.js` dan `server/productionBridge.js`.
+  - Sub-akun teknis seperti `ftpadmin` otomatis disembunyikan dari filter Akun Pemilik, section Grup Akun Fleet, badge pemilik, dan CSV tanpa menyembunyikan perangkatnya — memastikan `primaryOwner` tetap mencerminkan pemilik asli atau `<root> (Langsung)` (+ unit test baru di `tests/accountHierarchy.test.js`, total **53/53 PASS** across 13 suites).
+  - Menambahkan catatan troubleshooting pemisahan akun FTP MS06 pada `SERVER_OPERATIONS_LINUX.md`.
+
+### Changed
+- **Pemolesan UI/UX & Aksesibilitas WCAG 2.2 AA Lintas Seluruh Halaman (`index.css`, `App.tsx`, `LoginPage.tsx`, `LiveKpiStrip.tsx`, `StreamingView.tsx`, `StreamTileCard.tsx`, `LiveVideoModal.tsx`, `ReportsFilterToolbar.tsx`, `FleetView.tsx`):**
+  - **`web/src/index.css`:** Menambahkan semantic CSS tokens (`--msd-*` Dark/Light), global `focus-visible` keyboard ring, `touch-action: manipulation` (bebas delay 300ms mobile), `@media (prefers-reduced-motion: reduce)`, skip-to-content link (`.msd-skip-link`), background grid halus `.msd-grid-bg`, dan safe-area bottom bar (`.msd-safe-bottom`).
+  - **Shell & Navigasi (`App.tsx`):** Skip-link keyboard, `min-h-dvh`, `aria-current="page"`, `aria-label` + `aria-pressed` pada tombol ikon header, `role="status"` pada status server, serta target sentuh `min-h-11` (`>= 44px`) + safe-area pada bottom nav mobile.
+  - **Login (`LoginPage.tsx`):** Migrasi `bg-linear-to-r` Tailwind v4, `text-balance`, `role="alert"` + `aria-invalid`/`aria-describedby` + auto-clear error saat mengetik, tombol show-password keyboard-accessible, ID input 100% white-label (`msd-userid`/`msd-password`), serta peningkatan kontras teks sekunder WCAG AA.
+  - **Live Operations, Streaming, Reports & Fleet:** Penyeragaman ikon badge & `tabular-nums` pada 6 kartu KPI `LiveKpiStrip`, `aria-label` + `aria-pressed` penuh pada seluruh kontrol tile `StreamTileCard`/`StreamingView`/`LiveVideoModal` (`role="dialog" aria-modal="true"`), `role="tablist"`/`aria-selected` pada 3 sub-tab `ReportsFilterToolbar`, serta peningkatan kontras & state `aria-pressed` pada `FleetView`.
+
+---
+
+## [2.11.1] — 2026-12-15 (`ea8f40b`)
 ### Added
 - **Menu Baru `Streaming` — Multi-Device & Multi-Channel Live Video Wall (Hingga 16 Grid `4×4`):**
   - Menambahkan tab navigasi **`Streaming`** di header desktop dan bottom bar mobile (`App.tsx`) dengan `<ErrorBoundary>` per tab maupun per tile kamera, serta auto-cleanup seluruh koneksi WebSocket/MJPEG saat berpindah tab.

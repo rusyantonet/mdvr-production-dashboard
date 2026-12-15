@@ -265,16 +265,17 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
             <button
               key={c.key}
               type="button"
+              aria-pressed={active}
               onClick={() => setFilterKey(active && c.key !== 'all' ? 'all' : c.key)}
-              className={`text-left rounded-2xl p-3.5 border transition cursor-pointer shadow-xs ${
+              className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer shadow-xs hover:shadow-sm ${
                 active
-                  ? c.activeClass
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  ? `${c.activeClass} ring-1 ring-inset ring-black/5 dark:ring-white/10`
+                  : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
             >
-              <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-400">
                 <span>{c.label}</span>
-                <Icon className={`w-3.5 h-3.5 ${c.color}`} />
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${c.color}`} aria-hidden="true" />
               </div>
               <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
                 {c.value}
@@ -293,7 +294,7 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
               ({filtered.length}/{ownerScopedDevices.length})
             </span>
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Status online/offline realtime
             {accountGroups.length > 0 ? ' · mendukung pengelompokan per akun pemilik' : ''}.
           </p>
@@ -332,53 +333,64 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
             <button
               type="button"
               onClick={handleToggleGroupByOwner}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+              aria-pressed={groupByOwner}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                 groupByOwner
                   ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/35'
-                  : 'bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                  : 'bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
               title="Kelompokkan daftar unit berdasarkan akun pemilik"
             >
-              <FolderTree className="w-3.5 h-3.5" />
+              <FolderTree className="w-3.5 h-3.5" aria-hidden="true" />
               Grup Akun
             </button>
           )}
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Cari unit, IMEI, atau pemilik armada"
               placeholder="Cari unit, IMEI, pemilik..."
-              className="pl-8 pr-3 py-1.5 w-56 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+              className="pl-8 pr-3 py-1.5 w-56 rounded-lg text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 focus:border-sky-500 transition-colors"
             />
           </div>
 
-          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800">
+          <div
+            role="group"
+            aria-label="Mode tampilan daftar armada"
+            className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-950 p-0.5 border border-slate-200 dark:border-slate-800"
+          >
             <button
               type="button"
               onClick={() => handleSetView('grid')}
+              aria-pressed={viewMode === 'grid'}
               title="Tampilan Kartu Grid"
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === 'grid'
                   ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-500'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5" /> Grid
+              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" /> Grid
             </button>
             <button
               type="button"
               onClick={() => handleSetView('table')}
+              aria-pressed={viewMode === 'table'}
               title="Tampilan Tabel Kompak"
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === 'table'
                   ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                  : 'text-slate-500'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <List className="w-3.5 h-3.5" /> Tabel
+              <List className="w-3.5 h-3.5" aria-hidden="true" /> Tabel
             </button>
           </div>
         </div>

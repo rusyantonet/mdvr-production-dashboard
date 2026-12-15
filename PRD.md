@@ -176,7 +176,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 ### FR-10: Pengelompokan & Filter Akun Pemilik
 - Backend mengambil hierarki akun setiap 5 menit via `GET /User/GetSimpleUser?sAccouont=<sssid>` (*fail-safe* bila gagal).
-- Parser rekursif (`parseAccountHierarchy`) melakukan deduplikasi IMEI per akun, mendukung **many-to-many ownership** (`ownerAccounts[]` + `primaryOwner`), mengabaikan akun dengan `0` unit, dan mengisolasi unit langsung di bawah root (`<root> (Langsung)`).
+- Parser rekursif (`parseAccountHierarchy`) melakukan deduplikasi IMEI per akun, mendukung **many-to-many ownership** (`ownerAccounts[]` + `primaryOwner`), mengabaikan akun dengan `0` unit maupun **sub-akun teknis/service** yang dikonfigurasi di `MS06_IGNORED_OWNER_ACCOUNTS` (default: `ftpadmin`) tanpa menyembunyikan perangkatnya, dan mengisolasi unit langsung di bawah root (`<root> (Langsung)`).
 - Terintegrasi lintas **Live Operations**, **Reports & Analytics** (+ CSV), **Fleet Devices** (+ mode *Grup Akun*), dan **Alarm Detail Drawer**. Otomatis bersembunyi untuk sub-akun daun tanpa cabang device.
 
 ### FR-11: Identitas Visual, Loading 2-Tier, Layout Hybrid & Custom Dropdown
@@ -238,7 +238,7 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
 
 Sebuah build dinyatakan **memenuhi baseline PRD ini** apabila seluruh kriteria berikut lulus:
 
-1. **Automated Test Suite (`npm test`):** Minimal **13 test suite / 52 skenario** lulus 100% mencakup:
+1. **Automated Test Suite (`npm test`):** Minimal **13 test suite / 53 skenario** lulus 100% mencakup:
    - Klasifikasi 4 kategori keselamatan, BSD > DMS precedence, pemetaan severity 21 alarm aktif, & resiliensi auto-retry login upstream (`ms06Client.test.js`)
    - Fatigue Escalation `#657`/`#673`, analitik shift/daily/speed, & white-label CSV (`reportsEngine.test.js`)
    - Anti-DDoS Login Shield (`loginRateLimiter.test.js`)

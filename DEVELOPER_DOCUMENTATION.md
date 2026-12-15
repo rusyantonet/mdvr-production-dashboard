@@ -90,6 +90,9 @@ mdvr-production-dashboard/
 ├── ARCHITECTURE_DECISIONS.md     # Architecture Decision Records (ADR) — catatan reasoning & trade-off keputusan desain/teknis
 ├── CHANGELOG.md                  # Catatan riwayat perubahan tiap versi (Keep a Changelog)
 ├── DEVELOPER_DOCUMENTATION.md    # Dokumentasi handover ini (wajib diupdate setiap ada perubahan)
+├── .agents/skills/ui-ux-pro-max/ # Skill lokal UI/UX Pro Max (SKILL.md, 194 palet/rules, React & Tailwind v4 stack guides)
+├── design-system/minesafedrive/
+│   └── MASTER.md                 # Single Source of Truth Design System MineSafeDrive (tokens, tipografi, kontras WCAG AA, checklist)
 ├── DEPLOYMENT_PHASE_DEV.md       # Laporan & panduan fase deployment staging/dev aktual di Proxmox VE (https://dashboard.msd.snctechnologies.com · 8 GB RAM + Nginx HTTPS)
 ├── DEPLOYMENT_PRODUCTION.md      # Panduan step-by-step deployment production (Ubuntu LTS + PM2 + Nginx + HTTPS + Proxmox VE)
 ├── SERVER_OPERATIONS_LINUX.md    # Runbook cek service, monitoring PM2/systemd/UFW/disk, update rilis & troubleshooting di Linux
@@ -157,7 +160,7 @@ mdvr-production-dashboard/
     ├── dist/                     # Hasil build production SPA (dilayani oleh server/staticServer.js)
     └── src/
         ├── main.tsx              # Entry point React 19 + root ErrorBoundary + registrasi Service Worker PWA
-        ├── index.css             # Tailwind v4 + font tokens + modal/drawer animations + Leaflet CSS overrides
+        ├── index.css             # Tailwind v4 + semantic tokens (--msd-*), global focus-visible, prefers-reduced-motion, touch-action, safe-area & Leaflet/Print CSS
         ├── types.ts              # Definisi interface TypeScript (Alarm, FleetDevice, ReportSummary, CustomMap)
         ├── api.ts                # HTTP client (+ X-Request-Id capture & console error correlation) + chunked upload GeoTIFF (8 MB/chunk)
         ├── App.tsx               # Auth gate, per-tab ErrorBoundary, SSE + polling fallback mobile, toasts 60s, OS notification, mobile bottom nav
@@ -626,6 +629,7 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 | `MS06_STRICT_SSL` | `false` | Set `true` di production jika sertifikat SSL MS06 valid (CA publik) |
 | `MS06_LOGIN_TIMEOUT_MS` | `10000` | Timeout per percobaan login upstream OpenAPI/Web API (percobaan terakhir otomatis ≥ `15000` ms) |
 | `MS06_LOGIN_MAX_RETRIES` | `3` | Jumlah maksimal percobaan login upstream saat terjadi error jaringan/timeout sementara (`1..5`) |
+| `MS06_IGNORED_OWNER_ACCOUNTS` | `ftpadmin` | Daftar sub-akun teknis/service (pisahkan koma, *case-insensitive*) yang disembunyikan dari filter, badge, CSV, & pengelompokan **Akun Pemilik** tanpa menyembunyikan perangkatnya |
 | `PORT` | `4000` | Port HTTP server BFF |
 | `HOST` | `0.0.0.0` | Interface bind server |
 | `POLL_INTERVAL_MS` | `15000` | Interval polling MS06 per sesi aktif (ms) |
@@ -724,7 +728,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup 13 berkas uji (52 skenario): klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, status ACC (`0x0200`), & login transport retry (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), zero-transcode Live Video/Audio proxy, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429, guard `ACC ON` `409 Conflict`, multi-channel 16-stream/akun & `/api/live-stream/status` (`liveStreamManager.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun & deduplikasi (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup 13 berkas uji (53 skenario): klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, status ACC (`0x0200`), & login transport retry (`ms06Client.test.js`), Fatigue Escalation & analitik laporan (`reportsEngine.test.js`), Anti-DDoS Login Shield (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), zero-transcode Live Video/Audio proxy, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429, guard `ACC ON` `409 Conflict`, multi-channel 16-stream/akun & `/api/live-stream/status` (`liveStreamManager.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun, deduplikasi, & pengecualian akun teknis `ftpadmin` (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), serta HTTP `X-Request-Id` & `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 

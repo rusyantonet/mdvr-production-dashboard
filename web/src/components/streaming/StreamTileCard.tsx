@@ -163,14 +163,20 @@ export function StreamTileCard({
           <button
             type="button"
             onClick={() => onChangeQuality(slot.id, slot.quality === 'sub' ? 'main' : 'sub')}
+            aria-label={
+              slot.quality === 'sub'
+                ? `Beralih kualitas ${trackerName} CH${slot.channel} ke HD`
+                : `Beralih kualitas ${trackerName} CH${slot.channel} ke SD`
+            }
+            aria-pressed={slot.quality === 'main'}
             title={
               slot.quality === 'sub'
                 ? 'Saat ini SD — klik untuk beralih ke HD'
                 : 'Saat ini HD — klik untuk kembali ke SD'
             }
-            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition cursor-pointer ${
+            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold transition-colors cursor-pointer ${
               slot.quality === 'main'
-                ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/35'
+                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/35'
                 : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
             }`}
           >
@@ -189,6 +195,14 @@ export function StreamTileCard({
                 if (!audioEnabled) player.ensureAudioContext();
                 onToggleAudio(slot.id);
               }}
+              aria-label={
+                audioEnabled && player.audioSuspended
+                  ? `Aktifkan suara ${trackerName} CH${slot.channel}`
+                  : audioEnabled
+                    ? `Bisukan suara ${trackerName} CH${slot.channel}`
+                    : `Nyalakan suara ${trackerName} CH${slot.channel}`
+              }
+              aria-pressed={audioEnabled && !player.audioSuspended}
               title={
                 audioEnabled && player.audioSuspended
                   ? 'Klik untuk mengaktifkan suara (diblokir autoplay browser)'
@@ -196,18 +210,18 @@ export function StreamTileCard({
                     ? 'Bisukan suara tile ini'
                     : 'Aktifkan suara tile ini (otomatis membisukan tile lain)'
               }
-              className={`p-1 rounded-md border transition cursor-pointer ${
+              className={`p-1 rounded-md border transition-colors cursor-pointer ${
                 audioEnabled && !player.audioSuspended
                   ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/40'
                   : audioEnabled && player.audioSuspended
                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/40 animate-pulse'
-                    : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-transparent hover:text-slate-800 dark:hover:text-white'
+                    : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-transparent hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {audioEnabled && !player.audioSuspended ? (
-                <Volume2 className="w-3 h-3" />
+                <Volume2 className="w-3 h-3" aria-hidden="true" />
               ) : (
-                <VolumeX className="w-3 h-3" />
+                <VolumeX className="w-3 h-3" aria-hidden="true" />
               )}
             </button>
           )}
@@ -220,10 +234,20 @@ export function StreamTileCard({
                 ? handleResume()
                 : onTogglePause(slot.id, true, 'Live stream dijeda oleh operator.')
             }
+            aria-label={
+              slot.paused
+                ? `Lanjutkan stream ${trackerName} CH${slot.channel}`
+                : `Jeda stream ${trackerName} CH${slot.channel}`
+            }
+            aria-pressed={slot.paused}
             title={slot.paused ? 'Lanjutkan stream' : 'Jeda stream'}
-            className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
           >
-            {slot.paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+            {slot.paused ? (
+              <Play className="w-3 h-3" aria-hidden="true" />
+            ) : (
+              <Pause className="w-3 h-3" aria-hidden="true" />
+            )}
           </button>
 
           {/* Snapshot */}
@@ -232,10 +256,11 @@ export function StreamTileCard({
               type="button"
               disabled={player.status !== 'live'}
               onClick={() => player.takeSnapshot(trackerName)}
+              aria-label={`Simpan snapshot PNG ${trackerName} CH${slot.channel}`}
               title="Simpan Snapshot PNG"
-              className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 cursor-pointer"
+              className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
             >
-              <Camera className="w-3 h-3" />
+              <Camera className="w-3 h-3" aria-hidden="true" />
             </button>
           )}
 
@@ -243,14 +268,24 @@ export function StreamTileCard({
           <button
             type="button"
             onClick={() => onToggleFocus(slot.id)}
+            aria-label={
+              isFocused
+                ? `Kembalikan ${trackerName} CH${slot.channel} ke tampilan grid`
+                : `Perbesar fokus ${trackerName} CH${slot.channel}`
+            }
+            aria-pressed={isFocused}
             title={isFocused ? 'Kembali ke tampilan grid' : 'Fokus perbesar tile ini (1×1)'}
-            className={`p-1 rounded-md cursor-pointer ${
+            className={`p-1 rounded-md transition-colors cursor-pointer ${
               isFocused
                 ? 'bg-sky-600 text-white'
                 : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            {isFocused ? <Shrink className="w-3 h-3" /> : <Expand className="w-3 h-3" />}
+            {isFocused ? (
+              <Shrink className="w-3 h-3" aria-hidden="true" />
+            ) : (
+              <Expand className="w-3 h-3" aria-hidden="true" />
+            )}
           </button>
 
           {/* Fullscreen */}
@@ -258,10 +293,20 @@ export function StreamTileCard({
             <button
               type="button"
               onClick={handleToggleFs}
+              aria-label={
+                isFullscreen
+                  ? `Keluar fullscreen ${trackerName} CH${slot.channel}`
+                  : `Fullscreen ${trackerName} CH${slot.channel}`
+              }
+              aria-pressed={isFullscreen}
               title={isFullscreen ? 'Keluar Fullscreen' : 'Fullscreen'}
-              className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              className="p-1 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
-              {isFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+              {isFullscreen ? (
+                <Minimize2 className="w-3 h-3" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-3 h-3" aria-hidden="true" />
+              )}
             </button>
           )}
 
@@ -269,10 +314,11 @@ export function StreamTileCard({
           <button
             type="button"
             onClick={() => onRemove(slot.id)}
+            aria-label={`Tutup slot kamera ${trackerName} CH${slot.channel}`}
             title="Hentikan & tutup slot kamera"
-            className="p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+            className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>

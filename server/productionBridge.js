@@ -207,7 +207,9 @@ class ProductionBridge extends EventEmitter {
         ]);
         this.trackerMap = new Map(trackers.map((t) => [String(t.sn_imei_id), t]));
         if (userTree) {
-          const parsed = parseAccountHierarchy(userTree);
+          const parsed = parseAccountHierarchy(userTree, {
+            ignoredAccounts: config.MS06_IGNORED_OWNER_ACCOUNTS,
+          });
           this.rawAccountGroups = parsed.groups;
           this.ownerByImei = parsed.ownerByImei;
         }

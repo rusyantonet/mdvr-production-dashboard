@@ -655,7 +655,10 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-dvh bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+      <a href="#main-content" className="msd-skip-link no-print">
+        Lewati ke konten utama
+      </a>
       <Toaster
         theme={darkMode ? 'dark' : 'light'}
         position="top-right"
@@ -707,71 +710,90 @@ export function App() {
               </div>
             </div>
 
-            <nav className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+            <nav
+              aria-label="Navigasi utama"
+              className="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800"
+            >
               <button
+                type="button"
                 onClick={() => setTab('live')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                aria-current={tab === 'live' ? 'page' : undefined}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'live'
                     ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                <Bell className="w-3.5 h-3.5" />
+                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
                 Live Operations
                 {alarmSummary.open > 0 && (
-                  <span className="px-1.5 rounded-full text-[10px] bg-rose-500 text-white font-bold">
+                  <span
+                    className="px-1.5 rounded-full text-[10px] bg-rose-500 text-white font-bold tabular-nums"
+                    aria-label={`${alarmSummary.open} alarm open`}
+                  >
                     {alarmSummary.open}
                   </span>
                 )}
               </button>
               <button
+                type="button"
                 onClick={() => setTab('streaming')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                aria-current={tab === 'streaming' ? 'page' : undefined}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'streaming'
                     ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                <Video className="w-3.5 h-3.5" />
+                <Video className="w-3.5 h-3.5" aria-hidden="true" />
                 Streaming
               </button>
               <button
+                type="button"
                 onClick={() => setTab('reports')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                aria-current={tab === 'reports' ? 'page' : undefined}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'reports'
                     ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                <BarChart3 className="w-3.5 h-3.5" />
+                <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
                 Reports &amp; Analytics
               </button>
               <button
+                type="button"
                 onClick={() => setTab('fleet')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                aria-current={tab === 'fleet' ? 'page' : undefined}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   tab === 'fleet'
                     ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
-                <Truck className="w-3.5 h-3.5" />
+                <Truck className="w-3.5 h-3.5" aria-hidden="true" />
                 Fleet ({devices.length})
               </button>
             </nav>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs">
+            <div
+              role="status"
+              aria-live="polite"
+              className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+            >
               <span
                 className={`w-2 h-2 rounded-full ${
                   sseConnected && health?.status === 'ok'
                     ? 'bg-emerald-500 animate-pulse'
                     : 'bg-amber-500'
                 }`}
+                aria-hidden="true"
               />
               <span className="font-semibold">SERVER</span>
-              <span className="text-slate-400">|</span>
-              <span className="text-slate-500">
+              <span className="text-slate-400" aria-hidden="true">|</span>
+              <span className="text-slate-600 dark:text-slate-400 tabular-nums">
                 Sync {formatRelativeTime(health?.lastSyncAt)}
               </span>
             </div>
@@ -780,24 +802,28 @@ export function App() {
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs font-semibold text-sky-700 dark:text-sky-300"
               title={`Login sebagai ${user.userId}`}
             >
-              <User className="w-3.5 h-3.5" />
+              <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span className="max-w-[110px] truncate">{user.userId}</span>
             </div>
 
             <button
+              type="button"
               onClick={handleForceSync}
               disabled={syncing}
+              aria-busy={syncing}
+              aria-label="Sinkronisasi data armada dan alarm sekarang"
               title="Sinkronisasi sekarang"
-              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-500 cursor-pointer flex items-center justify-center"
+              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 hover:border-sky-500/40 transition-colors cursor-pointer flex items-center justify-center disabled:opacity-60"
             >
               {syncing ? (
                 <AppLoader variant="orbit" size="xs" color="#0ea5e9" />
               ) : (
-                <RefreshCw className="w-4 h-4" />
+                <RefreshCw className="w-4 h-4" aria-hidden="true" />
               )}
             </button>
 
             <button
+              type="button"
               onClick={() =>
                 setSoundEnabled((v) => {
                   const next = !v;
@@ -810,34 +836,50 @@ export function App() {
                   return next;
                 })
               }
-              className={`p-2 rounded-lg border cursor-pointer ${
+              aria-label={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
+              aria-pressed={soundEnabled}
+              className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                 soundEnabled
-                  ? 'bg-sky-500/10 border-sky-500/30 text-sky-600 dark:text-sky-400'
-                  : 'bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400'
+                  ? 'bg-sky-500/10 border-sky-500/30 text-sky-600 dark:text-sky-400 hover:bg-sky-500/15'
+                  : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
               }`}
               title={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
             >
-              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              {soundEnabled ? (
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-4 h-4" aria-hidden="true" />
+              )}
             </button>
 
             <button
+              type="button"
               onClick={() => setDarkMode((v) => !v)}
-              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+              aria-label={darkMode ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
+              aria-pressed={darkMode}
+              className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500/40 transition-colors cursor-pointer"
               title="Ganti tema Gelap/Terang"
             >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {darkMode ? (
+                <Sun className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Moon className="w-4 h-4" aria-hidden="true" />
+              )}
             </button>
 
             <button
+              type="button"
               onClick={handleLogout}
               disabled={loggingOut}
+              aria-busy={loggingOut}
+              aria-label="Keluar dan ganti akun"
               title="Keluar & ganti akun"
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-semibold text-rose-600 dark:text-rose-300 transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-semibold text-rose-600 dark:text-rose-300 transition-colors cursor-pointer disabled:opacity-50"
             >
               {loggingOut ? (
                 <InlineButtonLoader color="#fb7185" size="xs" />
               ) : (
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               )}
               <span className="hidden sm:inline">{loggingOut ? 'Keluar...' : 'Keluar'}</span>
             </button>
@@ -845,7 +887,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-[2400px] mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-22 md:pb-6">
+      <main id="main-content" className="w-full max-w-[2400px] mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-24 md:pb-6">
         {tab === 'live' && (
           <ErrorBoundary sectionName="Live Operation" resetKey={tab}>
             <LiveOperationsView
@@ -897,57 +939,68 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile / Tablet Bottom Navigation Bar */}
-      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5">
+      {/* Mobile / Tablet Bottom Navigation Bar (44px+ touch targets + safe-area) */}
+      <nav
+        aria-label="Navigasi mobile"
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 pt-1.5 msd-safe-bottom"
+      >
         <div className="grid grid-cols-4 gap-1">
           <button
+            type="button"
             onClick={() => setTab('live')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+            aria-current={tab === 'live' ? 'page' : undefined}
+            className={`relative min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'live'
-                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            <Bell className="w-4 h-4" />
+            <Bell className="w-4 h-4" aria-hidden="true" />
             <span>Live</span>
             {alarmSummary.open > 0 && (
-              <span className="absolute top-1 right-2 px-1.5 rounded-full text-[9px] bg-rose-500 text-white font-bold">
+              <span className="absolute top-1 right-2 px-1.5 rounded-full text-[9px] bg-rose-500 text-white font-bold tabular-nums">
                 {alarmSummary.open}
               </span>
             )}
           </button>
           <button
+            type="button"
             onClick={() => setTab('streaming')}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+            aria-current={tab === 'streaming' ? 'page' : undefined}
+            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'streaming'
-                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            <Video className="w-4 h-4" />
+            <Video className="w-4 h-4" aria-hidden="true" />
             <span>Streaming</span>
           </button>
           <button
+            type="button"
             onClick={() => setTab('reports')}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+            aria-current={tab === 'reports' ? 'page' : undefined}
+            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'reports'
-                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            <BarChart3 className="w-4 h-4" />
+            <BarChart3 className="w-4 h-4" aria-hidden="true" />
             <span>Reports</span>
           </button>
           <button
+            type="button"
             onClick={() => setTab('fleet')}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+            aria-current={tab === 'fleet' ? 'page' : undefined}
+            className={`min-h-11 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
               tab === 'fleet'
-                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            <Truck className="w-4 h-4" />
-            <span>Fleet ({devices.length})</span>
+            <Truck className="w-4 h-4" aria-hidden="true" />
+            <span className="tabular-nums">Fleet ({devices.length})</span>
           </button>
         </div>
       </nav>

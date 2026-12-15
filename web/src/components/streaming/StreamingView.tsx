@@ -378,13 +378,14 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
+            aria-pressed={sidebarOpen}
             title={sidebarOpen ? 'Sembunyikan panel unit (perluas grid)' : 'Tampilkan panel unit'}
-            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer"
+            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
           >
             {sidebarOpen ? (
-              <PanelLeftClose className="w-4 h-4" />
+              <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
             ) : (
-              <PanelLeftOpen className="w-4 h-4" />
+              <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
             )}
             <span>Daftar Unit</span>
           </button>
@@ -400,7 +401,11 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
           </button>
 
           {/* Grid Layout Switcher */}
-          <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800">
+          <div
+            role="group"
+            aria-label="Tata letak grid kamera"
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800"
+          >
             {LAYOUT_OPTIONS.map((opt) => {
               const Icon =
                 opt.key === '1x1'
@@ -415,18 +420,19 @@ export function StreamingView({ devices, accountGroups }: StreamingViewProps) {
                 <button
                   key={opt.key}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setFocusedSlotId(null);
                     setLayout(opt.key);
                   }}
                   title={`Tata letak grid ${opt.label} (hingga ${opt.capacity} kamera)`}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     active
                       ? 'bg-white dark:bg-slate-800 text-sky-600 dark:text-sky-400 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{opt.label}</span>
                 </button>
               );

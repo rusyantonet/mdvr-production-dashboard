@@ -32,6 +32,14 @@ function readNum(key, fallback, min = -Infinity, max = Infinity) {
   return Math.max(min, Math.min(max, n));
 }
 
+function readCsvList(key, defaultCsv = '') {
+  const raw = process.env[key] !== undefined ? String(process.env[key]) : defaultCsv;
+  return raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 loadDotEnv(path.join(ROOT_DIR, '.env'));
 
 const config = {
@@ -43,6 +51,8 @@ const config = {
   MS06_BASE_URL: process.env.MS06_BASE_URL || 'https://msd.snctechnologies.com:37495',
   MS06_DVR_WS_URL: String(process.env.MS06_DVR_WS_URL || '').trim(),
   MS06_STRICT_SSL: process.env.MS06_STRICT_SSL === 'true',
+  // Sub-akun teknis/service (mis. ftpadmin) yang disembunyikan dari daftar/badge Akun Pemilik
+  MS06_IGNORED_OWNER_ACCOUNTS: readCsvList('MS06_IGNORED_OWNER_ACCOUNTS', 'ftpadmin'),
   MS06_LOGIN_TIMEOUT_MS: readNum('MS06_LOGIN_TIMEOUT_MS', 10000, 3000, 60000),
   MS06_LOGIN_MAX_RETRIES: readNum('MS06_LOGIN_MAX_RETRIES', 3, 1, 5),
 

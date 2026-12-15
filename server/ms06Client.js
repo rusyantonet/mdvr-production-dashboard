@@ -931,11 +931,19 @@ function splitDateRange(beginDate, endDate, chunkDays = 6) {
   return chunks;
 }
 
-function parseAccountHierarchy(treeRoot) {
+function parseAccountHierarchy(treeRoot, options = {}) {
   const ownerByImei = new Map();
   const groups = [];
   if (!treeRoot || typeof treeRoot !== 'object') {
     return { rootAccount: '', groups, ownerByImei };
+  }
+
+  const ignoredSet = new Set();
+  if (options && options.ignoredAccounts) {
+    for (const acc of options.ignoredAccounts) {
+      const norm = String(acc || '').trim().toLowerCase();
+      if (norm) ignoredSet.add(norm);
+    }
   }
 
   const rootAccount = String(treeRoot.account || '').trim();
@@ -963,13 +971,14 @@ function parseAccountHierarchy(treeRoot) {
 
       const account = String(node.account || '').trim();
       const nickName = String(node.nickName || account).trim();
+      const isIgnored = Boolean(account && ignoredSet.has(account.toLowerCase()));
       const imeis = collectUniqueImeis(node.trackers);
       const displayLabel =
         nickName && nickName.toLowerCase() !== account.toLowerCase()
           ? `${nickName} (${account})`
           : account;
 
-      if (account && imeis.length > 0) {
+      if (!isIgnored && account && imeis.length > 0) {
         groups.push({
           account,
           nickName,
@@ -993,7 +1002,11 @@ function parseAccountHierarchy(treeRoot) {
       }
 
       if (Array.isArray(node.users) && node.users.length > 0) {
-        walk(node.users, account || parentAccount, depth + 1);
+        walk(
+          node.users,
+          isIgnored ? parentAccount : account || parentAccount,
+          isIgnored ? depth : depth + 1
+        );
       }
     }
   };
