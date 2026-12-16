@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -13,6 +13,8 @@ import {
   ShieldAlert,
   Truck,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '../../api';
 import type {
   AccountGroup,
   AlarmSeverity,
@@ -151,6 +153,23 @@ export function ReportsFilterToolbar({
   onStatusChange,
   onResetDimensionFilters,
 }: ReportsFilterToolbarProps) {
+  const [exportingCsv, setExportingCsv] = useState(false);
+
+  const handleExportCsv = async () => {
+    if (exportingCsv || !exportUrl) return;
+    setExportingCsv(true);
+    try {
+      const tag = new Date().toISOString().slice(0, 10);
+      const fallbackName = `minesafedrive-${reportTab}-report-${tag}.csv`;
+      await api.downloadFile(exportUrl, fallbackName);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengekspor file CSV.';
+      toast.error(msg);
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const ownerOptions = useMemo<SelectOption[]>(
     () => [
       { value: '', label: 'Semua Akun Pemilik' },
@@ -366,13 +385,20 @@ export function ReportsFilterToolbar({
               <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
             </button>
           ) : (
-            <a
-              href={exportUrl}
-              download
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors"
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={exportingCsv}
+              aria-busy={exportingCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-card transition-colors disabled:opacity-60 cursor-pointer"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
-            </a>
+              {exportingCsv ? (
+                <AppLoader variant="orbit" size="xs" color="#ffffff" />
+              ) : (
+                <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {exportingCsv ? 'Mengunduh...' : 'Export CSV'}
+            </button>
           )}
           <button
             type="button"

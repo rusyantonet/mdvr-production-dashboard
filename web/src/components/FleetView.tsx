@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { AccountGroup, FleetDevice } from '../types';
 import { formatDuration, formatNetworkType, formatRelativeTime } from '../utils/format';
+import { safeStorage } from '../utils/storage';
 import { SelectDropdown, type SelectOption } from './SelectDropdown';
 import { SignalBars } from './SignalBars';
 
@@ -79,25 +80,21 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
   const [ownerFilter, setOwnerFilter] = useState('');
   const [filterKey, setFilterKey] = useState<FleetFilterKey>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>(
-    () => (localStorage.getItem('ms06_fleet_view') === 'table' ? 'table' : 'grid')
+    () => (safeStorage.getItem('ms06_fleet_view') === 'table' ? 'table' : 'grid')
   );
   const [groupByOwner, setGroupByOwner] = useState<boolean>(
-    () => localStorage.getItem('msd_fleet_group_owner') !== 'flat'
+    () => safeStorage.getItem('msd_fleet_group_owner') !== 'flat'
   );
 
   const handleSetView = (mode: 'grid' | 'table') => {
     setViewMode(mode);
-    try {
-      localStorage.setItem('ms06_fleet_view', mode);
-    } catch {}
+    safeStorage.setItem('ms06_fleet_view', mode);
   };
 
   const handleToggleGroupByOwner = () => {
     setGroupByOwner((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem('msd_fleet_group_owner', next ? 'grouped' : 'flat');
-      } catch {}
+      safeStorage.setItem('msd_fleet_group_owner', next ? 'grouped' : 'flat');
       return next;
     });
   };

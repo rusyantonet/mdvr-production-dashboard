@@ -18,12 +18,14 @@ function createAuthRoutes({ sessionManager, loginRateLimiter, logger, cartoApiKe
   return async function handleAuthRoutes({ req, res, pathname }) {
     // --- AUTH: CHECK CURRENT SESSION ---
     if (req.method === 'GET' && pathname === '/api/auth/me') {
-      const session = sessionManager.getSessionFromRequest(req);
+      // AUTH-03: /api/auth/me tidak memperpanjang idle timer secara diam-diam
+      const session = sessionManager.getSessionFromRequest(req, { touchIdle: false });
       if (!session) {
+        // SEC-09: Jangan ekspos serverUrl internal pada respons 401 unauthenticated
         sendJson(
           res,
           401,
-          { authenticated: false, serverUrl: sessionManager.baseUrl },
+          { authenticated: false },
           { 'Cache-Control': 'no-store' },
           req
         );
@@ -35,6 +37,7 @@ function createAuthRoutes({ sessionManager, loginRateLimiter, logger, cartoApiKe
         {
           authenticated: true,
           user: sessionManager.getPublicUser(session),
+          csrfToken: session.csrfToken,
           mapConfig: buildMapConfig(),
         },
         { 'Cache-Control': 'no-store' },
@@ -86,6 +89,17 @@ function createAuthRoutes({ sessionManager, loginRateLimiter, logger, cartoApiKe
       let body = {};
       try {
         body = await readJsonBody(req, loginRateLimiter.maxBodyBytes, 8000);
+        // SEC-05: Tolak karakter kontrol / CRLF sebelum diproses lebih lanjut
+        if (/[\r\n\0]/.test(String(body.userId ?? '')) || /[\r\n\0]/.test(String(body.password ?? ''))) {
+          sendJson(
+            res,
+            400,
+            { authenticated: false, error: 'Username atau password mengandung karakter tidak valid.' },
+            { 'Cache-Control': 'no-store' },
+            req
+          );
+          return true;
+        }
         const accLock = loginRateLimiter.checkAccountLock(gate.ip, body.userId);
         if (!accLock.allowed) {
           logger.warn('Login shield account locked', {
@@ -111,12 +125,19 @@ function createAuthRoutes({ sessionManager, loginRateLimiter, logger, cartoApiKe
           return true;
         }
 
-        // Bersihkan sesi lama jika browser sebelumnya masih punya cookie aktif
-        sessionManager.logoutRequest(req);
+        // AUTH-05: Verifikasi kredensial baru TERLEBIH DAHULU sebelum menghancurkan sesi lama
+        // agar kesalahan ketik password tidak merusak sesi aktif operator.
+        const previousSid =
+          typeof sessionManager.getSessionIdFromRequest === 'function'
+            ? sessionManager.getSessionIdFromRequest(req)
+            : null;
         const session = await sessionManager.login({
           userId: body.userId,
           password: body.password,
         });
+        if (previousSid && previousSid !== session.sid) {
+          sessionManager.destroySession(previousSid);
+        }
         loginRateLimiter.recordSuccess(gate.ip, body.userId);
         const cookie = buildSessionCookie(session.sid, sessionManager.sessionTtlMs / 1000, {
           secure: isSecureRequest(req),
@@ -133,6 +154,7 @@ function createAuthRoutes({ sessionManager, loginRateLimiter, logger, cartoApiKe
           {
             authenticated: true,
             user: sessionManager.getPublicUser(session),
+            csrfToken: session.csrfToken,
             mapConfig: buildMapConfig(),
           },
           {

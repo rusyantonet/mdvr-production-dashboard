@@ -4,6 +4,69 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.16.0] — 2026-12-16 (QA Gelombang 3 — P2 Upstream API Optimization, Backend/SQLite Performance, Frontend Render Tuning & Modularization)
+### Performance & Architecture
+- **Incremental Live Polling & Filter `AlarmTypes` (`API-01`, `server/ms06Client.js`, `server/productionBridge.js`):** Pasca initial sync 24 jam, polling 15 detik menarik window incremental 15 menit terakhir (`LIVE_INCREMENTAL_WINDOW_MIN=15`) + filter `AlarmTypes` berkoma literal untuk 4 kategori safety (`MS06_HISTORY_ALARM_TYPES_FILTER=true`), di-merge ke rolling buffer 24 jam dengan rekonsiliasi penuh tiap 30 menit.
+- **Decoupled Parallel `LastLocation` & Batched Non-Blocking Validation Sync (`API-02`, `API-03`, `server/ms06Client.js`, `server/productionBridge.js`):** Memparalelkan batch `/openapi/api/LastLocation` via `runWithConcurrency`, menurunkan cadencenya ke 2 menit (`OPENAPI_LAST_LOC_INTERVAL_MS=120000`) saat Web `GetAllLastLocations` tersedia, menambahkan IMEI batching 30 + pagination pada `/Report/Alarm/Total`, serta memindahkan sync validasi 2 arah Live ke background non-blocking single-flight.
+- **Kompresi HTTP Gzip > 4 KB (`API-04`, `server/httpUtils.js`):** `sendJson()` otomatis mengompres respons JSON > 4 KB dengan `zlib.gzip` async + `Vary: Origin, Accept-Encoding` bila klien mendukung `Accept-Encoding: gzip` (tanpa mengurangi `limit: 5000`).
+- **SQLite Retention Auto-Prune & WAL Checkpoint (`DB-01`, `server/workflowDb.js`, `server/index.js`):** Menambahkan `pruneAlarmWorkflow(WORKFLOW_RETENTION_DAYS=180)`, `checkpointWal()` (`PRAGMA wal_checkpoint(TRUNCATE)`), dan jadwal maintenance harian non-blocking.
+- **Async GeoTIFF PNG/I/O, Render Semaphore & Media Negative-Cache (`PERF-BE-01`, `server/customMapEngine.js`, `server/productionBridge.js`):** Mengubah `zlib.deflateSync` → async `zlib.deflate`, file I/O & `pruneTileCacheAsync()` ke `fs.promises`, membatasi render paralel (`CUSTOM_MAP_MAX_CONCURRENT_RENDERS=4`), serta menambah negative-cache 15 detik pada `attachMediaReadyMeta()`.
+- **Streaming Atomic Media Download + Single-Flight Lock (`PERF-BE-02`, `server/ms06Client.js`, `server/routes/mediaRoutes.js`):** Menambahkan `downloadMediaToFile()` streaming langsung ke file `.tmp` + atomic `rename` + single-flight Map `inFlightDownloads` per `imei:file`.
+- **1-Pass `O(n)` Alarm Summary & SSE Backpressure Guard (`PERF-BE-04`, `server/routes/alarmRoutes.js`, `server/routes/streamRoutes.js`):** Menggabungkan 10× `.filter()` menjadi 1 pass loop dan melindungi SSE dari `res.writableEnded`/`destroyed`, backpressure > 2 MB, serta `.unref()` pada heartbeat interval.
+- **Frontend Render, Network & Map Optimization (`PERF-FE-01..04`, `ARCH-02`):**
+  - Coalescing debounce + in-flight deduplication pada `refreshData()`, fallback timer 60 detik saat SSE aktif, dan update lokal tanpa full refetch pada `alarm_updated` tunggal (`web/src/App.tsx`).
+  - Isolasi timer countdown 1 detik ke komponen mandiri `web/src/components/AlarmToastStack.tsx` + `useMemo` seluruh data chart di `web/src/components/ReportsView.tsx`.
+  - Update inkremental marker kendaraan di `web/src/components/FleetMap.tsx` (popup tidak tertutup & `flyTo` tidak menarik kamera ulang tiap 15 detik).
+  - `loading="lazy" decoding="async"` di `SnapshotThumbnail.tsx`, code-splitting tab via `React.lazy()` + `<Suspense>` di `App.tsx`, `AbortController` di `ReportsView.tsx` + `api.ts`, dan `useDeferredValue(search)` di `LiveOperationsView.tsx`.
+  - Ekstraksi modul `server/ms06/eventCatalog.js` (`ARCH-02`) dengan re-export 100% kompatibel di `server/ms06Client.js`.
+- **Suite Regresi QA Wave 3 P2 (`tests/wave3PerformanceP2.test.js`) & Laporan Before-After (`qa-reports/WAVE_3_P2_PERFORMANCE_AND_ARCHITECTURE_REPORT.md`):** Total **82/82 PASS** across 18 suites + frontend `tsc --noEmit && vite build` 0 errors.
+
+---
+
+## [2.15.0] — 2026-12-16 (QA Gelombang 2 — P1 Auth/JWT, Session Lifecycle, Least-Privilege `ctx` & BE↔FE Reliability)
+### Added
+- **Centralized Web MS06 Auth Helper & Proactive JWT `exp` Refresh (`AUTH-01`, `AUTH-02`, `server/ms06Client.js`):** Menambahkan `parseJwtExpMs()` (refresh proaktif 60 detik sebelum klaim `exp`), `isWebAuthExpiredResponse()` (deteksi `HTTP 401` sekaligus `HTTP 200 state:false`), serta `_authedWebRequest()` yang kini dipakai seragam oleh seluruh 7 method Web MS06.
+- **Session Lifecycle Hardening & Multi-Login Preservation (`AUTH-03`, `AUTH-04`, `server/sessionManager.js`, `server/config.js`, `server/index.js`):** Memisahkan Absolute Max Session Lifetime (`SESSION_TTL_MS=12h`) vs Idle Timeout (`SESSION_IDLE_TTL_MS=4h`, tidak diperpanjang oleh background polling `/api/health`, `/api/auth/me`, `/api/stream`), membatasi sesi per akun (`SESSION_MAX_PER_ACCOUNT=10`) & global (`SESSION_MAX_TOTAL=500`) dengan eviksi tertua, serta mempertahankan Web JWT aktif saat reuse shared bridge.
+- **Least-Privilege `ctx.auth` & Scoped Repository (`ARCH-01`, `server/index.js`, `server/sessionManager.js`, `server/workflowDb.js`, `server/productionBridge.js`, `server/routes/{alarm,customMap,webhook}Routes.js`):** Mengganti `ctx.session` mentah dengan objek `Object.freeze({ userId, userKey, sessionId, loginAt, serverUrl })`, menambahkan `WorkflowDb.forUser(userId, allowedImeis)` dan `ProductionBridge.refreshWorkflowState()`.
+- **Multi-Tab Auth Sync, `safeStorage`, & Automated SW Cache Versioning (`BEFE-02`, `BEFE-06`, `web/src/utils/storage.ts`, `web/src/App.tsx`, `web/public/sw.js`, `web/vite.config.ts`):** Wrapper `safeStorage` lintas seluruh komponen frontend, `BroadcastChannel` + `storage` fallback untuk sinkronisasi login/logout antar tab, serta Vite plugin `stampServiceWorkerVersion()` yang men-stamp `CACHE_VERSION` unik di `dist/sw.js` pada tiap production build.
+- **Suite Regresi QA Wave 2 P1 (`tests/wave2ReliabilityP1.test.js`) & Laporan Before-After (`qa-reports/WAVE_2_P1_RELIABILITY_AND_CONCURRENCY_REPORT.md`):** Total **78/78 PASS** across 17 suites + frontend `tsc --noEmit && vite build` 0 errors.
+
+### Fixed
+- **Order Penghapusan Sesi Lama pada Login (`AUTH-05`, `server/routes/authRoutes.js`):** Sesi aktif lama hanya dihancurkan *setelah* `sessionManager.login()` berhasil memverifikasi kredensial baru.
+- **Cross-Account State Leakage (`BEFE-02`, `web/src/App.tsx`):** `resetSessionData()` kini mengosongkan `accountGroups`, `liveVideoTarget`, `webhookActive`, dan menghapus `ms06_operator_name`; `refreshData()` memverifikasi kesesuaian `hRes.user?.userId === user.userId`.
+- **Bug `body stream already read` (`BEFE-03`, `web/src/api.ts`):** `fetchJson()` kini membaca error body sekali via `res.text()` lalu `JSON.parse()`, sehingga error HTML 502/504 dari reverse proxy terbaca dengan bersih.
+- **401-Safe Authenticated File Downloads (`BEFE-05`, `web/src/api.ts`, `ReportsFilterToolbar.tsx`, `AlarmDetailDrawer.tsx`):** Mengganti seluruh tautan `<a href="/api/...">` untuk Export CSV & Unduh Media dengan `api.downloadFile()` (`fetch()` + `Blob`) sehingga sesi kedaluwarsa (`401`) otomatis kembali ke Login.
+
+---
+
+## [2.14.0] — 2026-12-16 (QA Gelombang 1 — P0 Security, IDOR, CSRF, HTTP Hardening & Deployment Blockers)
+### Security
+- **Strict CORS Origin Whitelist (`SEC-01`, `server/httpUtils.js`, `server/config.js`, `server/index.js`):** Menghapus refleksi arbitrary `Origin` + `Access-Control-Allow-Credentials: true` dan wildcard `*`; kini hanya mengizinkan `ALLOWED_ORIGINS` eksplisit atau *same-origin* (`Host`).
+- **Penutupan IDOR Update & Validasi Alarm (`SEC-02`, `server/routes/alarmRoutes.js`, `server/workflowDb.js`):** Mewajibkan `targetImei` non-kosong, verifikasi prefix `alarmKey.startsWith(targetImei + ':')`, dan `bridge.trackerMap.has(targetImei)` baik di layer route maupun repository `WorkflowDb._assertAlarmOwnership()` (`400`/`403`).
+- **Hardening TLS Upstream & Custom CA Pinning (`SEC-03`, `server/config.js`, `server/ms06Client.js`, `server/sessionManager.js`):** Mengubah default `MS06_STRICT_SSL` menjadi `true` (`!== 'false'`) dan menambahkan dukungan `MS06_CA_CERT_PATH` untuk pinning sertifikat PEM CA internal pada `https.Agent`.
+- **Pembersihan Secret `.env.example` (`SEC-04`):** Mengosongkan nilai `CARTO_API_KEY` di `.env.example` menjadi placeholder kosong.
+- **Higiene Kredensial RAM & Anti-CRLF (`SEC-05`, `server/ms06Client.js`, `server/sessionManager.js`, `server/routes/authRoutes.js`):** Menolak karakter kontrol `[\r\n\0]` pada input login (`400`), mengenkripsi kredensial transien di RAM dengan ephemeral AES-256-GCM key (menghapus plaintext `this.password`), serta me-wipe buffer & token via `clearCredentials()` saat `destroySession()`.
+- **Media Extension Whitelist & Fix Path `.web.mp4` (`SEC-06`, `server/routes/mediaRoutes.js`):** Membatasi ekstensi media resmi (`.jpg`, `.jpeg`, `.png`, `.mp4`, `.avmsg`, `.avi`, `.h264`), memperbaiki bug `slice(0, -0)` saat ekstensi kosong dengan `path.basename(file, ext)`, dan memverifikasi boundary `path.resolve`.
+- **Trusted Reverse Proxies (`SEC-07`, `server/loginRateLimiter.js`, `server/config.js`):** Menambahkan `TRUSTED_PROXIES` (default `127.0.0.1,::1`, mendukung CIDR IPv4) sehingga header `CF-Connecting-IP`/`X-Real-IP`/`X-Forwarded-For` hanya dipercaya bila berasal dari proxy resmi.
+- **Global HTTP Security Headers & `Cache-Control: no-store` (`SEC-08`, `server/httpUtils.js`, `server/staticServer.js`, `server/routes/reportRoutes.js`, `server/routes/customMapRoutes.js`, `server/routes/streamRoutes.js`):** Menambahkan `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Content-Security-Policy` (SPA & API), `Strict-Transport-Security` (HTTPS), serta default `Cache-Control: no-store` pada JSON & seluruh ekspor CSV.
+- **Anti Information Disclosure (`SEC-09`, `server/routes/authRoutes.js`, `server/routes/alarmRoutes.js`, `server/index.js`):** Menghapus `serverUrl` dari respons `401 /api/auth/me`, menghapus `localIps` & metrik lintas akun dari `/api/health`, serta menyembunyikan raw `err.message` pada HTTP `>= 500`.
+- **Static Directory Boundary Fix (`SEC-10`, `server/staticServer.js`):** Mengganti pengecekan prefix `startsWith(dir)` menjadi `path.resolve` + `path.sep` (`isPathInsideRoot`) untuk mencegah sibling-prefix traversal.
+- **CSV Formula Injection, Upload Cap, & Session Rate Limiter (`SEC-11`, `server/reportsEngine.js`, `server/httpUtils.js`, `server/routes/customMapRoutes.js`, `server/routes/alarmRoutes.js`, `server/routes/mediaRoutes.js`):** Menetralkan payload formula CSV (`=`, `+`, `-`, `@`, `\t`, `\r`) tanpa merusak koordinat negatif valid, membatasi `pendingUploads` maks. 3/akun + cleanup berkala 5 menit, dan menambahkan `SessionActionRateLimiter` pada `/api/sync`, `/api/alarms/bulk-validate`, `/api/custom-maps/upload/init`, dan FFmpeg transcode.
+- **Proteksi CSRF End-to-End (`SEC-12`, `server/sessionManager.js`, `server/httpUtils.js`, `server/routes/authRoutes.js`, `server/index.js`, `web/src/api.ts`, `web/src/types.ts`):** Menerbitkan `csrfToken` 32-byte per sesi dan menegakkan validasi `Origin`/`Sec-Fetch-Site`, `Content-Type`, serta `X-CSRF-Token` (`crypto.timingSafeEqual`) pada semua mutasi `POST`/`PUT`/`PATCH`/`DELETE` di backend & frontend.
+
+### Added
+- **Production Async LRU Media Cache Pruner (`DEPLOY-01`, `server/mediaCachePruner.js`):** Pengganti non-blocking (`fs.promises`) untuk menghapus file cache media tertua menuju watermark 90% saat melebihi `MEDIA_CACHE_MAX_MB` / `MEDIA_CACHE_MAX_FILES`.
+- **Endpoint Liveness Probe `GET/HEAD /healthz` & HTTP Timeout Hardening (`BEFE-04`, `server/index.js`, `server/httpUtils.js`):** Mengatur `headersTimeout=15s`, `keepAliveTimeout=65s`, `requestTimeout=120s`, `closeIdleConnections()` saat shutdown, serta `safeDecodeURIComponent()` (`400 Bad Request` pada `URIError`).
+- **Suite Regresi QA P0 (`tests/securityHardeningP0.test.js`) & Laporan Before-After (`qa-reports/WAVE_1_P0_SECURITY_AND_DEPLOYMENT_REPORT.md`):** Total **73/73 PASS** across 16 suites + frontend `tsc --noEmit && vite build` 0 errors.
+
+### Fixed
+- **URL & `Host` Header Parsing Guard (`BEFE-01`, `server/index.js`):** Memindahkan `new URL(req.url, ...)` ke dalam `try/catch` utama sehingga header `Host`/URL cacat langsung mengembalikan `400 Bad Request` JSON tanpa Unhandled Promise Rejection.
+
+### Removed
+- **Fitur `[DEV ONLY]` Auto-Cleanup Cache Media (`DEPLOY-01`):** Menghapus `server/devMediaCacheCleanup.js`, seluruh pemanggilan `// [DEV ONLY]` di `server/index.js`, dan variabel `MEDIA_CACHE_CLEANUP_*` dari `server/config.js`, `.env.example`, serta `deploy/.env.production.example`.
+
+---
+
 ## [2.13.1] — 2026-12-15
 ### Added
 - **KPI `Parking Time` & Persentase `Utilisasi %` pada Menu `Trip Report` (`server/productionBridge.js`, `server/reportsEngine.js`, `web/src/components/reports/TripReportCard.tsx`, `web/src/types.ts`):**

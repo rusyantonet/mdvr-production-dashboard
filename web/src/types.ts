@@ -111,13 +111,14 @@ export interface MapClientConfig {
 export interface AuthMeResponse {
   authenticated: boolean;
   user?: AuthUser;
+  csrfToken?: string;
   serverUrl?: string;
   mapConfig?: MapClientConfig;
 }
 
 export interface HealthResponse {
   status: string;
-  source: string;
+  source?: string;
   user?: AuthUser;
   uptimeSec: number;
   lastSyncAt: string | null;
@@ -130,7 +131,7 @@ export interface HealthResponse {
     alarms24h: number;
     openAlarms24h: number;
   };
-  localIps: Array<{ interface: string; address: string }>;
+  localIps?: Array<{ interface: string; address: string }>;
 }
 
 export interface AlarmListResponse {

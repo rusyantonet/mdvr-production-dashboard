@@ -1,170 +1,80 @@
 'use strict';
 
+const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
+const {
+  EVENT_NAMES,
+  getEventName,
+  ALLOWED_ALARM_CATEGORIES,
+  getAlarmCategory,
+  isAllowedAlarmCategory,
+  ALLOWED_ALARM_CODES,
+  FATIGUE_ESCALATION_CODES,
+  SEVERE_FATIGUE_CODES,
+  isFatigueAlarmCode,
+  isSevereFatigueCode,
+  getAlarmSeverity,
+  MS06_ACC_BIT_MASK,
+  parseAccStatus,
+  NETWORK_CODE_LABELS,
+  normalizeNetworkType,
+} = require('./ms06/eventCatalog');
 
-const EVENT_NAMES = {
-  1: 'SOS_PRESSED',
-  2: 'INPUT_2_ACTIVE',
-  3: 'INPUT_3_ACTIVE',
-  4: 'INPUT_4_ACTIVE',
-  5: 'INPUT_5_ACTIVE',
-  6: 'INPUT_6_ACTIVE',
-  7: 'INPUT_7_ACTIVE',
-  8: 'INPUT_8_ACTIVE',
-  118: 'INPUT_9_ACTIVE',
-  9: 'INPUT_1_INACTIVE',
-  10: 'INPUT_2_INACTIVE',
-  11: 'INPUT_3_INACTIVE',
-  12: 'INPUT_4_INACTIVE',
-  13: 'INPUT_5_INACTIVE',
-  14: 'INPUT_6_INACTIVE',
-  15: 'INPUT_7_INACTIVE',
-  16: 'INPUT_8_INACTIVE',
-  119: 'INPUT_9_INACTIVE',
-  17: 'LOW_BATTERY',
-  18: 'LOW_EXTERNAL_POWER',
-  19: 'SPEEDING',
-  20: 'ENTER_GEOFENCE',
-  21: 'EXIT_GEOFENCE',
-  22: 'EXTERNAL_POWER_ON',
-  23: 'EXTERNAL_POWER_OFF',
-  24: 'NO_GPS_SIGNAL',
-  25: 'GPS_SIGNAL_RECOVERY',
-  26: 'ENTER_SLEEP',
-  27: 'EXIT_SLEEP',
-  28: 'GPS_ANTENNA_CUT',
-  29: 'DEVICE_REBOOT',
-  31: 'HEARTBEAT',
-  32: 'CORNERING',
-  33: 'TRACK_BY_DISTANCE',
-  34: 'REPLY_CURRENT',
-  35: 'TRACK_BY_TIME_INTERVAL',
-  36: 'TOW',
-  37: 'RFID',
-  39: 'PHOTO',
-  41: 'STOP_MOVING',
-  42: 'START_MOVING',
-  44: 'GSM_JAMMED',
-  50: 'TEMP_HIGH',
-  51: 'TEMP_LOW',
-  52: 'FULL_FUEL',
-  53: 'LOW_FUEL',
-  54: 'FUEL_THEFT',
-  63: 'NO_GSM_JAMMED',
-  70: 'REJECT_INCOMING_CALL',
-  71: 'GET_LOCATION_BY_CALL',
-  72: 'AUTO_ANSWER_INCOMING_CALL',
-  78: 'IMPACT',
-  82: 'FUEL_FILLING',
-  83: 'ULTRASONIC_DROP',
-  87: 'TPMS_ALARM',
-  90: 'SHARP_TURN_LEFT',
-  91: 'SHARP_TURN_RIGHT',
-  94: 'OUTPUT_1_ACTIVE',
-  95: 'OUTPUT_2_ACTIVE',
-  96: 'OUTPUT_3_ACTIVE',
-  97: 'OUTPUT_4_ACTIVE',
-  98: 'OUTPUT_5_ACTIVE',
-  159: 'OUTPUT_6_ACTIVE',
-  160: 'OUTPUT_7_ACTIVE',
-  161: 'OUTPUT_8_ACTIVE',
-  99: 'OUTPUT_1_INACTIVE',
-  100: 'OUTPUT_2_INACTIVE',
-  101: 'OUTPUT_3_INACTIVE',
-  102: 'OUTPUT_4_INACTIVE',
-  103: 'OUTPUT_5_INACTIVE',
-  162: 'OUTPUT_6_INACTIVE',
-  163: 'OUTPUT_7_INACTIVE',
-  164: 'OUTPUT_8_INACTIVE',
-  117: 'PEOPLE_COUNTER',
-  122: 'SD_STATE',
-  128: 'ROLLOVER',
-  129: 'HARSH_BRAKING',
-  130: 'HARSH_ACCELERATION',
-  133: 'IDLE_OVERTIME',
-  134: 'IDLE_RECOVERY',
-  135: 'FATIGUE_DRIVING',
-  136: 'NOT_ENOUGH_REST',
-  138: 'SPEED_RECOVERY',
-  139: 'MAINTENANCE_NOTICE',
-  144: 'IGNITION_ON',
-  145: 'IGNITION_OFF',
-  165: 'BLUETOOTH_ALARM',
-  192: 'EXT_INPUT',
-  576: 'CH_1_VIDEO_LOSS',
-  577: 'CH2_VIDEO_LOSS',
-  578: 'CH3_VIDEO_LOSS',
-  579: 'CH4_VIDEO_LOSS',
-  580: 'CH5_VIDEO_LOSS',
-  581: 'CH_6_VIDEO_LOSS',
-  608: 'STORAGE_FAILURE',
-  609: 'STORAGE_FULL',
-  610: 'CH1_VIDEO_RECOVERY',
-  611: 'CH2_VIDEO_RECOVERY',
-  612: 'CH3_VIDEO_RECOVERY',
-  613: 'CH4_VIDEO_RECOVERY',
-  614: 'CH5_VIDEO_RECOVERY',
-  615: 'CH6_VIDEO_RECOVERY',
-  647: 'FACE_ID_ALARM',
-  // ADAS Events (Meitrack MDVR)
-  648: 'FORWARD_COLLISION',
-  650: 'PEDESTRIAN_COLLISION',
-  651: 'LANE_DEPARTURE_LEFT',
-  652: 'LANE_DEPARTURE_RIGHT',
-  653: 'TOO_CLOSE_VEHICLE_AHEAD',
-  // DMS Events (Meitrack MDVR)
-  655: 'PHONE_CALL',
-  656: 'SMOKING',
-  657: 'FATIGUE_LEVEL1',
-  658: 'YAWNING',
-  659: 'DISTRACTED_DRIVING',
-  660: 'DRIVER_OFF_POSITION',
-  661: 'CAMERA_COVERED',
-  662: 'IR_BLOCK',
-  663: 'SEATBELT_NOT_BUCKLED',
-  673: 'FATIGUE_LEVEL2',
-  // BSD Events (Meitrack MDVR)
-  669: 'BSD_FRONT',
-  670: 'BSD_BEHIND',
-  671: 'BSD_LEFT',
-  672: 'BSD_RIGHT',
-};
+// SEC-05: Ephemeral in-process AES-256-GCM key untuk menyamarkan kredensial transien di heap RAM
+const EPHEMERAL_CRED_KEY = crypto.randomBytes(32);
 
-function getEventName(code) {
-  return EVENT_NAMES[code] || `EVENT_${code}`;
+function encryptTransientSecret(plainText) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', EPHEMERAL_CRED_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(String(plainText || ''), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return { iv, tag, data: encrypted };
 }
 
-const ALLOWED_ALARM_CATEGORIES = new Set(['DMS', 'ADAS', 'BSD', 'OVERSPEED']);
-
-function getAlarmCategory(code) {
-  if (code >= 669 && code <= 672) return 'BSD';
-  if (code === 647 || (code >= 655 && code <= 673)) return 'DMS';
-  if (code >= 648 && code <= 653) return 'ADAS';
-  if (code === 1) return 'SOS';
-  if (code === 19) return 'OVERSPEED';
-  return 'DEVICE_ALERT';
+function decryptTransientSecret(box) {
+  if (!box || !box.iv || !box.tag || !box.data) return '';
+  const decipher = crypto.createDecipheriv('aes-256-gcm', EPHEMERAL_CRED_KEY, box.iv);
+  decipher.setAuthTag(box.tag);
+  return Buffer.concat([decipher.update(box.data), decipher.final()]).toString('utf8');
 }
 
-function isAllowedAlarmCategory(category) {
-  return ALLOWED_ALARM_CATEGORIES.has(category);
+function hasInvalidCredentialControlChars(value) {
+  return /[\r\n\0]/.test(String(value ?? ''));
 }
 
-const ALLOWED_ALARM_CODES = Object.keys(EVENT_NAMES)
-  .map((k) => Number(k))
-  .filter((code) => isAllowedAlarmCategory(getAlarmCategory(code)));
-
-// Kode event fatigue untuk Escalation Fatigue Berulang (strict: #657 Fatigue L1 & #673 Fatigue L2)
-const FATIGUE_ESCALATION_CODES = new Set([657, 673]);
-const SEVERE_FATIGUE_CODES = new Set([657, 673]);
-
-function isFatigueAlarmCode(code) {
-  return FATIGUE_ESCALATION_CODES.has(Number(code));
+// AUTH-02: Parse klaim `exp` (detik Unix epoch) dari payload JWT Base64URL
+function parseJwtExpMs(jwtToken) {
+  if (!jwtToken || typeof jwtToken !== 'string') return null;
+  const parts = jwtToken.split('.');
+  if (parts.length < 2) return null;
+  try {
+    let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    const payload = JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
+    if (typeof payload?.exp === 'number' && Number.isFinite(payload.exp) && payload.exp > 0) {
+      return payload.exp * 1000;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
-function isSevereFatigueCode(code) {
-  return SEVERE_FATIGUE_CODES.has(Number(code));
+// AUTH-01: Deteksi konsisten untuk token Web MS06 kedaluwarsa (HTTP 401 maupun HTTP 200 state:false)
+function isWebAuthExpiredResponse(status, json) {
+  if (status === 401) return true;
+  if (!json || typeof json !== 'object') return false;
+  if (json.state === false) {
+    const code = Number(json.code);
+    if (code === 401 || code === 403) return true;
+    const msg = String(json.message || json.errorMessage || '').toLowerCase();
+    if (/token|auth|login|unauthoriz|expired|session|jwt/i.test(msg)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function formatMs06LocalPlus8(dateInput) {
@@ -1113,15 +1023,6 @@ function mergeGeofenceReportChunks(chunks) {
   };
 }
 
-function getAlarmSeverity(code) {
-  if ([1, 657, 661, 662, 673].includes(code)) return 'critical';
-  if ([19, 648, 650, 653, 655, 663, 670, 671, 672].includes(code)) {
-    return 'high';
-  }
-  if ([651, 652, 658, 659, 660].includes(code)) return 'medium';
-  return 'low';
-}
-
 function pad2(n) {
   return String(n).padStart(2, '0');
 }
@@ -1138,50 +1039,6 @@ function parseMs06UtcToIso(str) {
   const iso = cleaned.endsWith('Z') ? cleaned : `${cleaned}Z`;
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
-// Definisi resmi Meitrack MD600 / MS06 (terverifikasi dari /Location/GetAllLastLocations lastLoc.trackerState):
-// 16-bit hex bitmask I/O: Bit 9 (0x0200) = Input 2 / ACC (Ignition ON/OFF)
-// Contoh: "0000" -> ACC OFF (false), "0200" / "0600" -> ACC ON (true)
-const MS06_ACC_BIT_MASK = 0x0200;
-
-function parseAccStatus(rawState) {
-  if (rawState === null || rawState === undefined) return null;
-  if (typeof rawState === 'boolean') return rawState;
-  if (typeof rawState === 'number' && Number.isFinite(rawState)) {
-    return (Math.trunc(rawState) & MS06_ACC_BIT_MASK) !== 0;
-  }
-  const text = String(rawState).trim();
-  if (!text || text === '-') return null;
-  const cleanHex = text.replace(/^0x/i, '');
-  if (!/^[0-9a-fA-F]+$/.test(cleanHex)) return null;
-  const mask = parseInt(cleanHex, 16);
-  if (!Number.isFinite(mask)) return null;
-  return (mask & MS06_ACC_BIT_MASK) !== 0;
-}
-
-// Definisi resmi MS06 Production (terverifikasi dari /Location/GetAllLastLocations currentNetwork vs 0XA04B):
-// 0 = No network, 1 = Mobile network, 2 = WIFI, 3 = Ethernet
-const NETWORK_CODE_LABELS = {
-  '0': 'No network',
-  '1': 'Mobile network',
-  '2': 'WIFI',
-  '3': 'Ethernet',
-};
-
-function normalizeNetworkType(raw) {
-  if (raw === null || raw === undefined) return '';
-  const text = String(raw).trim();
-  if (!text) return '';
-  // Format 0XA04B: "<code 0|1|2|3>,<optional detail>"
-  // Contoh dari MS06: "1,FDD LTE" -> "Mobile network(FDD LTE)", "2," -> "WIFI"
-  const match = text.match(/^([0123])(?:\s*,\s*(.*))?$/);
-  if (match) {
-    const base = NETWORK_CODE_LABELS[match[1]];
-    const detail = (match[2] || '').replace(/,+$/g, '').trim();
-    return detail ? `${base}(${detail})` : base;
-  }
-  return text.replace(/,+$/g, '').trim();
 }
 
 function parseObdStream(base64Str) {
@@ -1633,17 +1490,37 @@ class Ms06Client {
     baseUrl,
     userId,
     password,
-    strictSsl = false,
+    strictSsl = true,
+    caCertPath = '',
+    caCert = null,
     timeoutMs = 20000,
     loginTimeoutMs = 10000,
     loginMaxAttempts = 3,
     loginRetryBaseDelayMs = 400,
     logger = null,
   }) {
+    if (hasInvalidCredentialControlChars(userId) || hasInvalidCredentialControlChars(password)) {
+      const err = new Error('Kredensial mengandung karakter kontrol tidak valid.');
+      err.statusCode = 400;
+      throw err;
+    }
     this.baseUrl = String(baseUrl || '').replace(/\/+$/, '');
-    this.userId = userId;
-    this.password = password;
-    this.strictSsl = strictSsl;
+    this.userId = String(userId || '');
+    // SEC-05: Jangan simpan password plaintext di properti object (terekspos heap/JSON/inspect)
+    this._encryptedPassword = password ? encryptTransientSecret(password) : null;
+    this.strictSsl = strictSsl !== false;
+    this.caCertPath = String(caCertPath || '').trim();
+    this.caCert = caCert || null;
+    if (!this.caCert && this.caCertPath) {
+      try {
+        this.caCert = fs.readFileSync(this.caCertPath);
+      } catch (err) {
+        if (logger) {
+          logger.error('Failed to read MS06_CA_CERT_PATH', { caCertPath: this.caCertPath, err });
+        }
+        throw new Error(`MS06_CA_CERT_READ_FAILED: ${this.caCertPath}`);
+      }
+    }
     this.timeoutMs = timeoutMs;
     this.loginTimeoutMs = Math.max(3000, Number(loginTimeoutMs) || 10000);
     this.loginMaxAttempts = Math.max(1, Math.min(5, Number(loginMaxAttempts) || 3));
@@ -1653,15 +1530,74 @@ class Ms06Client {
     this.logger = logger;
     // Dedicated non-keepAlive agents mencegah reuse half-open socket yang sudah di-drop NAT/firewall
     this.httpAgent = new http.Agent({ keepAlive: false });
-    this.httpsAgent = new https.Agent({ keepAlive: false, rejectUnauthorized: this.strictSsl });
+    const httpsAgentOpts = {
+      keepAlive: false,
+      rejectUnauthorized: this.strictSsl,
+    };
+    if (this.caCert) {
+      httpsAgentOpts.ca = this.caCert;
+    }
+    this.httpsAgent = new https.Agent(httpsAgentOpts);
     this.token = null;
     this.tokenAcquiredAt = 0;
     this.loginPromise = null;
-    // Web MS06 JWT + sssid (untuk endpoint validasi alarm /Alarm/AddAndUpdateAlarmHandlerModle)
+    // Web MS06 JWT + sssid (untuk endpoint validasi alarm, lokasi realtime, laporan & tracking)
     this.webToken = null;
     this.webSssid = null;
     this.webTokenAcquiredAt = 0;
+    this.webTokenExpiresAt = null;
     this.webLoginPromise = null;
+  }
+
+  _getTransientPassword() {
+    if (!this._encryptedPassword) {
+      throw new Error('MS06_CREDENTIALS_CLEARED');
+    }
+    return decryptTransientSecret(this._encryptedPassword);
+  }
+
+  exportWebAuthState() {
+    if (!this.webToken || !this.webSssid) return null;
+    return {
+      webToken: this.webToken,
+      webSssid: this.webSssid,
+      webTokenAcquiredAt: this.webTokenAcquiredAt,
+      webTokenExpiresAt: this.webTokenExpiresAt,
+    };
+  }
+
+  importWebAuthState(state) {
+    if (!state || !state.webToken || !state.webSssid) return false;
+    const now = Date.now();
+    const validByExp =
+      typeof state.webTokenExpiresAt === 'number' && state.webTokenExpiresAt - 60_000 > now;
+    const validByAge =
+      !state.webTokenExpiresAt &&
+      typeof state.webTokenAcquiredAt === 'number' &&
+      now - state.webTokenAcquiredAt < 20 * 60 * 1000;
+    if (!validByExp && !validByAge) return false;
+    this.webToken = state.webToken;
+    this.webSssid = state.webSssid;
+    this.webTokenAcquiredAt = state.webTokenAcquiredAt || now;
+    this.webTokenExpiresAt = state.webTokenExpiresAt || null;
+    return true;
+  }
+
+  clearCredentials() {
+    if (this._encryptedPassword) {
+      try {
+        this._encryptedPassword.data.fill(0);
+        this._encryptedPassword.iv.fill(0);
+        this._encryptedPassword.tag.fill(0);
+      } catch {}
+      this._encryptedPassword = null;
+    }
+    this.token = null;
+    this.tokenAcquiredAt = 0;
+    this.webToken = null;
+    this.webSssid = null;
+    this.webTokenAcquiredAt = 0;
+    this.webTokenExpiresAt = null;
   }
 
   _request(urlStr, { method = 'GET', headers = {}, body = null, timeoutMs = null } = {}) {
@@ -1700,16 +1636,20 @@ class Ms06Client {
         else resolve(value);
       };
 
+      const reqOptions = {
+        method,
+        headers: finalHeaders,
+        agent: isHttps ? this.httpsAgent : this.httpAgent,
+        family: 4,
+        rejectUnauthorized: this.strictSsl,
+        timeout: effectiveTimeout,
+      };
+      if (isHttps && this.caCert) {
+        reqOptions.ca = this.caCert;
+      }
       const req = transport.request(
         parsedUrl,
-        {
-          method,
-          headers: finalHeaders,
-          agent: isHttps ? this.httpsAgent : this.httpAgent,
-          family: 4,
-          rejectUnauthorized: this.strictSsl,
-          timeout: effectiveTimeout,
-        },
+        reqOptions,
         (res) => {
           const chunks = [];
           res.on('data', (c) => chunks.push(c));
@@ -1823,7 +1763,7 @@ class Ms06Client {
     this.loginPromise = this._runLoginWithRetry('/openapi/api/Login', async (attemptTimeoutMs) => {
       const qs = new URLSearchParams({
         userid: this.userId,
-        password: this.password,
+        password: this._getTransientPassword(),
       });
       const url = `${this.baseUrl}/openapi/api/Login?${qs.toString()}`;
       const { json } = await this._getJson(url, { timeoutMs: attemptTimeoutMs });
@@ -1843,14 +1783,20 @@ class Ms06Client {
   }
 
   async _authedGetJson(pathStr, queryObj = {}, reqOpts = {}) {
+    const rawCommaKeys = new Set(['Imeis', 'AlarmTypes']);
     const exec = async (forceRefresh) => {
       const token = await this.ensureToken(forceRefresh);
-      const sp = new URLSearchParams();
-      sp.set('Token', token);
+      const parts = [`Token=${encodeURIComponent(token)}`];
       for (const [k, v] of Object.entries(queryObj)) {
-        if (v !== undefined && v !== null) sp.set(k, String(v));
+        if (v === undefined || v === null) continue;
+        const valStr = String(v);
+        // INVARIAN MS06: Pertahankan koma literal (jangan encode ke %2C) untuk Imeis & AlarmTypes
+        const encodedVal = rawCommaKeys.has(k)
+          ? encodeURIComponent(valStr).replace(/%2C/gi, ',')
+          : encodeURIComponent(valStr);
+        parts.push(`${encodeURIComponent(k)}=${encodedVal}`);
       }
-      const url = `${this.baseUrl}${pathStr}?${sp.toString()}`;
+      const url = `${this.baseUrl}${pathStr}?${parts.join('&')}`;
       return this._getJson(url, reqOpts);
     };
 
@@ -1870,18 +1816,23 @@ class Ms06Client {
     return Array.isArray(json.value) ? json.value : [];
   }
 
-  async getLastLocations(imeis) {
+  // API-02: Paralelkan batch LastLocation dengan runWithConcurrency agar latency turun signifikan
+  async getLastLocations(imeis, concurrency = 3) {
     if (!imeis || imeis.length === 0) return [];
-    const results = [];
     const batchSize = 50;
+    const batches = [];
     for (let i = 0; i < imeis.length; i += batchSize) {
-      const slice = imeis.slice(i, i + batchSize);
+      batches.push(imeis.slice(i, i + batchSize));
+    }
+    const outputs = await runWithConcurrency(batches, Math.max(1, concurrency), async (slice) => {
       const { json } = await this._authedGetJson('/openapi/api/LastLocation', {
         Imeis: slice.join(','),
       });
-      if (json?.state && Array.isArray(json.value)) {
-        results.push(...json.value);
-      }
+      return json?.state && Array.isArray(json.value) ? json.value : [];
+    });
+    const results = [];
+    for (const arr of outputs) {
+      if (Array.isArray(arr) && arr.length > 0) results.push(...arr);
     }
     return results;
   }
@@ -1890,7 +1841,7 @@ class Ms06Client {
     imeis,
     beginDate,
     endDate,
-    alarmTypes = '',
+    alarmTypes = ALLOWED_ALARM_CODES.join(','),
     startIdx = 0,
     limit = 0,
     chunkDays = 6,
@@ -1980,11 +1931,109 @@ class Ms06Client {
     return this._requestRaw(url);
   }
 
+  // PERF-BE-02: Streaming media langsung ke file disk sementara tanpa buffering seluruh video di RAM
+  downloadMediaToFile(imei, filename, destPath, { timeoutMs = 45000 } = {}) {
+    const urlStr = `${this.baseUrl}/openapi/api/Download?f=${encodeURIComponent(imei)},${encodeURIComponent(filename)}`;
+    return new Promise((resolve, reject) => {
+      const parsedUrl = new URL(urlStr);
+      const isHttps = parsedUrl.protocol === 'https:';
+      const transport = isHttps ? https : http;
+      const effectiveTimeout = Math.max(5000, Number(timeoutMs) || 45000);
+
+      let settled = false;
+      let deadlineTimer = null;
+      let ws = null;
+      let writtenBytes = 0;
+
+      const cleanupPartial = () => {
+        if (ws) {
+          try {
+            ws.destroy();
+          } catch {}
+          ws = null;
+        }
+        try {
+          if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+        } catch {}
+      };
+
+      const done = (err, value) => {
+        if (settled) return;
+        settled = true;
+        if (deadlineTimer) {
+          clearTimeout(deadlineTimer);
+          deadlineTimer = null;
+        }
+        if (err) {
+          cleanupPartial();
+          reject(err);
+        } else {
+          resolve(value);
+        }
+      };
+
+      const reqOptions = {
+        method: 'GET',
+        headers: { Connection: 'close' },
+        agent: isHttps ? this.httpsAgent : this.httpAgent,
+        family: 4,
+        rejectUnauthorized: this.strictSsl,
+        timeout: effectiveTimeout,
+      };
+      if (isHttps && this.caCert) reqOptions.ca = this.caCert;
+
+      const req = transport.request(parsedUrl, reqOptions, (res) => {
+        const status = res.statusCode || 500;
+        if (status !== 200) {
+          res.resume();
+          cleanupPartial();
+          done(null, { status, bytes: 0, headers: res.headers });
+          return;
+        }
+        ws = fs.createWriteStream(destPath);
+        ws.on('error', (err) => {
+          res.destroy();
+          done(err);
+        });
+        res.on('data', (chunk) => {
+          writtenBytes += chunk.length;
+        });
+        res.on('error', (err) => done(err));
+        ws.on('finish', () => {
+          done(null, { status, bytes: writtenBytes, headers: res.headers });
+        });
+        res.pipe(ws);
+      });
+
+      deadlineTimer = setTimeout(() => {
+        const err = new Error(`MS06_MEDIA_TIMEOUT: ${filename}`);
+        err.code = 'ETIMEDOUT';
+        req.destroy();
+        done(err);
+      }, effectiveTimeout);
+      if (deadlineTimer.unref) deadlineTimer.unref();
+
+      req.on('error', (err) => done(err));
+      req.on('timeout', () => {
+        const err = new Error(`MS06_MEDIA_TIMEOUT: ${filename}`);
+        err.code = 'ETIMEDOUT';
+        req.destroy();
+        done(err);
+      });
+      req.end();
+    });
+  }
+
   async ensureWebAuth(forceRefresh = false) {
-    // Refresh JWT web MS06 setiap 20 menit atau bila diminta paksa
-    const ageMs = Date.now() - this.webTokenAcquiredAt;
-    if (!forceRefresh && this.webToken && this.webSssid && ageMs < 20 * 60 * 1000) {
-      return { token: this.webToken, sssid: this.webSssid };
+    // AUTH-02: Baca klaim `exp` JWT dan refresh proaktif 60 detik sebelum expired (fallback 20 menit)
+    const now = Date.now();
+    if (!forceRefresh && this.webToken && this.webSssid) {
+      const stillValid = this.webTokenExpiresAt
+        ? now < this.webTokenExpiresAt - 60 * 1000
+        : now - this.webTokenAcquiredAt < 20 * 60 * 1000;
+      if (stillValid) {
+        return { token: this.webToken, sssid: this.webSssid };
+      }
     }
     if (this.webLoginPromise) return this.webLoginPromise;
 
@@ -1996,7 +2045,7 @@ class Ms06Client {
           language: 'en-us',
           timezone: '480',
           useraccount: this.userId,
-          password: this.password,
+          password: this._getTransientPassword(),
           domain: 'localhost',
           platform: 'web',
         };
@@ -2039,6 +2088,7 @@ class Ms06Client {
         this.webToken = json.value.userToken;
         this.webSssid = json.value.sssid;
         this.webTokenAcquiredAt = Date.now();
+        this.webTokenExpiresAt = parseJwtExpMs(this.webToken);
         return { token: this.webToken, sssid: this.webSssid };
       }
     );
@@ -2050,55 +2100,65 @@ class Ms06Client {
     }
   }
 
+  // AUTH-01: Helper terpusat untuk semua request Web MS06 dengan auto-refresh JWT pada HTTP 401 maupun HTTP 200 state:false
+  async _authedWebRequest(buildRequest, { nonJsonTag = 'MS06_WEB_NON_JSON' } = {}) {
+    const exec = async (forceRefresh) => {
+      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
+      const reqSpec = buildRequest({ token, sssid });
+      const res = await this._request(reqSpec.url, {
+        method: reqSpec.method || 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'x-account': sssid,
+          Accept: 'application/json, text/plain, */*',
+          language: 'en-us',
+          ...(reqSpec.headers || {}),
+        },
+        body: reqSpec.body !== undefined ? reqSpec.body : null,
+        timeoutMs: reqSpec.timeoutMs ?? null,
+      });
+      const text = res.body.toString('utf8');
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error(`${nonJsonTag} (HTTP ${res.status}): ${text.slice(0, 160)}`);
+      }
+      return { status: res.status, json };
+    };
+
+    let result = await exec(false);
+    if (isWebAuthExpiredResponse(result.status, result.json)) {
+      result = await exec(true);
+    }
+    return result;
+  }
+
   async validateAlarm({ alarmInfoAutoId, isTrueAlarm, remark = '' }) {
     const cleanId = String(alarmInfoAutoId || '').trim();
     if (!cleanId) {
       throw new Error('MS06_INVALID_ALARM_ID: alarm_info_auto_id kosong');
     }
 
-    const exec = async (forceRefresh) => {
-      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-      const handlerObj = {
-        handler_remark: String(remark || '').trim(),
-        is_misinformation: !Boolean(isTrueAlarm),
-        alarm_info_auto_id: cleanId,
-      };
-      const payload = JSON.stringify({
-        ...handlerObj,
-        alarmHandler: handlerObj,
-      });
-
-      const url = `${this.baseUrl}/Alarm/AddAndUpdateAlarmHandlerModle?sAccount=${encodeURIComponent(sssid)}`;
-      const res = await this._request(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-account': sssid,
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/plain, */*',
-          language: 'en-us',
-        },
-        body: payload,
-      });
-
-      const text = res.body.toString('utf8');
-      let json = null;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error(`MS06_VALIDATE_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-      }
-      return { status: res.status, json };
+    const handlerObj = {
+      handler_remark: String(remark || '').trim(),
+      is_misinformation: !Boolean(isTrueAlarm),
+      alarm_info_auto_id: cleanId,
     };
+    const payload = JSON.stringify({
+      ...handlerObj,
+      alarmHandler: handlerObj,
+    });
 
-    let result = await exec(false);
-    const errMsg = String(result.json?.message || result.json?.errorMessage || '').toLowerCase();
-    if (
-      result.status === 401 ||
-      (result.json && result.json.state === false && (errMsg.includes('token') || errMsg.includes('auth') || errMsg.includes('login')))
-    ) {
-      result = await exec(true);
-    }
+    const result = await this._authedWebRequest(
+      ({ sssid }) => ({
+        url: `${this.baseUrl}/Alarm/AddAndUpdateAlarmHandlerModle?sAccount=${encodeURIComponent(sssid)}`,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      }),
+      { nonJsonTag: 'MS06_VALIDATE_NON_JSON' }
+    );
 
     if (result.status !== 200 || result.json?.state === false) {
       throw new Error(
@@ -2122,78 +2182,87 @@ class Ms06Client {
     chunkDays = 6,
     concurrency = 2,
     timeoutMs = 45000,
+    imeiBatchSize = 30,
+    pageLimit = 5000,
+    maxPages = 5,
   }) {
     if (!imeis || imeis.length === 0) return [];
     const windows = splitDateRange(beginDate, endDate, chunkDays);
     const alarmIds = ALLOWED_ALARM_CODES.join(',');
+    const safeBatchSize = Math.max(5, Math.min(100, Number(imeiBatchSize) || 30));
+    const safeLimit = Math.max(100, Math.min(5000, Number(pageLimit) || 5000));
+    const safeMaxPages = Math.max(1, Math.min(20, Number(maxPages) || 5));
 
-    const fetchWindow = async (win) => {
+    // API-03: Batch IMEI per 30 unit agar header X-Imeis aman pada skala 100+ unit
+    const imeiBatches = [];
+    for (let i = 0; i < imeis.length; i += safeBatchSize) {
+      imeiBatches.push(imeis.slice(i, i + safeBatchSize));
+    }
+
+    const tasks = [];
+    for (const win of windows) {
+      for (const batchImeis of imeiBatches) {
+        tasks.push({ win, batchImeis });
+      }
+    }
+
+    const fetchWindowBatch = async (win, batchImeis) => {
       const startStr = formatMs06LocalPlus8(win.beginDate);
       const endStr = formatMs06LocalPlus8(win.endDate);
-      const url =
-        `${this.baseUrl}/Report/Alarm/Total` +
-        `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=5000&total=true&alarmIds=${alarmIds}`;
-
-      const exec = async (forceRefresh) => {
-        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-        const res = await this._request(url, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'x-account': sssid,
-            'X-Imeis': imeis.join(','),
-            Accept: 'application/json, text/plain, */*',
-            language: 'en-us',
-          },
-          timeoutMs,
-        });
-        const text = res.body.toString('utf8');
-        let json = null;
-        try {
-          json = JSON.parse(text);
-        } catch {
-          throw new Error(`MS06_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-        }
-        return { status: res.status, json };
-      };
-
-      let result = await exec(false);
-      if (result.status === 401) {
-        result = await exec(true);
-      }
-      if (result.status !== 200 || !Array.isArray(result.json?.value)) {
-        return [];
-      }
-
-      const detailBlock = result.json.value.find((b) => b.type === 'Total.Detail');
-      if (!detailBlock || !Array.isArray(detailBlock.device)) return [];
-
       const rows = [];
-      for (const dev of detailBlock.device) {
-        for (const row of dev.rows || []) {
-          const parsed = parseMs06HandleState(row.handle_state);
-          if (!parsed) continue;
-          const occurredMs = parseMs06Plus8ToMs(row.start_time);
-          const eventCode = Number(row.event_id);
-          if (!occurredMs || !Number.isFinite(eventCode)) continue;
-          const handleTimeMs = parseMs06Plus8ToMs(row.handle_time);
-          rows.push({
-            monitorObject: String(row.monitor_object || dev.monitor_object || '').trim(),
-            eventCode,
-            occurredMs,
-            isTrueAlarm: parsed.isTrueAlarm,
-            remark: parsed.remark,
-            handlerUser: row.handle && row.handle !== '-' ? String(row.handle).trim() : 'MS06',
-            handlerTime: handleTimeMs ? new Date(handleTimeMs).toISOString() : null,
-          });
+
+      // API-03: Pagination otomatis jika 1 halaman menyentuh batas limit=5000
+      for (let page = 0; page < safeMaxPages; page += 1) {
+        const offset = page * safeLimit;
+        const url =
+          `${this.baseUrl}/Report/Alarm/Total` +
+          `?startTime=${startStr}&endTime=${endStr}&offset=${offset}&limit=${safeLimit}&total=true&alarmIds=${alarmIds}`;
+
+        const result = await this._authedWebRequest(
+          () => ({
+            url,
+            method: 'GET',
+            headers: { 'X-Imeis': batchImeis.join(',') },
+            timeoutMs,
+          }),
+          { nonJsonTag: 'MS06_REPORT_NON_JSON' }
+        );
+        if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+          break;
         }
+
+        const detailBlock = result.json.value.find((b) => b.type === 'Total.Detail');
+        if (!detailBlock || !Array.isArray(detailBlock.device)) break;
+
+        let rawRowCount = 0;
+        for (const dev of detailBlock.device) {
+          for (const row of dev.rows || []) {
+            rawRowCount += 1;
+            const parsed = parseMs06HandleState(row.handle_state);
+            if (!parsed) continue;
+            const occurredMs = parseMs06Plus8ToMs(row.start_time);
+            const eventCode = Number(row.event_id);
+            if (!occurredMs || !Number.isFinite(eventCode)) continue;
+            const handleTimeMs = parseMs06Plus8ToMs(row.handle_time);
+            rows.push({
+              monitorObject: String(row.monitor_object || dev.monitor_object || '').trim(),
+              eventCode,
+              occurredMs,
+              isTrueAlarm: parsed.isTrueAlarm,
+              remark: parsed.remark,
+              handlerUser: row.handle && row.handle !== '-' ? String(row.handle).trim() : 'MS06',
+              handlerTime: handleTimeMs ? new Date(handleTimeMs).toISOString() : null,
+            });
+          }
+        }
+        if (rawRowCount < safeLimit) break;
       }
       return rows;
     };
 
-    const windowOutputs = await runWithConcurrency(windows, concurrency, async (win) => {
+    const windowOutputs = await runWithConcurrency(tasks, concurrency, async (t) => {
       try {
-        return await fetchWindow(win);
+        return await fetchWindowBatch(t.win, t.batchImeis);
       } catch {
         return [];
       }
@@ -2252,33 +2321,15 @@ class Ms06Client {
       ],
     });
 
-    const exec = async (forceRefresh) => {
-      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-      const res = await this._request(`${this.baseUrl}/Location/GetAllLastLocations`, {
+    const result = await this._authedWebRequest(
+      () => ({
+        url: `${this.baseUrl}/Location/GetAllLastLocations`,
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-account': sssid,
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/plain, */*',
-          language: 'en-us',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: payload,
-      });
-      const text = res.body.toString('utf8');
-      let json = null;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error(`MS06_WEBLOC_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-      }
-      return { status: res.status, json };
-    };
-
-    let result = await exec(false);
-    if (result.status === 401) {
-      result = await exec(true);
-    }
+      }),
+      { nonJsonTag: 'MS06_WEBLOC_NON_JSON' }
+    );
     if (result.status !== 200 || !Array.isArray(result.json?.value)) {
       return [];
     }
@@ -2286,33 +2337,14 @@ class Ms06Client {
   }
 
   async getSimpleUserTree() {
-    const exec = async (forceRefresh) => {
-      const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-      // Catatan: parameter resmi server production MS06 menggunakan ejaan "sAccouont"
-      const url = `${this.baseUrl}/User/GetSimpleUser?sAccouont=${encodeURIComponent(sssid)}`;
-      const res = await this._request(url, {
+    const result = await this._authedWebRequest(
+      ({ sssid }) => ({
+        // Catatan: parameter resmi server production MS06 menggunakan ejaan "sAccouont"
+        url: `${this.baseUrl}/User/GetSimpleUser?sAccouont=${encodeURIComponent(sssid)}`,
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-account': sssid,
-          Accept: 'application/json, text/plain, */*',
-          language: 'en-us',
-        },
-      });
-      const text = res.body.toString('utf8');
-      let json = null;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error(`MS06_USERTREE_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-      }
-      return { status: res.status, json };
-    };
-
-    let result = await exec(false);
-    if (result.status === 401) {
-      result = await exec(true);
-    }
+      }),
+      { nonJsonTag: 'MS06_USERTREE_NON_JSON' }
+    );
     if (result.status !== 200 || !result.json?.state || !result.json?.value) {
       return null;
     }
@@ -2358,33 +2390,15 @@ class Ms06Client {
         `${this.baseUrl}/Report/Base/Trip` +
         `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=${safeLimit}&total=true`;
 
-      const exec = async (forceRefresh) => {
-        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-        const res = await this._request(url, {
+      const result = await this._authedWebRequest(
+        () => ({
+          url,
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'x-account': sssid,
-            'X-Imeis': batchImeis.join(','),
-            Accept: 'application/json, text/plain, */*',
-            language: 'en-us',
-          },
+          headers: { 'X-Imeis': batchImeis.join(',') },
           timeoutMs,
-        });
-        const text = res.body.toString('utf8');
-        let json = null;
-        try {
-          json = JSON.parse(text);
-        } catch {
-          throw new Error(`MS06_TRIP_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-        }
-        return { status: res.status, json };
-      };
-
-      let result = await exec(false);
-      if (result.status === 401) {
-        result = await exec(true);
-      }
+        }),
+        { nonJsonTag: 'MS06_TRIP_REPORT_NON_JSON' }
+      );
       if (result.status !== 200 || !Array.isArray(result.json?.value)) {
         throw new Error(`MS06_TRIP_REPORT_FAILED (HTTP ${result.status})`);
       }
@@ -2458,33 +2472,15 @@ class Ms06Client {
         `?startTime=${startStr}&endTime=${endStr}&offset=0&limit=${safeLimit}&total=true` +
         `&account=${encodeURIComponent(effectiveAccount)}`;
 
-      const exec = async (forceRefresh) => {
-        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-        const res = await this._request(url, {
+      const result = await this._authedWebRequest(
+        () => ({
+          url,
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'x-account': sssid,
-            'X-Imeis': batchImeis.join(','),
-            Accept: 'application/json, text/plain, */*',
-            language: 'en-us',
-          },
+          headers: { 'X-Imeis': batchImeis.join(',') },
           timeoutMs,
-        });
-        const text = res.body.toString('utf8');
-        let json = null;
-        try {
-          json = JSON.parse(text);
-        } catch {
-          throw new Error(`MS06_GEOFENCE_REPORT_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-        }
-        return { status: res.status, json };
-      };
-
-      let result = await exec(false);
-      if (result.status === 401) {
-        result = await exec(true);
-      }
+        }),
+        { nonJsonTag: 'MS06_GEOFENCE_REPORT_NON_JSON' }
+      );
       if (result.status !== 200 || !Array.isArray(result.json?.value)) {
         throw new Error(`MS06_GEOFENCE_REPORT_FAILED (HTTP ${result.status})`);
       }
@@ -2553,35 +2549,19 @@ class Ms06Client {
         ['speedCompare', '>=0'],
       ]);
 
-      const exec = async (forceRefresh) => {
-        const { token, sssid } = await this.ensureWebAuth(forceRefresh);
-        const res = await this._request(`${this.baseUrl}/Location/GetHistories`, {
+      const result = await this._authedWebRequest(
+        () => ({
+          url: `${this.baseUrl}/Location/GetHistories`,
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${token}`,
-            'x-account': sssid,
             'Content-Type': form.contentType,
             'Content-Length': String(form.body.length),
-            Accept: 'application/json, text/plain, */*',
-            language: 'en-us',
           },
           body: form.body,
           timeoutMs,
-        });
-        const text = res.body.toString('utf8');
-        let json = null;
-        try {
-          json = JSON.parse(text);
-        } catch {
-          throw new Error(`MS06_HISTORY_TRACK_NON_JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
-        }
-        return { status: res.status, json };
-      };
-
-      let result = await exec(false);
-      if (result.status === 401) {
-        result = await exec(true);
-      }
+        }),
+        { nonJsonTag: 'MS06_HISTORY_TRACK_NON_JSON' }
+      );
       if (result.status !== 200 || !Array.isArray(result.json?.value)) {
         throw new Error(`MS06_HISTORY_TRACK_FAILED (HTTP ${result.status})`);
       }
@@ -2673,5 +2653,7 @@ module.exports = {
   splitDateRange,
   runWithConcurrency,
   isTransientTransportError,
+  parseJwtExpMs,
+  isWebAuthExpiredResponse,
   EVENT_NAMES,
 };

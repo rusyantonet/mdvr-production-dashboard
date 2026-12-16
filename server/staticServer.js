@@ -2,7 +2,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { pipeFileSafe } = require('./httpUtils');
+const { pipeFileSafe, securityHeaders } = require('./httpUtils');
+
+function isPathInsideRoot(targetPath, rootDir) {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(targetPath);
+  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(resolvedRoot + path.sep);
+}
 
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.ogg', '.m4a']);
 
@@ -60,10 +66,11 @@ function createStaticServer({ webDistDir, customSoundsDir, logger = null }) {
     return Array.from(byLowerName.values()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  function tryServeCustomSound(reqPath, res) {
+  function tryServeCustomSound(reqPath, res, req = null) {
     if (reqPath === '/sounds/manifest.json') {
       const files = listCustomSoundFiles();
       res.writeHead(200, {
+        ...securityHeaders(req, { isHtml: false }),
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate',
       });
@@ -77,7 +84,10 @@ function createStaticServer({ webDistDir, customSoundsDir, logger = null }) {
     try {
       requestedName = decodeURIComponent(reqPath.slice('/sounds/'.length));
     } catch (_) {
-      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(400, {
+        ...securityHeaders(req, { isHtml: false }),
+        'Content-Type': 'text/plain; charset=utf-8',
+      });
       res.end('Bad Request');
       return true;
     }
@@ -86,26 +96,35 @@ function createStaticServer({ webDistDir, customSoundsDir, logger = null }) {
       !requestedName ||
       requestedName.includes('/') ||
       requestedName.includes('\\') ||
-      requestedName.includes('..')
+      requestedName.includes('..') ||
+      requestedName.includes('\0')
     ) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, {
+        ...securityHeaders(req, { isHtml: false }),
+        'Content-Type': 'text/plain; charset=utf-8',
+      });
       res.end('Sound not found');
       return true;
     }
 
     const ext = path.extname(requestedName).toLowerCase();
     if (!AUDIO_EXTENSIONS.has(ext)) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, {
+        ...securityHeaders(req, { isHtml: false }),
+        'Content-Type': 'text/plain; charset=utf-8',
+      });
       res.end('Sound not found');
       return true;
     }
 
     const dirs = [customSoundsDir, path.join(webDistDir, 'sounds')];
     for (const dir of dirs) {
-      const candidate = path.join(dir, requestedName);
-      if (!candidate.startsWith(dir)) continue;
+      const candidate = path.resolve(dir, requestedName);
+      // SEC-10: Gunakan boundary separator penuh (path.resolve + path.sep) untuk mencegah prefix bypass
+      if (!isPathInsideRoot(candidate, dir)) continue;
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
         res.writeHead(200, {
+          ...securityHeaders(req, { isHtml: false }),
           'Content-Type': MIME_TYPES[ext] || 'audio/mpeg',
           'Cache-Control': 'no-cache',
         });
@@ -114,27 +133,61 @@ function createStaticServer({ webDistDir, customSoundsDir, logger = null }) {
       }
     }
 
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(404, {
+      ...securityHeaders(req, { isHtml: false }),
+      'Content-Type': 'text/plain; charset=utf-8',
+    });
     res.end('Sound not found');
     return true;
   }
 
-  function tryServeSpa(reqPath, res, { headOnly = false } = {}) {
-    if (!headOnly && tryServeCustomSound(reqPath, res)) return true;
+  function tryServeSpa(reqPath, res, { headOnly = false, req = null } = {}) {
+    if (!headOnly && tryServeCustomSound(reqPath, res, req)) return true;
     if (!fs.existsSync(webDistDir)) return false;
-    const safeRel = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
-    let filePath = path.join(webDistDir, safeRel === '/' || safeRel === '\\' ? 'index.html' : safeRel);
-    if (!filePath.startsWith(webDistDir)) return false;
+
+    let decodedPath = reqPath;
+    try {
+      decodedPath = decodeURIComponent(reqPath);
+    } catch {
+      res.writeHead(400, {
+        ...securityHeaders(req, { isHtml: false }),
+        'Content-Type': 'text/plain; charset=utf-8',
+      });
+      res.end('Bad Request');
+      return true;
+    }
+    if (decodedPath.includes('\0')) {
+      res.writeHead(400, {
+        ...securityHeaders(req, { isHtml: false }),
+        'Content-Type': 'text/plain; charset=utf-8',
+      });
+      res.end('Bad Request');
+      return true;
+    }
+
+    const resolvedWebDist = path.resolve(webDistDir);
+    const trimmedRel = decodedPath.replace(/^[/\\]+/, '');
+    const safeRel = path.normalize(trimmedRel).replace(/^(\.\.[/\\])+/, '');
+    let filePath = path.resolve(
+      resolvedWebDist,
+      !safeRel || safeRel === '.' || safeRel === '/' || safeRel === '\\' ? 'index.html' : safeRel
+    );
+    // SEC-10: Pastikan filePath berada ketat di dalam webDistDir menggunakan boundary separator
+    if (!isPathInsideRoot(filePath, resolvedWebDist)) return false;
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       if (reqPath.startsWith('/api/')) return false;
-      filePath = path.join(webDistDir, 'index.html');
+      filePath = path.resolve(resolvedWebDist, 'index.html');
       if (!fs.existsSync(filePath)) return false;
     }
     const ext = path.extname(filePath).toLowerCase();
     const baseName = path.basename(filePath).toLowerCase();
     const isAsset = filePath.includes(`${path.sep}assets${path.sep}`);
     const isSwOrManifest = baseName === 'sw.js' || ext === '.webmanifest';
+    // Service Worker (/sw.js) & Web Worker (.js) menegakkan header CSP miliknya sendiri;
+    // jangan pernah beri `default-src 'none'` agar `fetch()` same-origin di dalam sw.js tidak diblokir CSP!
+    const isWorkerScript = baseName === 'sw.js' || ext === '.js';
     res.writeHead(200, {
+      ...securityHeaders(req, { isHtml: ext === '.html', isWorker: isWorkerScript }),
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Cache-Control': isSwOrManifest
         ? 'no-cache, no-store, must-revalidate'

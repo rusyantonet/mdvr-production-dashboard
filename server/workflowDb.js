@@ -186,8 +186,34 @@ class WorkflowDb {
     });
   }
 
-  updateWorkflow(alarmKey, { imei = '', status, acknowledgedBy, notes }) {
+  _assertAlarmOwnership(alarmKey, imei, existing, allowedImeis) {
+    const keyStr = String(alarmKey || '');
+    const keyPrefixImei = keyStr.includes(':') ? keyStr.split(':')[0] : '';
+    const resolvedImei = String(imei || existing?.imei || keyPrefixImei || '').trim();
+    if (existing && existing.imei && resolvedImei && existing.imei !== resolvedImei) {
+      const err = new Error('FORBIDDEN: Alarm tidak cocok dengan IMEI unit.');
+      err.statusCode = 403;
+      throw err;
+    }
+    if (allowedImeis) {
+      const hasImei =
+        typeof allowedImeis.has === 'function'
+          ? allowedImeis.has(resolvedImei)
+          : Array.isArray(allowedImeis)
+          ? allowedImeis.includes(resolvedImei)
+          : false;
+      if (!resolvedImei || !keyStr.startsWith(`${resolvedImei}:`) || !hasImei) {
+        const err = new Error('FORBIDDEN: Alarm bukan milik akun Anda.');
+        err.statusCode = 403;
+        throw err;
+      }
+    }
+    return resolvedImei;
+  }
+
+  updateWorkflow(alarmKey, { imei = '', status, acknowledgedBy, notes, allowedImeis = null }) {
     const existing = this.stmtGet.get(alarmKey);
+    const resolvedImei = this._assertAlarmOwnership(alarmKey, imei, existing, allowedImeis);
     const valid = ['open', 'acknowledged', 'resolved'];
     const nextStatus = status && valid.includes(status) ? status : existing?.status || 'open';
     const nextNotes = notes !== undefined ? String(notes).slice(0, 500) : existing?.notes || '';
@@ -203,7 +229,7 @@ class WorkflowDb {
 
     this.stmtUpsert.run(
       alarmKey,
-      imei || existing?.imei || '',
+      resolvedImei || existing?.imei || '',
       nextStatus,
       nextBy,
       nextAckAt,
@@ -224,8 +250,12 @@ class WorkflowDb {
     };
   }
 
-  updateValidation(alarmKey, { imei = '', isTrueAlarm, remark = '', acknowledgedBy = 'Dispatcher', ms06SyncedAt = null }) {
+  updateValidation(
+    alarmKey,
+    { imei = '', isTrueAlarm, remark = '', acknowledgedBy = 'Dispatcher', ms06SyncedAt = null, allowedImeis = null }
+  ) {
     const existing = this.stmtGet.get(alarmKey);
+    const resolvedImei = this._assertAlarmOwnership(alarmKey, imei, existing, allowedImeis);
     const nextValidation = isTrueAlarm ? 'true_alarm' : 'false_alarm';
     const nextStatus = 'resolved';
     const nextNotes = String(remark || '').trim().slice(0, 500);
@@ -236,7 +266,7 @@ class WorkflowDb {
 
     this.stmtUpsert.run(
       alarmKey,
-      imei || existing?.imei || '',
+      resolvedImei || existing?.imei || '',
       nextStatus,
       nextBy,
       nextAckAt,
@@ -776,7 +806,97 @@ class WorkflowDb {
     return Number(res?.changes || 0);
   }
 
+  // ARCH-01: Scoped Repository terikat penuh pada (userId, allowedImeis) agar isolasi tenant ditegakkan di layer data
+  forUser(userId, allowedImeis = null) {
+    const scopedUser = String(userId || '').trim().toLowerCase();
+    return Object.freeze({
+      userId: scopedUser,
+      listCustomMaps: () => this.listCustomMaps(scopedUser),
+      getCustomMap: (id) => this.getCustomMap(id, scopedUser),
+      createCustomMap: (record) => this.createCustomMap({ ...record, userId: scopedUser }),
+      updateCustomMap: (id, patch) => this.updateCustomMap(id, scopedUser, patch),
+      deleteCustomMap: (id) => this.deleteCustomMap(id, scopedUser),
+      updateAlarmWorkflow: (alarmKey, payload) =>
+        this.updateWorkflow(alarmKey, { ...payload, allowedImeis }),
+      updateAlarmValidation: (alarmKey, payload) =>
+        this.updateValidation(alarmKey, { ...payload, allowedImeis }),
+      bulkAcknowledgeAlarms: (items, opts) => {
+        const filtered = allowedImeis
+          ? (items || []).filter((item) => {
+              const imei = String(item?.imei || String(item?.alarmKey || '').split(':')[0] || '');
+              return typeof allowedImeis.has === 'function'
+                ? allowedImeis.has(imei)
+                : Array.isArray(allowedImeis)
+                ? allowedImeis.includes(imei)
+                : false;
+            })
+          : items;
+        return this.bulkAcknowledge(filtered, opts);
+      },
+      getWebhookSettings: () => this.getWebhookSettings(scopedUser),
+      upsertWebhookSettings: (patch) => this.upsertWebhookSettings(scopedUser, patch),
+      listWebhookLogs: (limit) => this.listWebhookLogs(scopedUser, limit),
+      clearWebhookLogs: () => this.clearWebhookLogs(scopedUser),
+    });
+  }
+
+  // DB-01: Auto-prune baris alarm_workflow lama berdasarkan retensi (hari) + WAL checkpoint berkala
+  pruneAlarmWorkflow(retentionDays = 180) {
+    const safeDays = Math.max(7, Math.min(3650, Number(retentionDays) || 180));
+    const cutoffIso = new Date(Date.now() - safeDays * 24 * 3600 * 1000).toISOString();
+    const res = this.db
+      .prepare(`DELETE FROM alarm_workflow WHERE updated_at < ?`)
+      .run(cutoffIso);
+    return Number(res?.changes || 0);
+  }
+
+  checkpointWal() {
+    if (this.dbPath === ':memory:') return null;
+    try {
+      return this.db.prepare(`PRAGMA wal_checkpoint(TRUNCATE)`).get();
+    } catch {
+      return null;
+    }
+  }
+
+  startMaintenance({ retentionDays = 180, intervalMs = 24 * 60 * 60 * 1000, logger = null } = {}) {
+    if (this.maintenanceTimer) return;
+    const run = () => {
+      try {
+        const deleted = this.pruneAlarmWorkflow(retentionDays);
+        const ckpt = this.checkpointWal();
+        if (deleted > 0 && logger) {
+          logger.info('SQLite maintenance completed', {
+            deletedWorkflowRows: deleted,
+            retentionDays,
+            walCheckpoint: ckpt,
+          });
+        }
+      } catch (err) {
+        if (logger) logger.warn('SQLite maintenance warning', { err });
+      }
+    };
+    // Jalankan pembersihan awal ringan setelah startup 60 detik, lalu periodik harian
+    this.maintenanceInitTimer = setTimeout(run, 60 * 1000);
+    if (this.maintenanceInitTimer.unref) this.maintenanceInitTimer.unref();
+    this.maintenanceTimer = setInterval(run, Math.max(60 * 60 * 1000, Number(intervalMs) || 86400000));
+    if (this.maintenanceTimer.unref) this.maintenanceTimer.unref();
+  }
+
+  stopMaintenance() {
+    if (this.maintenanceInitTimer) {
+      clearTimeout(this.maintenanceInitTimer);
+      this.maintenanceInitTimer = null;
+    }
+    if (this.maintenanceTimer) {
+      clearInterval(this.maintenanceTimer);
+      this.maintenanceTimer = null;
+    }
+  }
+
   close() {
+    this.stopMaintenance();
+    this.checkpointWal();
     this.db.close();
   }
 }

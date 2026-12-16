@@ -4,7 +4,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { TRANSPARENT_TILE_PNG, sanitizePathSegment } = require('../customMapEngine');
-const { sendJson, readJsonBody, streamChunkToFile } = require('../httpUtils');
+const {
+  sendJson,
+  readJsonBody,
+  streamChunkToFile,
+  safeDecodeURIComponent,
+  securityHeaders,
+} = require('../httpUtils');
 
 function toPublicCustomMap(m) {
   if (!m) return null;
@@ -17,14 +23,19 @@ function createCustomMapRoutes({
   customMapsDir,
   maxFileBytes,
   chunkBytes,
+  maxPendingPerUser = 3,
+  pendingTtlMs = 30 * 60 * 1000,
+  sessionActionRateLimiter = null,
   logger,
 }) {
   const uploadTmpDir = path.join(customMapsDir, '_tmp');
   fs.mkdirSync(uploadTmpDir, { recursive: true });
+  const effectivePendingTtlMs = Math.max(60 * 1000, Number(pendingTtlMs) || 30 * 60 * 1000);
+  const effectiveMaxPendingPerUser = Math.max(1, Number(maxPendingPerUser) || 3);
 
-  // Bersihkan file .part yatim (> 2 jam) akibat server restart saat upload berjalan
+  // Bersihkan file .part yatim akibat server restart saat upload berjalan
   try {
-    const staleCutoff = Date.now() - 2 * 60 * 60 * 1000;
+    const staleCutoff = Date.now() - effectivePendingTtlMs;
     for (const entry of fs.readdirSync(uploadTmpDir)) {
       if (!entry.endsWith('.part')) continue;
       const p = path.join(uploadTmpDir, entry);
@@ -34,10 +45,10 @@ function createCustomMapRoutes({
     }
   } catch {}
 
-  // Active chunked uploads (di-cleanup otomatis jika > 2 jam)
+  // Active chunked uploads (SEC-11: batas per user + background cleanup berkala)
   const pendingUploads = new Map();
   const cleanupUploads = () => {
-    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    const cutoff = Date.now() - effectivePendingTtlMs;
     for (const [uid, up] of pendingUploads.entries()) {
       if (up.updatedAt < cutoff) {
         pendingUploads.delete(uid);
@@ -47,18 +58,62 @@ function createCustomMapRoutes({
       }
     }
   };
+  const cleanupTimer = setInterval(cleanupUploads, 5 * 60 * 1000);
+  if (cleanupTimer.unref) cleanupTimer.unref();
 
-  return async function handleCustomMapRoutes({ req, res, urlObj, pathname, session, bridge }) {
+  return async function handleCustomMapRoutes({ req, res, urlObj, pathname, session, scopedDb, bridge }) {
     if (!pathname.startsWith('/api/custom-maps')) return false;
 
     if (req.method === 'GET' && pathname === '/api/custom-maps') {
-      const list = bridge.workflowDb.listCustomMaps(session.userId).map(toPublicCustomMap);
+      const list = (
+        scopedDb ? scopedDb.listCustomMaps() : bridge.workflowDb.listCustomMaps(session.userId)
+      ).map(toPublicCustomMap);
       sendJson(res, 200, { count: list.length, data: list }, { 'Cache-Control': 'no-store' }, req);
       return true;
     }
 
     if (req.method === 'POST' && pathname === '/api/custom-maps/upload/init') {
       cleanupUploads();
+      if (sessionActionRateLimiter) {
+        const limitCheck = sessionActionRateLimiter.check(
+          session.userId,
+          'custom_map_upload_init',
+          Date.now(),
+          10
+        );
+        if (!limitCheck.allowed) {
+          sendJson(
+            res,
+            429,
+            {
+              error: 'RATE_LIMITED',
+              message: `Terlalu banyak inisiasi upload peta. Coba lagi dalam ${limitCheck.retryAfterSec} detik.`,
+              retryAfterSec: limitCheck.retryAfterSec,
+            },
+            { 'Retry-After': String(limitCheck.retryAfterSec) },
+            req
+          );
+          return true;
+        }
+      }
+      const normUserId = String(session.userId).trim().toLowerCase();
+      let activeForUser = 0;
+      for (const up of pendingUploads.values()) {
+        if (up.userId === normUserId) activeForUser += 1;
+      }
+      if (activeForUser >= effectiveMaxPendingPerUser) {
+        sendJson(
+          res,
+          429,
+          {
+            error: 'TOO_MANY_PENDING_UPLOADS',
+            message: `Maksimal ${effectiveMaxPendingPerUser} sesi upload GeoTIFF bersamaan per akun. Selesaikan atau batalkan upload aktif terlebih dahulu.`,
+          },
+          {},
+          req
+        );
+        return true;
+      }
       const body = await readJsonBody(req);
       const filename = String(body.filename || '').trim();
       const fileSize = Number(body.fileSize || 0);
@@ -200,7 +255,7 @@ function createCustomMapRoutes({
         const finalPath = path.join(userDir, `${mapId}.tif`);
         fs.renameSync(up.tempPath, finalPath);
 
-        const saved = bridge.workflowDb.createCustomMap({
+        const mapPayload = {
           id: mapId,
           userId: uid,
           name: up.name,
@@ -218,7 +273,10 @@ function createCustomMapRoutes({
           isTiled: meta.isTiled,
           enabled: up.enabled,
           opacity: up.opacity,
-        });
+        };
+        const saved = scopedDb
+          ? scopedDb.createCustomMap(mapPayload)
+          : bridge.workflowDb.createCustomMap(mapPayload);
 
         sendJson(res, 201, { data: toPublicCustomMap(saved) }, { 'Cache-Control': 'no-store' }, req);
         return true;
@@ -238,7 +296,10 @@ function createCustomMapRoutes({
     }
 
     if (req.method === 'DELETE' && pathname.startsWith('/api/custom-maps/upload/')) {
-      const uploadId = decodeURIComponent(pathname.slice('/api/custom-maps/upload/'.length));
+      const uploadId = safeDecodeURIComponent(
+        pathname.slice('/api/custom-maps/upload/'.length),
+        'uploadId'
+      );
       const up = pendingUploads.get(uploadId);
       const uid = String(session.userId).trim().toLowerCase();
       if (up && up.userId === uid) {
@@ -256,18 +317,21 @@ function createCustomMapRoutes({
         ? pathname.match(/^\/api\/custom-maps\/([^/]+)\/tiles\/(\d+)\/(\d+)\/(\d+)\.png$/)
         : null;
     if (customTileMatch) {
-      const mapId = decodeURIComponent(customTileMatch[1]);
+      const mapId = safeDecodeURIComponent(customTileMatch[1], 'mapId');
       const z = Number(customTileMatch[2]);
       const x = Number(customTileMatch[3]);
       const y = Number(customTileMatch[4]);
 
-      const mapRecord = bridge.workflowDb.getCustomMap(mapId, session.userId);
+      const mapRecord = scopedDb
+        ? scopedDb.getCustomMap(mapId)
+        : bridge.workflowDb.getCustomMap(mapId, session.userId);
       if (!mapRecord) {
         sendJson(res, 404, { error: 'Custom map tidak ditemukan' }, {}, req);
         return true;
       }
       if (z < 0 || z > 24 || x < 0 || y < 0) {
         res.writeHead(200, {
+          ...securityHeaders(req, { isHtml: false }),
           'Content-Type': 'image/png',
           'Cache-Control': 'private, max-age=86400',
         });
@@ -279,6 +343,7 @@ function createCustomMapRoutes({
         const png = await customMapEngine.renderTile(mapRecord, z, x, y);
         if (!png) {
           res.writeHead(200, {
+            ...securityHeaders(req, { isHtml: false }),
             'Content-Type': 'image/png',
             'Content-Length': TRANSPARENT_TILE_PNG.length,
             'Cache-Control': 'private, max-age=86400',
@@ -287,6 +352,7 @@ function createCustomMapRoutes({
           return true;
         }
         res.writeHead(200, {
+          ...securityHeaders(req, { isHtml: false }),
           'Content-Type': 'image/png',
           'Content-Length': png.length,
           'Cache-Control': 'private, max-age=604800',
@@ -303,6 +369,7 @@ function createCustomMapRoutes({
           err,
         });
         res.writeHead(200, {
+          ...securityHeaders(req, { isHtml: false }),
           'Content-Type': 'image/png',
           'Content-Length': TRANSPARENT_TILE_PNG.length,
           'Cache-Control': 'no-store',
@@ -318,15 +385,21 @@ function createCustomMapRoutes({
       !pathname.includes('/tiles/') &&
       !pathname.includes('/upload/')
     ) {
-      const mapId = decodeURIComponent(pathname.slice('/api/custom-maps/'.length));
+      const mapId = safeDecodeURIComponent(
+        pathname.slice('/api/custom-maps/'.length),
+        'mapId'
+      );
       if (req.method === 'PATCH') {
         const body = await readJsonBody(req);
-        const updated = bridge.workflowDb.updateCustomMap(mapId, session.userId, {
+        const patch = {
           name: body.name,
           enabled: body.enabled,
           opacity: body.opacity,
           zOrder: body.zOrder,
-        });
+        };
+        const updated = scopedDb
+          ? scopedDb.updateCustomMap(mapId, patch)
+          : bridge.workflowDb.updateCustomMap(mapId, session.userId, patch);
         if (!updated) {
           sendJson(res, 404, { error: 'Custom map tidak ditemukan' }, {}, req);
           return true;
@@ -336,7 +409,9 @@ function createCustomMapRoutes({
       }
 
       if (req.method === 'DELETE') {
-        const deleted = bridge.workflowDb.deleteCustomMap(mapId, session.userId);
+        const deleted = scopedDb
+          ? scopedDb.deleteCustomMap(mapId)
+          : bridge.workflowDb.deleteCustomMap(mapId, session.userId);
         if (!deleted) {
           sendJson(res, 404, { error: 'Custom map tidak ditemukan' }, {}, req);
           return true;

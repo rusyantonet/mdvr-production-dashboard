@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import { safeStorage } from '../utils/storage';
 import {
   AlertTriangle,
   Building2,
@@ -81,21 +83,34 @@ export function AlarmDetailDrawer({
   onValidateAlarm,
 }: AlarmDetailDrawerProps) {
   const [operatorName, setOperatorName] = useState(
-    () => localStorage.getItem('ms06_operator_name') || 'Dispatcher'
+    () => safeStorage.getItem('ms06_operator_name') || 'Dispatcher'
   );
   const [autoNext, setAutoNext] = useState(
-    () => (localStorage.getItem('ms06_review_autonext') || 'true') === 'true'
+    () => (safeStorage.getItem('ms06_review_autonext') || 'true') === 'true'
   );
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [downloadingMedia, setDownloadingMedia] = useState(false);
   const [validatingType, setValidatingType] = useState<'true' | 'false' | null>(null);
   const [validateFeedback, setValidateFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [videoError, setVideoError] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const autoNextTimerRef = useRef<number | null>(null);
 
+  const handleDownloadMedia = useCallback(async (url: string, fallbackName: string) => {
+    if (downloadingMedia || !url) return;
+    setDownloadingMedia(true);
+    try {
+      await api.downloadFile(url, fallbackName);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengunduh file media.');
+    } finally {
+      setDownloadingMedia(false);
+    }
+  }, [downloadingMedia]);
+
   useEffect(() => {
-    localStorage.setItem('ms06_review_autonext', String(autoNext));
+    safeStorage.setItem('ms06_review_autonext', String(autoNext));
   }, [autoNext]);
 
   useEffect(() => {
@@ -107,7 +122,7 @@ export function AlarmDetailDrawer({
       setNotes(alarm.notes || '');
       setVideoError(false);
       setValidateFeedback(null);
-      setOperatorName((curr) => curr.trim() || localStorage.getItem('ms06_operator_name') || 'Dispatcher');
+      setOperatorName((curr) => curr.trim() || safeStorage.getItem('ms06_operator_name') || 'Dispatcher');
     }
     return () => {
       if (autoNextTimerRef.current) {
@@ -124,7 +139,7 @@ export function AlarmDetailDrawer({
       setValidateFeedback(null);
       try {
         const cleanOp = operatorName.trim() || 'Dispatcher';
-        localStorage.setItem('ms06_operator_name', cleanOp);
+        safeStorage.setItem('ms06_operator_name', cleanOp);
         await onValidateAlarm(alarm.alarmKey, {
           imei: alarm.imei,
           ms06Id: alarm.ms06Id,
@@ -197,7 +212,7 @@ export function AlarmDetailDrawer({
     setSaving(true);
     try {
       const cleanOp = operatorName.trim() || 'Dispatcher';
-      localStorage.setItem('ms06_operator_name', cleanOp);
+      safeStorage.setItem('ms06_operator_name', cleanOp);
       await onUpdateStatus(alarm.alarmKey, {
         imei: alarm.imei,
         status: nextStatus,
@@ -409,13 +424,19 @@ export function AlarmDetailDrawer({
                         File video <code>.avmsg</code> (format proprietary) tidak dapat diputar langsung di browser.
                       </div>
                       {alarm.media.videoDownloadUrl && (
-                        <a
-                          href={alarm.media.videoDownloadUrl}
-                          download
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white"
+                        <button
+                          type="button"
+                          disabled={downloadingMedia}
+                          onClick={() =>
+                            handleDownloadMedia(
+                              alarm.media!.videoDownloadUrl!,
+                              alarm.media!.videoFile || 'alarm-video.mp4'
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-60 cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" aria-hidden="true" /> Unduh Video ({alarm.media.videoFile})
-                        </a>
+                        </button>
                       )}
                     </div>
                   )}
@@ -425,13 +446,19 @@ export function AlarmDetailDrawer({
                       {alarm.media.videoFile}
                     </span>
                     {alarm.media.videoDownloadUrl && (
-                      <a
-                        href={alarm.media.videoDownloadUrl}
-                        download
-                        className="text-accent hover:underline shrink-0 inline-flex items-center gap-1 font-medium"
+                      <button
+                        type="button"
+                        disabled={downloadingMedia}
+                        onClick={() =>
+                          handleDownloadMedia(
+                            alarm.media!.videoDownloadUrl!,
+                            alarm.media!.videoFile || 'alarm-video.mp4'
+                          )
+                        }
+                        className="text-accent hover:underline shrink-0 inline-flex items-center gap-1 font-medium disabled:opacity-60 cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" /> Unduh
-                      </a>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -637,13 +664,19 @@ export function AlarmDetailDrawer({
             </span>
             <div className="flex items-center gap-2">
               {alarm.media?.snapshotUrl && (
-                <a
-                  href={`${alarm.media.snapshotUrl}&download=1`}
-                  download
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                <button
+                  type="button"
+                  disabled={downloadingMedia}
+                  onClick={() =>
+                    handleDownloadMedia(
+                      `${alarm.media!.snapshotUrl!}&download=1`,
+                      alarm.media!.snapshotFile || 'snapshot.jpg'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" /> Unduh
-                </a>
+                </button>
               )}
               <button
                 onClick={() => setLightboxUrl(null)}

@@ -40,6 +40,14 @@ function readCsvList(key, defaultCsv = '') {
     .filter(Boolean);
 }
 
+function readOriginList(key, defaultCsv = '') {
+  const raw = process.env[key] !== undefined ? String(process.env[key]) : defaultCsv;
+  return raw
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter((s) => s && s !== '*');
+}
+
 loadDotEnv(path.join(ROOT_DIR, '.env'));
 
 const config = {
@@ -47,10 +55,17 @@ const config = {
   PORT: readNum('PORT', 4000, 1, 65535),
   HOST: process.env.HOST || '0.0.0.0',
 
+  // HTTP Security: Strict CORS Origin Whitelist & Trusted Reverse Proxies
+  ALLOWED_ORIGINS: readOriginList('ALLOWED_ORIGINS', ''),
+  TRUSTED_PROXIES: readCsvList('TRUSTED_PROXIES', '127.0.0.1,::1'),
+
   // Upstream Meitrack MS06
   MS06_BASE_URL: process.env.MS06_BASE_URL || 'https://msd.snctechnologies.com:37495',
   MS06_DVR_WS_URL: String(process.env.MS06_DVR_WS_URL || '').trim(),
-  MS06_STRICT_SSL: process.env.MS06_STRICT_SSL === 'true',
+  // Default aman true; set MS06_STRICT_SSL=false secara eksplisit hanya bila sertifikat self-signed belum dipasangi CA
+  MS06_STRICT_SSL: process.env.MS06_STRICT_SSL !== 'false',
+  // Opsional: path file PEM CA certificate internal untuk pinning TLS MS06 saat MS06_STRICT_SSL=true
+  MS06_CA_CERT_PATH: process.env.MS06_CA_CERT_PATH ? path.resolve(process.env.MS06_CA_CERT_PATH) : '',
   // Sub-akun teknis/service (mis. ftpadmin) yang disembunyikan dari daftar/badge Akun Pemilik
   MS06_IGNORED_OWNER_ACCOUNTS: readCsvList('MS06_IGNORED_OWNER_ACCOUNTS', 'ftpadmin'),
   MS06_LOGIN_TIMEOUT_MS: readNum('MS06_LOGIN_TIMEOUT_MS', 10000, 3000, 60000),
@@ -59,7 +74,11 @@ const config = {
   // Polling, Session & Operational Analytics Rules
   POLL_INTERVAL_MS: readNum('POLL_INTERVAL_MS', 15000, 5000, 300000),
   ONLINE_THRESHOLD_MS: readNum('ONLINE_THRESHOLD_MS', 300000, 15000, 3600000),
+  // AUTH-03 & AUTH-04: Pisahkan Absolute Max Session Lifetime vs Idle Timeout & cap sesi in-memory
   SESSION_TTL_MS: readNum('SESSION_TTL_MS', 12 * 60 * 60 * 1000, 60000),
+  SESSION_IDLE_TTL_MS: readNum('SESSION_IDLE_TTL_MS', 4 * 60 * 60 * 1000, 60000),
+  SESSION_MAX_PER_ACCOUNT: readNum('SESSION_MAX_PER_ACCOUNT', 10, 1, 100),
+  SESSION_MAX_TOTAL: readNum('SESSION_MAX_TOTAL', 500, 10, 10000),
   TIMEZONE_OFFSET_HOURS: readNum('TIMEZONE_OFFSET_HOURS', 8, -12, 14),
   SHIFT_DAY_START_HOUR: readNum('SHIFT_DAY_START_HOUR', 6, 0, 23),
   SHIFT_NIGHT_START_HOUR: readNum('SHIFT_NIGHT_START_HOUR', 18, 0, 23),
@@ -71,6 +90,12 @@ const config = {
   MS06_HISTORY_CHUNK_DAYS: readNum('MS06_HISTORY_CHUNK_DAYS', 6, 1, 7),
   MS06_HISTORY_CONCURRENCY: readNum('MS06_HISTORY_CONCURRENCY', 2, 1, 4),
   MS06_HISTORY_TIMEOUT_MS: readNum('MS06_HISTORY_TIMEOUT_MS', 45000, 10000, 120000),
+  // API-01 / API-02 / API-03: Optimasi polling Live & batching validasi MS06
+  MS06_HISTORY_ALARM_TYPES_FILTER: process.env.MS06_HISTORY_ALARM_TYPES_FILTER !== 'false',
+  LIVE_INCREMENTAL_WINDOW_MIN: readNum('LIVE_INCREMENTAL_WINDOW_MIN', 15, 5, 120),
+  LIVE_FULL_RECONCILE_INTERVAL_MS: readNum('LIVE_FULL_RECONCILE_INTERVAL_MS', 30 * 60 * 1000, 60000, 6 * 3600 * 1000),
+  OPENAPI_LAST_LOC_INTERVAL_MS: readNum('OPENAPI_LAST_LOC_INTERVAL_MS', 120000, 15000, 600000),
+  MS06_VALIDATION_IMEI_BATCH_SIZE: readNum('MS06_VALIDATION_IMEI_BATCH_SIZE', 30, 5, 100),
   MS06_TRIP_CHUNK_DAYS: readNum('MS06_TRIP_CHUNK_DAYS', 2, 1, 6),
   MS06_TRIP_CONCURRENCY: readNum('MS06_TRIP_CONCURRENCY', 2, 1, 4),
   MS06_TRIP_TIMEOUT_MS: readNum('MS06_TRIP_TIMEOUT_MS', 60000, 15000, 180000),
@@ -95,6 +120,7 @@ const config = {
 
   // Storage & Static Paths
   DB_PATH: path.resolve(process.env.DB_PATH || path.join(ROOT_DIR, 'data', 'workflow.db')),
+  WORKFLOW_RETENTION_DAYS: readNum('WORKFLOW_RETENTION_DAYS', 180, 7, 3650),
   MEDIA_CACHE_DIR: path.resolve(process.env.MEDIA_CACHE_DIR || path.join(ROOT_DIR, 'cache', 'media')),
   CUSTOM_MAPS_DIR: path.resolve(process.env.CUSTOM_MAPS_DIR || path.join(ROOT_DIR, 'data', 'custom-maps')),
   CUSTOM_MAP_TILES_DIR: path.resolve(
@@ -102,8 +128,11 @@ const config = {
   ),
   CUSTOM_MAP_MAX_FILE_BYTES: readNum('CUSTOM_MAP_MAX_FILE_MB', 2048, 10, 10240) * 1024 * 1024,
   CUSTOM_MAP_CHUNK_BYTES: 8 * 1024 * 1024, // 8 MB per chunk (aman melewati Cloudflare Tunnel 100MB limit)
+  CUSTOM_MAP_MAX_PENDING_PER_USER: readNum('CUSTOM_MAP_MAX_PENDING_PER_USER', 3, 1, 20),
+  CUSTOM_MAP_PENDING_TTL_MS: readNum('CUSTOM_MAP_PENDING_TTL_MS', 30 * 60 * 1000, 60000, 2 * 60 * 60 * 1000),
   CUSTOM_MAP_TILE_CACHE_MAX_MB: readNum('CUSTOM_MAP_TILE_CACHE_MAX_MB', 1024, 64, 51200),
   CUSTOM_MAP_TILE_CACHE_MAX_FILES: readNum('CUSTOM_MAP_TILE_CACHE_MAX_FILES', 25000, 1000, 500000),
+  CUSTOM_MAP_MAX_CONCURRENT_RENDERS: readNum('CUSTOM_MAP_MAX_CONCURRENT_RENDERS', 4, 1, 16),
   CARTO_API_KEY: String(process.env.CARTO_API_KEY || '').trim(),
   WEB_DIST_DIR: path.resolve(process.env.WEB_DIST_DIR || path.join(ROOT_DIR, 'web', 'dist')),
   CUSTOM_SOUNDS_DIR: path.resolve(
@@ -149,10 +178,14 @@ const config = {
   LOG_FORMAT: String(process.env.LOG_FORMAT || 'pretty').trim().toLowerCase(),
   LOG_DIR: process.env.LOG_DIR ? path.resolve(process.env.LOG_DIR) : '',
 
-  // [DEV ONLY] Auto-cleanup cache media selama tahap development (hapus saat deployment)
-  MEDIA_CACHE_CLEANUP_ENABLED: process.env.MEDIA_CACHE_CLEANUP_ENABLED !== 'false',
-  MEDIA_CACHE_MAX_AGE_DAYS: readNum('MEDIA_CACHE_MAX_AGE_DAYS', 1, 1, 365),
-  MEDIA_CACHE_CLEANUP_INTERVAL_MS: readNum('MEDIA_CACHE_CLEANUP_INTERVAL_MS', 60 * 60 * 1000, 60000),
+  // Production Async LRU Media Cache Pruner (menggantikan [DEV ONLY] cleanup)
+  MEDIA_CACHE_MAX_MB: readNum('MEDIA_CACHE_MAX_MB', 1024, 64, 51200),
+  MEDIA_CACHE_MAX_FILES: readNum('MEDIA_CACHE_MAX_FILES', 10000, 100, 500000),
+  MEDIA_CACHE_PRUNE_INTERVAL_MS: readNum('MEDIA_CACHE_PRUNE_INTERVAL_MS', 30 * 60 * 1000, 60000),
+
+  // Per-Session Rate Limiter untuk endpoint berat (sync, bulk-validate, upload/init, transcode)
+  SESSION_HEAVY_ACTION_WINDOW_MS: readNum('SESSION_HEAVY_ACTION_WINDOW_MS', 60 * 1000, 5000, 600000),
+  SESSION_HEAVY_ACTION_MAX: readNum('SESSION_HEAVY_ACTION_MAX', 20, 2, 200),
 };
 
 function ensureRuntimeDirs() {

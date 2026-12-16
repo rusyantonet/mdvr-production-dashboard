@@ -100,6 +100,20 @@ export function ReportsView({
   const blockingLoading = activeBlockingCount > 0;
   const loading = blockingLoading || activeSilentCount > 0;
 
+  const reportAbortRef = useRef<AbortController | null>(null);
+  const tripAbortRef = useRef<AbortController | null>(null);
+  const geofenceAbortRef = useRef<AbortController | null>(null);
+  const historyAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      reportAbortRef.current?.abort();
+      tripAbortRef.current?.abort();
+      geofenceAbortRef.current?.abort();
+      historyAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadReport = useCallback(
     async (silent = false) => {
       const r = computeRange(appliedPreset, appliedCustomFrom, appliedCustomTo);
@@ -115,6 +129,10 @@ export function ReportsView({
       }
       setRangeError(null);
       const seq = ++requestSeqRef.current;
+      // PERF-FE-04: Batalkan HTTP request laporan sebelumnya jika user mengganti filter cepat
+      reportAbortRef.current?.abort();
+      const ac = new AbortController();
+      reportAbortRef.current = ac;
 
       if (silent) {
         setActiveSilentCount((c) => c + 1);
@@ -125,39 +143,46 @@ export function ReportsView({
 
       try {
         const [sumRes, listRes] = await Promise.all([
-          api.getReportSummary({
-            from: r.from,
-            to: r.to,
-            imei: imei || undefined,
-            owner: owner || undefined,
-            eventCode: eventCode || undefined,
-            category: category || undefined,
-            severity: severity || undefined,
-            validation: validation || undefined,
-            status: status || undefined,
-          }),
-          api.getAlarms({
-            from: r.from,
-            to: r.to,
-            imei: imei || undefined,
-            owner: owner || undefined,
-            category: category || undefined,
-            severity: severity || undefined,
-            validation: validation || undefined,
-            eventCode: eventCode || undefined,
-            status: status || undefined,
-            page,
-            limit: 20,
-          }),
+          api.getReportSummary(
+            {
+              from: r.from,
+              to: r.to,
+              imei: imei || undefined,
+              owner: owner || undefined,
+              eventCode: eventCode || undefined,
+              category: category || undefined,
+              severity: severity || undefined,
+              validation: validation || undefined,
+              status: status || undefined,
+            },
+            ac.signal
+          ),
+          api.getAlarms(
+            {
+              from: r.from,
+              to: r.to,
+              imei: imei || undefined,
+              owner: owner || undefined,
+              category: category || undefined,
+              severity: severity || undefined,
+              validation: validation || undefined,
+              eventCode: eventCode || undefined,
+              status: status || undefined,
+              page,
+              limit: 20,
+            },
+            ac.signal
+          ),
         ]);
         // Abaikan response lama jika ada request lebih baru yang sudah jalan
-        if (seq !== requestSeqRef.current) return;
+        if (seq !== requestSeqRef.current || ac.signal.aborted) return;
         setSummary(sumRes.data);
         if (!eventCode) {
           setEventOptions(sumRes.data.byEvent || []);
         }
         setTableData(listRes);
       } catch (err) {
+        if (ac.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
         console.error('Report load failed:', err);
         if (!silent && err instanceof Error && err.message) {
           setRangeError(err.message);
@@ -205,19 +230,26 @@ export function ReportsView({
     setRangeError(null);
     setTripError(null);
     const seq = ++tripRequestSeqRef.current;
+    tripAbortRef.current?.abort();
+    const ac = new AbortController();
+    tripAbortRef.current = ac;
 
     blockingCountRef.current += 1;
     setActiveBlockingCount(blockingCountRef.current);
     try {
-      const res = await api.getTripReport({
-        from: r.from,
-        to: r.to,
-        owner: owner || undefined,
-        imei: imei || undefined,
-      });
-      if (seq !== tripRequestSeqRef.current) return;
+      const res = await api.getTripReport(
+        {
+          from: r.from,
+          to: r.to,
+          owner: owner || undefined,
+          imei: imei || undefined,
+        },
+        ac.signal
+      );
+      if (seq !== tripRequestSeqRef.current || ac.signal.aborted) return;
       setTripReport(res.data);
     } catch (err) {
+      if (ac.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       console.error('Trip report load failed:', err);
       if (seq === tripRequestSeqRef.current) {
         setTripError(
@@ -247,20 +279,27 @@ export function ReportsView({
     setRangeError(null);
     setGeofenceError(null);
     const seq = ++geofenceRequestSeqRef.current;
+    geofenceAbortRef.current?.abort();
+    const ac = new AbortController();
+    geofenceAbortRef.current = ac;
 
     blockingCountRef.current += 1;
     setActiveBlockingCount(blockingCountRef.current);
     try {
-      const res = await api.getGeofenceReport({
-        from: r.from,
-        to: r.to,
-        owner: owner || undefined,
-        imei: imei || undefined,
-        areaName: geofenceAreaName || undefined,
-      });
-      if (seq !== geofenceRequestSeqRef.current) return;
+      const res = await api.getGeofenceReport(
+        {
+          from: r.from,
+          to: r.to,
+          owner: owner || undefined,
+          imei: imei || undefined,
+          areaName: geofenceAreaName || undefined,
+        },
+        ac.signal
+      );
+      if (seq !== geofenceRequestSeqRef.current || ac.signal.aborted) return;
       setGeofenceReport(res.data);
     } catch (err) {
+      if (ac.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       console.error('GeoFence report load failed:', err);
       if (seq === geofenceRequestSeqRef.current) {
         setGeofenceError(
@@ -317,19 +356,26 @@ export function ReportsView({
     setHistoryError(null);
     const seq = ++historyRequestSeqRef.current;
     const reqSig = `${imei}|${appliedPreset}|${appliedCustomFrom}|${appliedCustomTo}`;
+    historyAbortRef.current?.abort();
+    const ac = new AbortController();
+    historyAbortRef.current = ac;
 
     blockingCountRef.current += 1;
     setActiveBlockingCount(blockingCountRef.current);
     try {
-      const res = await api.getHistoryTrack({
-        imei,
-        from: r.from,
-        to: r.to,
-      });
-      if (seq !== historyRequestSeqRef.current) return;
+      const res = await api.getHistoryTrack(
+        {
+          imei,
+          from: r.from,
+          to: r.to,
+        },
+        ac.signal
+      );
+      if (seq !== historyRequestSeqRef.current || ac.signal.aborted) return;
       setHistoryTrack(res.data);
       setHistoryLoadedSig(reqSig);
     } catch (err) {
+      if (ac.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       console.error('History track load failed:', err);
       if (seq === historyRequestSeqRef.current) {
         setHistoryError(
@@ -433,7 +479,8 @@ export function ReportsView({
     return devices.filter((d) => d.ownerAccounts?.some((a) => a.toLowerCase() === low));
   }, [devices, accountGroups, owner]);
 
-  const chartTheme = buildChartTheme(darkMode);
+  // PERF-FE-02: Memoize seluruh transformasi data chart & theme agar Recharts tidak re-render sia-sia
+  const chartTheme = useMemo(() => buildChartTheme(darkMode), [darkMode]);
   const hasDimensionFilters =
     reportTab === 'trip' || reportTab === 'history'
       ? Boolean(owner || imei)
@@ -452,71 +499,92 @@ export function ReportsView({
     setPage(1);
   };
 
-  const timelineData = (summary?.timeline || []).map((t) => ({
-    ...t,
-    label: formatBucketLabel(t.bucket, summary?.range.granularity || 'hour'),
-  }));
-
-  const rawDailyTrend =
-    summary?.dailyTrend && summary.dailyTrend.length > 0
-      ? summary.dailyTrend
-      : (() => {
-          const map = new Map<
-            string,
-            {
-              date: string;
-              total: number;
-              dms: number;
-              adasBsd: number;
-              overspeed: number;
-              critical: number;
-              trueAlarms: number;
-              falseAlarms: number;
-              activeUnits: number;
-            }
-          >();
-          for (const t of summary?.timeline || []) {
-            const dKey = String(t.bucket || '').slice(0, 10);
-            if (!dKey) continue;
-            const prev = map.get(dKey) || {
-              date: dKey,
-              total: 0,
-              dms: 0,
-              adasBsd: 0,
-              overspeed: 0,
-              critical: 0,
-              trueAlarms: 0,
-              falseAlarms: 0,
-              activeUnits: 0,
-            };
-            prev.total += t.total || 0;
-            prev.critical += t.critical || 0;
-            map.set(dKey, prev);
-          }
-          return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
-        })();
-
-  const dailyTrendData: DailyTrendChartRow[] = rawDailyTrend.map((d) => ({
-    ...d,
-    label: formatDayShort(d.date),
-  }));
-  const dailyAvg =
-    dailyTrendData.length > 0
-      ? Number(
-          (
-            dailyTrendData.reduce((acc, d) => acc + d.total, 0) / dailyTrendData.length
-          ).toFixed(1)
-        )
-      : 0;
-  const dailyPeak = dailyTrendData.reduce<DailyTrendChartRow | null>(
-    (best, d) => (!best || d.total > best.total ? d : best),
-    null
+  const timelineData = useMemo(
+    () =>
+      (summary?.timeline || []).map((t) => ({
+        ...t,
+        label: formatBucketLabel(t.bucket, summary?.range.granularity || 'hour'),
+      })),
+    [summary?.timeline, summary?.range.granularity]
   );
 
-  const dailySpeedData = (summary?.speedAnalytics?.daily || []).map((d) => ({
-    ...d,
-    label: formatDayShort(d.date),
-  }));
+  const rawDailyTrend = useMemo(() => {
+    if (summary?.dailyTrend && summary.dailyTrend.length > 0) {
+      return summary.dailyTrend;
+    }
+    const map = new Map<
+      string,
+      {
+        date: string;
+        total: number;
+        dms: number;
+        adasBsd: number;
+        overspeed: number;
+        critical: number;
+        trueAlarms: number;
+        falseAlarms: number;
+        activeUnits: number;
+      }
+    >();
+    for (const t of summary?.timeline || []) {
+      const dKey = String(t.bucket || '').slice(0, 10);
+      if (!dKey) continue;
+      const prev = map.get(dKey) || {
+        date: dKey,
+        total: 0,
+        dms: 0,
+        adasBsd: 0,
+        overspeed: 0,
+        critical: 0,
+        trueAlarms: 0,
+        falseAlarms: 0,
+        activeUnits: 0,
+      };
+      prev.total += t.total || 0;
+      prev.critical += t.critical || 0;
+      map.set(dKey, prev);
+    }
+    return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
+  }, [summary?.dailyTrend, summary?.timeline]);
+
+  const dailyTrendData = useMemo<DailyTrendChartRow[]>(
+    () =>
+      rawDailyTrend.map((d) => ({
+        ...d,
+        label: formatDayShort(d.date),
+      })),
+    [rawDailyTrend]
+  );
+
+  const dailyAvg = useMemo(
+    () =>
+      dailyTrendData.length > 0
+        ? Number(
+            (
+              dailyTrendData.reduce((acc, d) => acc + d.total, 0) / dailyTrendData.length
+            ).toFixed(1)
+          )
+        : 0,
+    [dailyTrendData]
+  );
+
+  const dailyPeak = useMemo(
+    () =>
+      dailyTrendData.reduce<DailyTrendChartRow | null>(
+        (best, d) => (!best || d.total > best.total ? d : best),
+        null
+      ),
+    [dailyTrendData]
+  );
+
+  const dailySpeedData = useMemo(
+    () =>
+      (summary?.speedAnalytics?.daily || []).map((d) => ({
+        ...d,
+        label: formatDayShort(d.date),
+      })),
+    [summary?.speedAnalytics?.daily]
+  );
 
   const eventData = (summary?.byEvent || []).slice(0, 10).map((e) => ({
     ...e,

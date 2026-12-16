@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../api';
 import type {
@@ -243,8 +243,10 @@ export function LiveOperationsView({
     [devices, selectedImei]
   );
 
+  // PERF-FE-04: Gunakan useDeferredValue agar pengetikan search pada 5.000 alarm tetap responsif
+  const deferredSearch = useDeferredValue(search);
   const filteredAlarms = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return alarms.filter((a) => {
       if (ownerImeiSet && !ownerImeiSet.has(a.imei)) return false;
       if (selectedImei && a.imei !== selectedImei) return false;
@@ -261,7 +263,7 @@ export function LiveOperationsView({
       }
       return true;
     });
-  }, [alarms, ownerImeiSet, selectedImei, statusFilter, validationFilter, severityFilter, categoryFilter, search]);
+  }, [alarms, ownerImeiSet, selectedImei, statusFilter, validationFilter, severityFilter, categoryFilter, deferredSearch]);
 
   const filteredUnvalidated = useMemo(
     () => filteredAlarms.filter((a) => !a.validation),

@@ -18,6 +18,8 @@ const DEFAULT_LOCKOUT_STEPS_MS = [
   15 * 60 * 1000,  // Lockout ke-3+: 15 menit
 ];
 
+const DEFAULT_TRUSTED_PROXIES = ['127.0.0.1', '::1'];
+
 function normalizeIp(raw) {
   if (!raw || typeof raw !== 'string') return 'unknown';
   let ip = raw.split(',')[0].trim();
@@ -27,8 +29,47 @@ function normalizeIp(raw) {
   return ip.slice(0, 64);
 }
 
-function getClientIp(req, trustProxy = true) {
-  if (trustProxy && req && req.headers) {
+function ipv4ToInt(ip) {
+  const parts = String(ip || '').split('.');
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const p of parts) {
+    if (!/^\d{1,3}$/.test(p)) return null;
+    const n = Number(p);
+    if (n < 0 || n > 255) return null;
+    num = ((num << 8) | n) >>> 0;
+  }
+  return num;
+}
+
+function isTrustedProxyIp(remoteIp, trustedProxies = DEFAULT_TRUSTED_PROXIES) {
+  const norm = normalizeIp(remoteIp).toLowerCase();
+  if (!norm || norm === 'unknown') return false;
+  if (!Array.isArray(trustedProxies) || trustedProxies.length === 0) return false;
+  const remoteInt = ipv4ToInt(norm);
+
+  for (const rawRule of trustedProxies) {
+    const trimmed = String(rawRule || '').trim();
+    if (!trimmed) continue;
+    if (trimmed.includes('/') && remoteInt !== null) {
+      const [base, bitsStr] = trimmed.split('/');
+      const baseInt = ipv4ToInt(normalizeIp(base));
+      const bits = Number(bitsStr);
+      if (baseInt !== null && Number.isInteger(bits) && bits >= 0 && bits <= 32) {
+        const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+        if ((remoteInt & mask) === (baseInt & mask)) return true;
+      }
+      continue;
+    }
+    if (normalizeIp(trimmed).toLowerCase() === norm) return true;
+  }
+  return false;
+}
+
+function getClientIp(req, trustProxy = true, trustedProxies = DEFAULT_TRUSTED_PROXIES) {
+  const remoteIp = normalizeIp(req?.socket?.remoteAddress || 'unknown');
+  // SEC-07: Hanya terima forwarded header bila remote socket benar-benar berasal dari TRUSTED_PROXIES
+  if (trustProxy && req && req.headers && isTrustedProxyIp(remoteIp, trustedProxies)) {
     const cfIp = req.headers['cf-connecting-ip'];
     if (cfIp) return normalizeIp(String(cfIp));
     const realIp = req.headers['x-real-ip'];
@@ -36,7 +77,7 @@ function getClientIp(req, trustProxy = true) {
     const xff = req.headers['x-forwarded-for'];
     if (xff) return normalizeIp(String(xff));
   }
-  return normalizeIp(req?.socket?.remoteAddress || 'unknown');
+  return remoteIp;
 }
 
 function pruneTimestamps(arr, cutoffMs) {
@@ -56,6 +97,10 @@ function formatWaitIndo(sec) {
 class LoginRateLimiter {
   constructor(options = {}) {
     this.trustProxy = options.trustProxy !== false;
+    this.trustedProxies =
+      Array.isArray(options.trustedProxies) && options.trustedProxies.length > 0
+        ? options.trustedProxies
+        : DEFAULT_TRUSTED_PROXIES;
     this.ipWindowMs = Math.max(5000, Number(options.ipWindowMs || 60 * 1000));
     this.ipMaxRequests = Math.max(1, Number(options.ipMaxRequests || 10));
     this.globalWindowMs = Math.max(5000, Number(options.globalWindowMs || 60 * 1000));
@@ -104,7 +149,7 @@ class LoginRateLimiter {
   }
 
   extractIp(req) {
-    return getClientIp(req, this.trustProxy);
+    return getClientIp(req, this.trustProxy, this.trustedProxies);
   }
 
   _evictOldestIfNeeded(map) {
@@ -340,5 +385,8 @@ class LoginRateLimiter {
 
 module.exports = {
   LoginRateLimiter,
+  DEFAULT_TRUSTED_PROXIES,
+  isTrustedProxyIp,
   getClientIp,
+  normalizeIp,
 };

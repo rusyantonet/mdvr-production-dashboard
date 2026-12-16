@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { Layers, LocateFixed, AlertCircle, Maximize2, Minimize2 } from 'lucide-react';
 import type { AlarmRecord, CustomMapBounds, CustomMapLayer, FleetDevice } from '../types';
 import { formatEventLabel, formatNetworkType, formatTimeOnly } from '../utils/format';
+import { safeStorage } from '../utils/storage';
 import { AppLoader } from './AppLoader';
 
 interface FleetMapProps {
@@ -149,12 +150,8 @@ function createAlarmIcon(severity: string) {
 }
 
 function getInitialBasemap(): BasemapId {
-  try {
-    const saved = localStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapId | null;
-    if (saved && saved in BASEMAPS) return saved;
-  } catch {
-    // ignore storage errors
-  }
+  const saved = safeStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapId | null;
+  if (saved && saved in BASEMAPS) return saved;
   return 'osm';
 }
 
@@ -189,6 +186,10 @@ export function FleetMap({
   const overlayTileRef = useRef<L.TileLayer | null>(null);
   const customLayersRef = useRef<Map<string, L.TileLayer>>(new Map());
   const groupRef = useRef<L.LayerGroup | null>(null);
+  // PERF-FE-03: Simpan referensi marker per IMEI agar update inkremental tanpa menutup popup terbuka
+  const deviceMarkersRef = useRef<Map<string, { marker: L.Marker; iconSig: string }>>(new Map());
+  const alarmMarkerRef = useRef<L.Marker | null>(null);
+  const lastFocusedAlarmKeyRef = useRef<string | null>(null);
   const hasFitRef = useRef(false);
   const lastSelectedImeiRef = useRef<string | null>(null);
   const triedFallbacksRef = useRef<Set<BasemapId>>(new Set());
@@ -226,11 +227,7 @@ export function FleetMap({
   const handleSelectBasemap = (next: BasemapId) => {
     triedFallbacksRef.current = new Set([next]);
     setBasemap(next);
-    try {
-      localStorage.setItem(BASEMAP_STORAGE_KEY, next);
-    } catch {
-      // ignore
-    }
+    safeStorage.setItem(BASEMAP_STORAGE_KEY, next);
   };
 
   const fitAllUnits = useCallback(() => {
@@ -281,6 +278,9 @@ export function FleetMap({
       tileRef.current = null;
       overlayTileRef.current = null;
       customLayersRef.current.clear();
+      deviceMarkersRef.current.clear();
+      alarmMarkerRef.current = null;
+      lastFocusedAlarmKeyRef.current = null;
       groupRef.current = null;
       hasFitRef.current = false;
       setMapReady(false);
@@ -410,14 +410,14 @@ export function FleetMap({
     hasFitRef.current = true;
   }, [mapReady, focusBounds]);
 
-  // 3. Render device markers & focused alarm pin
+  // 3. PERF-FE-03: Update device markers & focused alarm pin secara inkremental (tanpa clearLayers / menutup popup!)
   useEffect(() => {
     const map = mapRef.current;
     const group = groupRef.current;
     if (!mapReady || !map || !group) return;
-    group.clearLayers();
 
     const bounds: [number, number][] = [];
+    const activeImeis = new Set<string>();
     let selectedPos: [number, number] | null = null;
     let selectedMarker: L.Marker | null = null;
 
@@ -425,11 +425,10 @@ export function FleetMap({
       const pos = toValidCoord(d.latitude, d.longitude);
       if (!pos) continue;
       bounds.push(pos);
+      activeImeis.add(d.imei);
 
-      const marker = L.marker(pos, {
-        icon: createVehicleIcon(d.online, d.headingDeg || 0, d.trackerName),
-      }).addTo(group);
-
+      const heading = d.headingDeg || 0;
+      const iconSig = `${d.online ? 1 : 0}|${Math.round(heading)}|${d.trackerName}`;
       const accHtml =
         d.accOn === true
           ? '<b style="color:#059669;">ON</b>'
@@ -437,7 +436,7 @@ export function FleetMap({
             ? '<b style="color:#64748b;">OFF</b>'
             : '<span style="color:#94a3b8;">-</span>';
 
-      marker.bindPopup(`
+      const popupHtml = `
         <div style="min-width:185px;font-size:12px;line-height:1.5;color:#0f172a;">
           <div style="font-weight:700;">${escapeHtml(d.trackerName)}</div>
           <div style="color:#64748b;font-size:11px;margin-bottom:4px;">IMEI: ${escapeHtml(d.imei)} (${escapeHtml(d.trackerType)})</div>
@@ -446,7 +445,31 @@ export function FleetMap({
           <div>Jaringan / Signal: <b>${escapeHtml(formatNetworkType(d.networkType))}</b> · Sig ${d.gsmSignal ?? '-'}</div>
           <div>Update: ${escapeHtml(formatTimeOnly(d.lastSeenAt))}</div>
         </div>
-      `);
+      `;
+
+      const existing = deviceMarkersRef.current.get(d.imei);
+      let marker: L.Marker;
+      if (existing) {
+        marker = existing.marker;
+        marker.setLatLng(pos);
+        if (existing.iconSig !== iconSig) {
+          marker.setIcon(createVehicleIcon(d.online, heading, d.trackerName));
+          existing.iconSig = iconSig;
+        }
+        const existingPopup = marker.getPopup();
+        if (existingPopup) {
+          existingPopup.setContent(popupHtml);
+        } else {
+          marker.bindPopup(popupHtml);
+        }
+      } else {
+        marker = L.marker(pos, {
+          icon: createVehicleIcon(d.online, heading, d.trackerName),
+        })
+          .addTo(group)
+          .bindPopup(popupHtml);
+        deviceMarkersRef.current.set(d.imei, { marker, iconSig });
+      }
 
       if (selectedImei && d.imei === selectedImei) {
         selectedPos = pos;
@@ -454,22 +477,50 @@ export function FleetMap({
       }
     }
 
+    // Hapus marker unit yang sudah tidak ada di daftar devices
+    for (const [imeiKey, entry] of deviceMarkersRef.current.entries()) {
+      if (!activeImeis.has(imeiKey)) {
+        group.removeLayer(entry.marker);
+        deviceMarkersRef.current.delete(imeiKey);
+      }
+    }
+
+    // Focused alarm pin (hanya flyTo & openPopup saat alarmKey benar-benar berubah)
     const focusedPos = focusedAlarm ? toValidCoord(focusedAlarm.latitude, focusedAlarm.longitude) : null;
     if (focusedAlarm && focusedPos) {
-      L.marker(focusedPos, { icon: createAlarmIcon(focusedAlarm.severity) })
-        .addTo(group)
-        .bindPopup(`
-          <div style="min-width:185px;font-size:12px;line-height:1.5;color:#0f172a;">
-            <div style="font-weight:700;color:#dc2626;">${escapeHtml(formatEventLabel(focusedAlarm.eventName))}</div>
-            <div>Unit: <b>${escapeHtml(focusedAlarm.trackerName)}</b></div>
-            <div>Waktu: ${escapeHtml(formatTimeOnly(focusedAlarm.occurredAt))}</div>
-            <div>Speed: ${focusedAlarm.speedKmh} km/h</div>
-          </div>
-        `)
-        .openPopup();
-      map.flyTo(focusedPos, Math.max(map.getZoom(), 14), { duration: 0.6 });
+      const alarmPopupHtml = `
+        <div style="min-width:185px;font-size:12px;line-height:1.5;color:#0f172a;">
+          <div style="font-weight:700;color:#dc2626;">${escapeHtml(formatEventLabel(focusedAlarm.eventName))}</div>
+          <div>Unit: <b>${escapeHtml(focusedAlarm.trackerName)}</b></div>
+          <div>Waktu: ${escapeHtml(formatTimeOnly(focusedAlarm.occurredAt))}</div>
+          <div>Speed: ${focusedAlarm.speedKmh} km/h</div>
+        </div>
+      `;
+      const isNewFocusedAlarm = lastFocusedAlarmKeyRef.current !== focusedAlarm.alarmKey;
+      if (alarmMarkerRef.current) {
+        alarmMarkerRef.current.setLatLng(focusedPos);
+        alarmMarkerRef.current.setIcon(createAlarmIcon(focusedAlarm.severity));
+        alarmMarkerRef.current.getPopup()?.setContent(alarmPopupHtml);
+      } else {
+        alarmMarkerRef.current = L.marker(focusedPos, {
+          icon: createAlarmIcon(focusedAlarm.severity),
+        })
+          .addTo(group)
+          .bindPopup(alarmPopupHtml);
+      }
+      if (isNewFocusedAlarm) {
+        alarmMarkerRef.current.openPopup();
+        map.flyTo(focusedPos, Math.max(map.getZoom(), 14), { duration: 0.6 });
+        lastFocusedAlarmKeyRef.current = focusedAlarm.alarmKey;
+      }
       hasFitRef.current = true;
       return;
+    } else {
+      if (alarmMarkerRef.current) {
+        group.removeLayer(alarmMarkerRef.current);
+        alarmMarkerRef.current = null;
+      }
+      lastFocusedAlarmKeyRef.current = null;
     }
 
     if (selectedPos) {

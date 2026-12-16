@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   BarChart3,
   Bell,
-  Check,
   LogOut,
   Moon,
   RefreshCw,
@@ -14,21 +12,28 @@ import {
   Volume2,
   VolumeX,
   Webhook,
-  X,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { api, setUnauthorizedHandler } from './api';
 import { AlarmDetailDrawer } from './components/AlarmDetailDrawer';
+import { AlarmToastStack, type AlarmToastItem } from './components/AlarmToastStack';
 import { AppLoader, FullScreenLoader, InlineButtonLoader } from './components/AppLoader';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { FleetView } from './components/FleetView';
 import { LiveOperationsView } from './components/LiveOperationsView';
 import { LiveVideoModal } from './components/LiveVideoModal';
 import { LoginPage } from './components/LoginPage';
-import { ReportsView } from './components/ReportsView';
-import { SnapshotThumbnail } from './components/SnapshotThumbnail';
 import { WebhookSettingsModal } from './components/WebhookSettingsModal';
-import { StreamingView } from './components/streaming/StreamingView';
+
+// PERF-FE-04: Code-splitting tab berat (Recharts / Fleet / Streaming Wall) via React.lazy
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const FleetView = lazy(() =>
+  import('./components/FleetView').then((m) => ({ default: m.FleetView }))
+);
+const StreamingView = lazy(() =>
+  import('./components/streaming/StreamingView').then((m) => ({ default: m.StreamingView }))
+);
 import type {
   AccountGroup,
   AlarmRecord,
@@ -40,22 +45,55 @@ import type {
   HealthResponse,
   MapClientConfig,
 } from './types';
-import {
-  formatEventLabel,
-  formatRelativeTime,
-  formatTimeOnly,
-  severityAccentClass,
-  severityBadgeClass,
-} from './utils/format';
+import { formatEventLabel, formatRelativeTime } from './utils/format';
 import { playAlarmSound, previewAlarmSound } from './utils/sound';
+import { broadcastAuthEvent, safeStorage, subscribeAuthEvents } from './utils/storage';
 
 type TabKey = 'live' | 'streaming' | 'reports' | 'fleet';
-const TOAST_TTL_MS = 60_000; // 1 menit auto-close
 
-interface ToastAlarm {
-  key: string;
-  alarm: AlarmRecord;
-  remainingMs: number;
+function computeLocalAlarmSummary(list: AlarmRecord[]) {
+  let open = 0;
+  let critical = 0;
+  let criticalOpen = 0;
+  let overspeed = 0;
+  let overspeedOpen = 0;
+  let acknowledged = 0;
+  let resolved = 0;
+  let trueAlarms = 0;
+  let falseAlarms = 0;
+  let unvalidatedAlarms = 0;
+  for (const a of list) {
+    const isOpen = a.status === 'open';
+    const isCrit = a.severity === 'critical';
+    const isOs = a.category === 'OVERSPEED' || a.eventCode === 19;
+    if (isOpen) open += 1;
+    else if (a.status === 'acknowledged') acknowledged += 1;
+    else if (a.status === 'resolved') resolved += 1;
+    if (isCrit) {
+      critical += 1;
+      if (isOpen) criticalOpen += 1;
+    }
+    if (isOs) {
+      overspeed += 1;
+      if (isOpen) overspeedOpen += 1;
+    }
+    if (a.validation === 'true_alarm') trueAlarms += 1;
+    else if (a.validation === 'false_alarm') falseAlarms += 1;
+    else unvalidatedAlarms += 1;
+  }
+  return {
+    total: list.length,
+    open,
+    critical,
+    criticalOpen,
+    overspeed,
+    overspeedOpen,
+    acknowledged,
+    resolved,
+    trueAlarms,
+    falseAlarms,
+    unvalidatedAlarms,
+  };
 }
 
 export function App() {
@@ -67,8 +105,8 @@ export function App() {
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [tab, setTab] = useState<TabKey>('live');
-  const [darkMode, setDarkMode] = useState(() => (localStorage.getItem('ms06_theme') || 'dark') === 'dark');
-  const [soundEnabled, setSoundEnabled] = useState(() => (localStorage.getItem('ms06_sound') || 'true') === 'true');
+  const [darkMode, setDarkMode] = useState(() => (safeStorage.getItem('ms06_theme') || 'dark') === 'dark');
+  const [soundEnabled, setSoundEnabled] = useState(() => (safeStorage.getItem('ms06_sound') || 'true') === 'true');
   const [sseConnected, setSseConnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [initialDataLoading, setInitialDataLoading] = useState(false);
@@ -114,16 +152,18 @@ export function App() {
   const [recentAlarmKeys, setRecentAlarmKeys] = useState<Set<string>>(new Set());
   const [inspectedAlarm, setInspectedAlarm] = useState<AlarmRecord | null>(null);
   const [inspectedQueue, setInspectedQueue] = useState<AlarmRecord[]>([]);
-  const [toasts, setToasts] = useState<ToastAlarm[]>([]);
-  const [pausedToastKey, setPausedToastKey] = useState<string | null>(null);
-  const pausedToastKeyRef = useRef<string | null>(null);
-  pausedToastKeyRef.current = pausedToastKey;
+  const [toasts, setToasts] = useState<AlarmToastItem[]>([]);
   const [reportRefreshToken, setReportRefreshToken] = useState(0);
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const userRef = useRef<AuthUser | null>(user);
+  userRef.current = user;
   const knownAlarmKeysRef = useRef<Set<string>>(new Set());
   const hasInitializedAlarmsRef = useRef(false);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshQueuedRef = useRef(false);
+  const refreshDebounceTimerRef = useRef<number | null>(null);
   const [sseReconnectSeq, setSseReconnectSeq] = useState(0);
 
   useEffect(() => {
@@ -195,7 +235,7 @@ export function App() {
 
       setToasts((prev) =>
         [
-          { key: alarm.alarmKey, alarm, remainingMs: TOAST_TTL_MS },
+          { key: alarm.alarmKey, alarm, addedAt: Date.now() },
           ...prev.filter((t) => t.key !== alarm.alarmKey),
         ].slice(0, 3)
       );
@@ -211,13 +251,19 @@ export function App() {
     hasInitializedAlarmsRef.current = false;
     setHealth(null);
     setDevices([]);
+    // BEFE-02: Pastikan seluruh state lintas akun (termasuk accountGroups & operator name) bersih total
+    setAccountGroups([]);
     setEscalations([]);
     setCustomMaps([]);
+    setLiveVideoTarget(null);
+    setWebhookActive(false);
+    setWebhookModalOpen(false);
     setSelectedImei(null);
     setAlarms([]);
     setAlarmSummary({
       total: 0,
       open: 0,
+      critical: 0,
       criticalOpen: 0,
       overspeed: 0,
       overspeedOpen: 0,
@@ -232,17 +278,18 @@ export function App() {
     setInspectedQueue([]);
     setToasts([]);
     setTab('live');
+    safeStorage.removeItem('ms06_operator_name');
   }, []);
 
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) root.classList.add('dark');
     else root.classList.remove('dark');
-    localStorage.setItem('ms06_theme', darkMode ? 'dark' : 'light');
+    safeStorage.setItem('ms06_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
   useEffect(() => {
-    localStorage.setItem('ms06_sound', String(soundEnabled));
+    safeStorage.setItem('ms06_sound', String(soundEnabled));
   }, [soundEnabled]);
 
   // Cek sesi login aktif saat aplikasi pertama kali dibuka
@@ -257,7 +304,7 @@ export function App() {
           setUser(res.user);
           setCartoDarkUrl(res.mapConfig?.cartoDarkUrl ?? null);
           if (res.user.serverUrl) setServerUrl(res.user.serverUrl);
-          localStorage.setItem('ms06_operator_name', res.user.userId);
+          safeStorage.setItem('ms06_operator_name', res.user.userId);
         } else {
           setUser(null);
           setCartoDarkUrl(null);
@@ -273,6 +320,41 @@ export function App() {
       active = false;
     };
   }, []);
+
+  // BEFE-02: Sinkronisasi login / ganti akun / logout antar tab browser (BroadcastChannel + storage fallback)
+  useEffect(() => {
+    return subscribeAuthEvents((evt) => {
+      if (evt.type === 'logout') {
+        if (userRef.current) {
+          resetSessionData();
+          setUser(null);
+          setCartoDarkUrl(null);
+          setAuthNotice('Anda telah keluar dari sesi pada tab lain.');
+        }
+        return;
+      }
+      if (evt.type === 'login') {
+        const nextUserId = String(evt.userId || '').toLowerCase();
+        const currUserId = String(userRef.current?.userId || '').toLowerCase();
+        if (nextUserId && nextUserId !== currUserId) {
+          api
+            .getAuthMe()
+            .then((res) => {
+              if (res.authenticated && res.user) {
+                resetSessionData();
+                setAuthNotice(null);
+                setCartoDarkUrl(res.mapConfig?.cartoDarkUrl ?? null);
+                if (res.user.serverUrl) setServerUrl(res.user.serverUrl);
+                safeStorage.setItem('ms06_operator_name', res.user.userId);
+                setUser(res.user);
+                toast.info(`Sesi disinkronkan ke akun ${res.user.userId}.`);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    });
+  }, [resetSessionData]);
 
   // Tangani 401 otomatis jika sesi berakhir saat dashboard terbuka
   useEffect(() => {
@@ -305,90 +387,119 @@ export function App() {
     };
   }, [user?.userId]);
 
-  useEffect(() => {
-    const t = setInterval(() => {
-      setToasts((prev) => {
-        if (prev.length === 0) return prev;
-        const pausedKey = pausedToastKeyRef.current;
-        const next: ToastAlarm[] = [];
-        for (const item of prev) {
-          if (item.key === pausedKey) {
-            next.push(item);
-          } else {
-            const rem = item.remainingMs - 1000;
-            if (rem > 0) next.push({ ...item, remainingMs: rem });
-          }
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
+  // PERF-FE-01: In-flight deduplication + coalescing debounce mencegah API storm (/api/alarms?limit=5000)
+  const executeRefreshData = useCallback(async () => {
+    const activeUser = userRef.current;
+    if (!activeUser) return;
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return refreshInFlightRef.current;
+    }
 
-  const refreshData = useCallback(async () => {
-    if (!user) return;
-    try {
-      const [hRes, fRes, aRes] = await Promise.all([
-        api.getHealth(),
-        api.getFleet(),
-        api.getAlarms({ page: 1, limit: 5000 }),
-      ]);
-      setHealth(hRes);
-      setDevices(fRes.data);
-      setAccountGroups(fRes.accountGroups || []);
-      setEscalations(fRes.escalations || []);
-      setAlarms(aRes.data);
-      setAlarmSummary(aRes.summary);
-
-      // Fallback popup untuk mobile/PWA ketika SSE sempat terputus atau ter-suspend oleh OS mobile
-      if (!hasInitializedAlarmsRef.current) {
-        for (const a of aRes.data) {
-          knownAlarmKeysRef.current.add(a.alarmKey);
+    const run = (async () => {
+      try {
+        const [hRes, fRes, aRes] = await Promise.all([
+          api.getHealth(),
+          api.getFleet(),
+          api.getAlarms({ page: 1, limit: 5000 }),
+        ]);
+        // BEFE-02: Deteksi jika cookie sesi berubah akun dari tab lain agar data lintas akun tidak tercampur
+        if (
+          hRes.user?.userId &&
+          hRes.user.userId.toLowerCase() !== activeUser.userId.toLowerCase()
+        ) {
+          resetSessionData();
+          const meRes = await api.getAuthMe().catch(() => null);
+          const syncedUser = meRes?.authenticated && meRes.user ? meRes.user : hRes.user;
+          setCartoDarkUrl(meRes?.mapConfig?.cartoDarkUrl ?? null);
+          safeStorage.setItem('ms06_operator_name', syncedUser.userId);
+          setUser(syncedUser);
+          toast.info(`Akun aktif berganti ke ${syncedUser.userId}. Data telah dimuat ulang.`);
+          return;
         }
-        hasInitializedAlarmsRef.current = true;
-      } else {
-        const nowMs = Date.now();
-        const missedFresh: AlarmRecord[] = [];
-        for (const a of aRes.data) {
-          if (!knownAlarmKeysRef.current.has(a.alarmKey)) {
+        setHealth(hRes);
+        setDevices(fRes.data);
+        setAccountGroups(fRes.accountGroups || []);
+        setEscalations(fRes.escalations || []);
+        setAlarms(aRes.data);
+        setAlarmSummary(aRes.summary);
+
+        // Fallback popup untuk mobile/PWA ketika SSE sempat terputus atau ter-suspend oleh OS mobile
+        if (!hasInitializedAlarmsRef.current) {
+          for (const a of aRes.data) {
             knownAlarmKeysRef.current.add(a.alarmKey);
-            const occurredMs = new Date(a.occurredAt).getTime();
-            const isRecent = !Number.isNaN(occurredMs) && nowMs - occurredMs <= 5 * 60 * 1000;
-            if (isRecent && a.status === 'open') {
-              missedFresh.push(a);
+          }
+          hasInitializedAlarmsRef.current = true;
+        } else {
+          const nowMs = Date.now();
+          const missedFresh: AlarmRecord[] = [];
+          for (const a of aRes.data) {
+            if (!knownAlarmKeysRef.current.has(a.alarmKey)) {
+              knownAlarmKeysRef.current.add(a.alarmKey);
+              const occurredMs = new Date(a.occurredAt).getTime();
+              const isRecent = !Number.isNaN(occurredMs) && nowMs - occurredMs <= 5 * 60 * 1000;
+              if (isRecent && a.status === 'open') {
+                missedFresh.push(a);
+              }
             }
           }
-        }
-        if (knownAlarmKeysRef.current.size > 10000) {
-          const keep = new Set(aRes.data.map((a) => a.alarmKey));
-          knownAlarmKeysRef.current = keep;
-        }
-        if (missedFresh.length > 0) {
-          // Urutkan kronologis dan tampilkan hingga 3 alarm terbaru yang terlewat SSE
-          for (const fresh of missedFresh.slice(0, 3).reverse()) {
-            triggerAlarmAlert(fresh);
+          if (knownAlarmKeysRef.current.size > 10000) {
+            const keep = new Set(aRes.data.map((a) => a.alarmKey));
+            knownAlarmKeysRef.current = keep;
           }
-          setReportRefreshToken((n) => n + 1);
+          if (missedFresh.length > 0) {
+            // Urutkan kronologis dan tampilkan hingga 3 alarm terbaru yang terlewat SSE
+            for (const fresh of missedFresh.slice(0, 3).reverse()) {
+              triggerAlarmAlert(fresh);
+            }
+            setReportRefreshToken((n) => n + 1);
+          }
+        }
+
+        // Sinkronkan juga toast & detail drawer yang sedang terbuka jika foto/status alarm baru saja terupdate
+        const byKey = new Map(aRes.data.map((a) => [a.alarmKey, a]));
+        setToasts((prev) =>
+          prev.map((t) => {
+            const fresh = byKey.get(t.key);
+            return fresh ? { ...t, alarm: fresh } : t;
+          })
+        );
+        setInspectedAlarm((curr) => (curr ? byKey.get(curr.alarmKey) || curr : curr));
+        setInspectedQueue((prev) => prev.map((a) => byKey.get(a.alarmKey) || a));
+      } catch (err) {
+        const status = (err as Error & { status?: number })?.status;
+        if (status !== 401) {
+          console.error('Refresh error:', err);
+        }
+      } finally {
+        refreshInFlightRef.current = null;
+        if (refreshQueuedRef.current && userRef.current) {
+          refreshQueuedRef.current = false;
+          window.setTimeout(() => {
+            executeRefreshData();
+          }, 250);
         }
       }
+    })();
 
-      // Sinkronkan juga toast & detail drawer yang sedang terbuka jika foto/status alarm baru saja terupdate
-      const byKey = new Map(aRes.data.map((a) => [a.alarmKey, a]));
-      setToasts((prev) =>
-        prev.map((t) => {
-          const fresh = byKey.get(t.key);
-          return fresh ? { ...t, alarm: fresh } : t;
-        })
-      );
-      setInspectedAlarm((curr) => (curr ? byKey.get(curr.alarmKey) || curr : curr));
-      setInspectedQueue((prev) => prev.map((a) => byKey.get(a.alarmKey) || a));
-    } catch (err) {
-      const status = (err as Error & { status?: number })?.status;
-      if (status !== 401) {
-        console.error('Refresh error:', err);
+    refreshInFlightRef.current = run;
+    return run;
+  }, [resetSessionData, triggerAlarmAlert]);
+
+  const scheduleRefreshData = useCallback(
+    (delayMs = 450) => {
+      if (refreshDebounceTimerRef.current !== null) {
+        window.clearTimeout(refreshDebounceTimerRef.current);
       }
-    }
-  }, [user, triggerAlarmAlert]);
+      refreshDebounceTimerRef.current = window.setTimeout(() => {
+        refreshDebounceTimerRef.current = null;
+        executeRefreshData();
+      }, delayMs);
+    },
+    [executeRefreshData]
+  );
+
+  const refreshData = executeRefreshData;
 
   useEffect(() => {
     if (!user) return;
@@ -397,12 +508,11 @@ export function App() {
     refreshData().finally(() => {
       if (active) setInitialDataLoading(false);
     });
-    const timer = setInterval(refreshData, 15000);
 
     // Saat kembali ke aplikasi di HP (layar nyala / pindah tab) atau sinyal pulih, langsung sync & reconnect SSE
     const onWake = () => {
       if (document.visibilityState === 'hidden') return;
-      refreshData();
+      scheduleRefreshData(150);
       setSseReconnectSeq((n) => n + 1);
     };
     document.addEventListener('visibilitychange', onWake);
@@ -410,11 +520,24 @@ export function App() {
 
     return () => {
       active = false;
-      clearInterval(timer);
+      if (refreshDebounceTimerRef.current !== null) {
+        window.clearTimeout(refreshDebounceTimerRef.current);
+        refreshDebounceTimerRef.current = null;
+      }
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('online', onWake);
     };
-  }, [user, refreshData]);
+  }, [user, refreshData, scheduleRefreshData]);
+
+  // PERF-FE-01: Naikkan interval fallback polling jadi 60 detik saat SSE terhubung (15 detik hanya jika SSE putus)
+  useEffect(() => {
+    if (!user) return;
+    const intervalMs = sseConnected ? 60_000 : 15_000;
+    const timer = window.setInterval(() => {
+      executeRefreshData();
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [user, sseConnected, executeRefreshData]);
 
   useEffect(() => {
     if (!user) return;
@@ -424,7 +547,7 @@ export function App() {
     es.addEventListener('connected', () => setSseConnected(true));
 
     es.addEventListener('fleet_update', () => {
-      refreshData();
+      scheduleRefreshData(450);
     });
 
     es.addEventListener('alarm', (ev) => {
@@ -465,30 +588,35 @@ export function App() {
       try {
         const payload = JSON.parse(ev.data);
         if (payload.bulk) {
-          refreshData();
+          scheduleRefreshData(350);
           setReportRefreshToken((n) => n + 1);
           return;
         }
+        // PERF-FE-01: Update state & summary lokal tanpa menembak full refetch /api/alarms?limit=5000
         const updated = payload as AlarmRecord;
-        setAlarms((prev) => prev.map((a) => (a.alarmKey === updated.alarmKey ? updated : a)));
+        setAlarms((prev) => {
+          const next = prev.map((a) => (a.alarmKey === updated.alarmKey ? updated : a));
+          setAlarmSummary(computeLocalAlarmSummary(next));
+          return next;
+        });
         setToasts((prev) => prev.map((t) => (t.key === updated.alarmKey ? { ...t, alarm: updated } : t)));
         setInspectedAlarm((curr) => (curr && curr.alarmKey === updated.alarmKey ? updated : curr));
         setInspectedQueue((prev) => prev.map((a) => (a.alarmKey === updated.alarmKey ? updated : a)));
-        refreshData();
         setReportRefreshToken((n) => n + 1);
       } catch (_) {}
     });
 
     return () => es.close();
-  }, [user, refreshData, triggerAlarmAlert, sseReconnectSeq]);
+  }, [user, scheduleRefreshData, triggerAlarmAlert, sseReconnectSeq]);
 
   const handleLoginSuccess = (loggedInUser: AuthUser, mapConfig?: MapClientConfig) => {
     resetSessionData();
     setAuthNotice(null);
     setCartoDarkUrl(mapConfig?.cartoDarkUrl ?? null);
     if (loggedInUser.serverUrl) setServerUrl(loggedInUser.serverUrl);
-    localStorage.setItem('ms06_operator_name', loggedInUser.userId);
+    safeStorage.setItem('ms06_operator_name', loggedInUser.userId);
     setUser(loggedInUser);
+    broadcastAuthEvent({ type: 'login', userId: loggedInUser.userId });
   };
 
   const handleLogout = async () => {
@@ -501,6 +629,7 @@ export function App() {
       setCartoDarkUrl(null);
       setUser(null);
       setLoggingOut(false);
+      broadcastAuthEvent({ type: 'logout', userId: null });
     }
   };
 
@@ -568,11 +697,15 @@ export function App() {
     payload: { imei: string; status: AlarmStatus; acknowledgedBy: string; notes: string }
   ) => {
     const res = await api.updateAlarm(alarmKey, payload);
-    setAlarms((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
+    setAlarms((prev) => {
+      const next = prev.map((a) => (a.alarmKey === alarmKey ? res.data : a));
+      setAlarmSummary(computeLocalAlarmSummary(next));
+      return next;
+    });
     setInspectedAlarm(res.data);
     setInspectedQueue((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
     setToasts((prev) => prev.filter((t) => t.key !== alarmKey));
-    refreshData();
+    scheduleRefreshData(400);
     setReportRefreshToken((n) => n + 1);
   };
 
@@ -587,16 +720,20 @@ export function App() {
     }
   ) => {
     const res = await api.validateAlarm(alarmKey, payload);
-    setAlarms((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
+    setAlarms((prev) => {
+      const next = prev.map((a) => (a.alarmKey === alarmKey ? res.data : a));
+      setAlarmSummary(computeLocalAlarmSummary(next));
+      return next;
+    });
     setInspectedAlarm(res.data);
     setInspectedQueue((prev) => prev.map((a) => (a.alarmKey === alarmKey ? res.data : a)));
     setToasts((prev) => prev.filter((t) => t.key !== alarmKey));
-    refreshData();
+    scheduleRefreshData(400);
     setReportRefreshToken((n) => n + 1);
   };
 
   const handleQuickStatus = async (alarm: AlarmRecord, status: AlarmStatus) => {
-    const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
+    const op = safeStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
     try {
       await handleUpdateAlarm(alarm.alarmKey, {
         imei: alarm.imei,
@@ -617,7 +754,7 @@ export function App() {
   };
 
   const handleBulkAck = async (owner?: string) => {
-    const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
+    const op = safeStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
     try {
       const res = await api.bulkAcknowledge({
         imei: selectedImei || undefined,
@@ -642,7 +779,7 @@ export function App() {
     isTrueAlarm: boolean;
     remark: string;
   }) => {
-    const op = localStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
+    const op = safeStorage.getItem('ms06_operator_name') || user?.userId || 'Dispatcher';
     const res = await api.bulkValidate({
       ...payload,
       acknowledgedBy: op,
@@ -960,29 +1097,53 @@ export function App() {
         )}
         {tab === 'streaming' && (
           <ErrorBoundary sectionName="Streaming" resetKey={tab}>
-            <StreamingView devices={devices} accountGroups={accountGroups} />
+            <Suspense
+              fallback={
+                <div className="min-h-[50vh] flex items-center justify-center">
+                  <AppLoader variant="orbit" size="md" label="Memuat modul Streaming..." />
+                </div>
+              }
+            >
+              <StreamingView devices={devices} accountGroups={accountGroups} />
+            </Suspense>
           </ErrorBoundary>
         )}
         {tab === 'reports' && (
           <ErrorBoundary sectionName="Reports & Analytics" resetKey={tab}>
-            <ReportsView
-              devices={devices}
-              accountGroups={accountGroups}
-              darkMode={darkMode}
-              cartoDarkUrl={cartoDarkUrl}
-              customMaps={customMaps}
-              refreshToken={reportRefreshToken}
-              onInspectAlarm={handleInspectAlarm}
-            />
+            <Suspense
+              fallback={
+                <div className="min-h-[50vh] flex items-center justify-center">
+                  <AppLoader variant="orbit" size="md" label="Memuat modul Reports & Analytics..." />
+                </div>
+              }
+            >
+              <ReportsView
+                devices={devices}
+                accountGroups={accountGroups}
+                darkMode={darkMode}
+                cartoDarkUrl={cartoDarkUrl}
+                customMaps={customMaps}
+                refreshToken={reportRefreshToken}
+                onInspectAlarm={handleInspectAlarm}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
         {tab === 'fleet' && (
           <ErrorBoundary sectionName="Fleet Devices" resetKey={tab}>
-            <FleetView
-              devices={devices}
-              accountGroups={accountGroups}
-              onOpenLiveVideo={(dev) => setLiveVideoTarget({ device: dev, channel: 1 })}
-            />
+            <Suspense
+              fallback={
+                <div className="min-h-[50vh] flex items-center justify-center">
+                  <AppLoader variant="orbit" size="md" label="Memuat modul Fleet..." />
+                </div>
+              }
+            >
+              <FleetView
+                devices={devices}
+                accountGroups={accountGroups}
+                onOpenLiveVideo={(dev) => setLiveVideoTarget({ device: dev, channel: 1 })}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
       </main>
@@ -1097,111 +1258,13 @@ export function App() {
         onStatusChanged={setWebhookActive}
       />
 
-      {/* Popup Alarm Toast — Mobile: banner atas di bawah header (z-60); Desktop: sudut kanan bawah */}
-      {toasts.length > 0 && (
-        <div className="no-print fixed top-18 inset-x-3 md:top-auto md:left-auto md:bottom-5 md:right-5 z-[60] flex flex-col gap-2.5 md:w-96 max-h-[75vh] overflow-y-auto">
-          {toasts.map(({ key, alarm, remainingMs }) => {
-            const remainSec = Math.ceil(Math.max(0, remainingMs) / 1000);
-            const pct = Math.max(0, Math.min(100, (remainingMs / TOAST_TTL_MS) * 100));
-            const isPaused = pausedToastKey === key;
-            const accent = severityAccentClass(alarm.severity);
-            return (
-              <div
-                key={key}
-                onMouseEnter={() => setPausedToastKey(key)}
-                onMouseLeave={() => setPausedToastKey((curr) => (curr === key ? null : curr))}
-                className={`animate-alarm-in rounded-card bg-surface-elevated/95 backdrop-blur-md border ${accent.border} shadow-modal overflow-hidden`}
-              >
-                <div className="p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className={`w-4 h-4 ${accent.icon} shrink-0`} />
-                      <span
-                        className={`px-1.5 py-0.5 text-[10px] font-bold uppercase rounded border ${severityBadgeClass(alarm.severity)}`}
-                      >
-                        {alarm.severity}
-                      </span>
-                      <span className="text-xs font-mono tabular-nums text-ink-muted">
-                        {formatTimeOnly(alarm.occurredAt)}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold ${
-                          isPaused
-                            ? 'bg-accent-soft text-accent'
-                            : 'bg-surface-subtle border border-line text-ink-secondary'
-                        }`}
-                        title={isPaused ? 'Timer dijeda saat cursor di atas notifikasi' : 'Auto-close countdown'}
-                      >
-                        {isPaused ? 'PAUSE' : `${remainSec}s`}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Tutup notifikasi alarm"
-                        onClick={() => setToasts((prev) => prev.filter((t) => t.key !== key))}
-                        className="p-0.5 rounded text-ink-muted hover:text-ink transition-colors cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="mt-2 flex items-start gap-2.5">
-                    {alarm.media?.snapshotUrl && (
-                      <SnapshotThumbnail
-                        src={alarm.media.snapshotUrl}
-                        alt="Snapshot"
-                        occurredAt={alarm.occurredAt}
-                        readyAt={alarm.media.readyAt}
-                        className="w-16 h-12 cursor-pointer"
-                        onClick={() => {
-                          handleInspectAlarm(alarm, alarms);
-                          setToasts((prev) => prev.filter((t) => t.key !== key));
-                        }}
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="font-bold text-sm text-ink">
-                        {formatEventLabel(alarm.eventName)}
-                      </div>
-                      <div className="text-xs text-ink-secondary mt-0.5">
-                        {alarm.trackerName} · {alarm.speedKmh} km/h
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleInspectAlarm(alarm, alarms);
-                        setToasts((prev) => prev.filter((t) => t.key !== key));
-                      }}
-                      className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-accent-solid hover:bg-accent-hover text-white transition-colors cursor-pointer"
-                    >
-                      Detail
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickStatus(alarm, 'acknowledged')}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-warning-soft hover:opacity-90 text-warning border border-warning-line transition-opacity cursor-pointer"
-                    >
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" /> ACK
-                    </button>
-                  </div>
-                </div>
-                <div className="h-1 w-full bg-surface-subtle">
-                  <div
-                    className={`h-full ${accent.bar} transition-all duration-1000 ease-linear`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {/* PERF-FE-02: Popup Alarm Toast terisolasi agar timer 1 detik tidak me-render ulang seluruh App */}
+      <AlarmToastStack
+        toasts={toasts}
+        onDismiss={(key) => setToasts((prev) => prev.filter((t) => t.key !== key))}
+        onInspect={(alarm) => handleInspectAlarm(alarm, alarms)}
+        onQuickAck={handleQuickStatus}
+      />
     </div>
   );
 }

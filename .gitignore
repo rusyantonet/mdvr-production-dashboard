@@ -1,7 +1,53 @@
+# --- Dependencies & Build ---
 node_modules/
-.env
-/data/
-/cache/
 web/node_modules/
 web/dist/
+web/.vite/
+*.tsbuildinfo
+
+# --- Secrets, Environment & Backup (WAJIB) ---
+.env
+.env.*
+!.env.example
+!deploy/.env.production.example
+*.pem
+*.key
+*.crt
+*.p12
+cookies.txt
+
+# --- Runtime Data, SQLite WAL, Cache & Logs ---
+/data/
+/cache/
+/logs/
 *.log
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db.bak*
+*.part
+*.tmp
+
+# --- File Besar / Media MDVR & Ortofoto GeoTIFF ---
+*.tif
+*.tiff
+*.avmsg
+*.mp4
+*.avi
+
+# --- Testing & Coverage ---
+coverage/
+.nyc_output/
+
+# --- File Kerja Lokal / Audit ---
+*.xlsx
+*.xls
+
+# --- OS & Editor ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+*.swo

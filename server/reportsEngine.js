@@ -5,7 +5,18 @@ const { isFatigueAlarmCode, isSevereFatigueCode } = require('./ms06Client');
 
 function csvEscape(val) {
   if (val === null || val === undefined) return '';
-  const s = String(val);
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? String(val) : '';
+  }
+  let s = String(val);
+  // SEC-11: Mitigasi CSV Formula Injection (Excel/LibreOffice/Sheets) tanpa merusak koordinat negatif valid
+  const isFormulaRisk =
+    /^[\t\r]*[=+@]/.test(s) ||
+    /^[\t\r]/.test(s) ||
+    /^[\t\r]*-(?!\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)?$)/.test(s);
+  if (isFormulaRisk) {
+    s = `'${s}`;
+  }
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

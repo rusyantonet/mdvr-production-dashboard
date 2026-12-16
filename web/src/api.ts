@@ -24,9 +24,18 @@ import type {
 } from './types';
 
 let unauthorizedHandler: (() => void) | null = null;
+let csrfToken: string | null = null;
 
 export function setUnauthorizedHandler(fn: (() => void) | null): void {
   unauthorizedHandler = fn;
+}
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token ? String(token) : null;
+}
+
+export function getCsrfToken(): string | null {
+  return csrfToken;
 }
 
 function toQuery(params: Record<string, string | number | null | undefined>): string {
@@ -48,27 +57,41 @@ async function fetchJson<T>(
   init?: RequestInit,
   options: { skipUnauthorizedCallback?: boolean } = {}
 ): Promise<T> {
+  const method = (init?.method || 'GET').toUpperCase();
+  const headers = new Headers(init?.headers || undefined);
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && csrfToken && !headers.has('X-CSRF-Token')) {
+    headers.set('X-CSRF-Token', csrfToken);
+  }
+
   const res = await fetch(url, {
     credentials: 'same-origin',
     ...init,
+    headers,
   });
 
-  if (res.status === 401 && !options.skipUnauthorizedCallback) {
-    unauthorizedHandler?.();
+  if (res.status === 401) {
+    csrfToken = null;
+    if (!options.skipUnauthorizedCallback) {
+      unauthorizedHandler?.();
+    }
   }
 
   if (!res.ok) {
-    let message = res.statusText;
+    // BEFE-03: Baca body stream TEPAT SEKALI via res.text() lalu JSON.parse agar fallback HTML 502/504 tidak throw "body stream already read"
+    const rawText = await res.text().catch(() => '');
+    let message = res.statusText || `HTTP ${res.status}`;
     let requestId = res.headers.get('X-Request-Id') || undefined;
-    try {
-      const data = await res.json();
-      message = data?.error || data?.message || message;
-      if (data?.requestId && !requestId) {
-        requestId = String(data.requestId);
+    if (rawText) {
+      try {
+        const data = JSON.parse(rawText);
+        message = data?.message || data?.error || message;
+        if (data?.requestId && !requestId) {
+          requestId = String(data.requestId);
+        }
+      } catch {
+        const plain = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (plain) message = plain.slice(0, 220);
       }
-    } catch {
-      const txt = await res.text().catch(() => '');
-      if (txt) message = txt;
     }
     const err = new Error(message) as ApiError;
     err.status = res.status;
@@ -85,6 +108,75 @@ async function fetchJson<T>(
   return res.json() as Promise<T>;
 }
 
+function parseFilenameFromDisposition(disposition: string | null, fallback: string): string {
+  if (!disposition) return fallback;
+  const utf8Match = disposition.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {}
+  }
+  const plainMatch = disposition.match(/filename\s*=\s*"?([^";]+)"?/i);
+  if (plainMatch?.[1]) {
+    return plainMatch[1].trim();
+  }
+  return fallback;
+}
+
+// BEFE-05: Unduh CSV / media via fetch() + Blob agar HTTP 401 otomatis memicu unauthorizedHandler (redirect ke Login)
+export async function downloadAuthenticatedFile(
+  url: string,
+  fallbackFilename = 'minesafedrive-export'
+): Promise<void> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+
+  if (res.status === 401) {
+    csrfToken = null;
+    unauthorizedHandler?.();
+    const err = new Error('Sesi login Anda telah berakhir. Silakan masuk kembali.') as ApiError;
+    err.status = 401;
+    throw err;
+  }
+
+  if (!res.ok) {
+    const rawText = await res.text().catch(() => '');
+    let message = res.statusText || `Gagal mengunduh file (HTTP ${res.status})`;
+    if (rawText) {
+      try {
+        const data = JSON.parse(rawText);
+        message = data?.message || data?.error || message;
+      } catch {
+        const plain = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (plain) message = plain.slice(0, 220);
+      }
+    }
+    const err = new Error(message) as ApiError;
+    err.status = res.status;
+    throw err;
+  }
+
+  const blob = await res.blob();
+  const filename = parseFilenameFromDisposition(
+    res.headers.get('Content-Disposition'),
+    fallbackFilename
+  );
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+  }
+}
+
 export const api = {
   getAuthMe: async (): Promise<AuthMeResponse> => {
     const res = await fetch('/api/auth/me', {
@@ -92,11 +184,21 @@ export const api = {
       cache: 'no-store',
     });
     const data = (await res.json().catch(() => ({ authenticated: false }))) as AuthMeResponse;
-    return res.ok ? data : { authenticated: false, serverUrl: data.serverUrl };
+    if (res.ok && data.authenticated) {
+      csrfToken = data.csrfToken || null;
+      return data;
+    }
+    csrfToken = null;
+    return { authenticated: false };
   },
 
-  login: (payload: { userId: string; password: string }) =>
-    fetchJson<{ authenticated: true; user: AuthUser; mapConfig?: MapClientConfig }>(
+  login: async (payload: { userId: string; password: string }) => {
+    const res = await fetchJson<{
+      authenticated: true;
+      user: AuthUser;
+      csrfToken?: string;
+      mapConfig?: MapClientConfig;
+    }>(
       '/api/auth/login',
       {
         method: 'POST',
@@ -104,14 +206,22 @@ export const api = {
         body: JSON.stringify(payload),
       },
       { skipUnauthorizedCallback: true }
-    ),
+    );
+    csrfToken = res.csrfToken || null;
+    return res;
+  },
 
-  logout: () =>
-    fetchJson<{ authenticated: false }>(
-      '/api/auth/logout',
-      { method: 'POST' },
-      { skipUnauthorizedCallback: true }
-    ),
+  logout: async () => {
+    try {
+      return await fetchJson<{ authenticated: false }>(
+        '/api/auth/logout',
+        { method: 'POST' },
+        { skipUnauthorizedCallback: true }
+      );
+    } finally {
+      csrfToken = null;
+    }
+  },
 
   getHealth: () => fetchJson<HealthResponse>('/api/health'),
 
@@ -127,20 +237,23 @@ export const api = {
       data: FleetDevice[];
     }>('/api/fleet'),
 
-  getAlarms: (params: {
-    imei?: string;
-    owner?: string;
-    eventCode?: string | number;
-    category?: string;
-    severity?: AlarmSeverity | '';
-    status?: AlarmStatus | '';
-    validation?: AlarmValidationFilter;
-    from?: string;
-    to?: string;
-    search?: string;
-    page?: number;
-    limit?: number;
-  } = {}) => fetchJson<AlarmListResponse>(`/api/alarms${toQuery(params)}`),
+  getAlarms: (
+    params: {
+      imei?: string;
+      owner?: string;
+      eventCode?: string | number;
+      category?: string;
+      severity?: AlarmSeverity | '';
+      status?: AlarmStatus | '';
+      validation?: AlarmValidationFilter;
+      from?: string;
+      to?: string;
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
+    signal?: AbortSignal
+  ) => fetchJson<AlarmListResponse>(`/api/alarms${toQuery(params)}`, signal ? { signal } : undefined),
 
   updateAlarm: (
     alarmKey: string,
@@ -203,17 +316,24 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getReportSummary: (params: {
-    from?: string;
-    to?: string;
-    imei?: string;
-    owner?: string;
-    eventCode?: string | number;
-    category?: string;
-    severity?: AlarmSeverity | '';
-    validation?: AlarmValidationFilter;
-    status?: AlarmStatus | '';
-  } = {}) => fetchJson<{ data: ReportSummary }>(`/api/reports/summary${toQuery(params)}`),
+  getReportSummary: (
+    params: {
+      from?: string;
+      to?: string;
+      imei?: string;
+      owner?: string;
+      eventCode?: string | number;
+      category?: string;
+      severity?: AlarmSeverity | '';
+      validation?: AlarmValidationFilter;
+      status?: AlarmStatus | '';
+    } = {},
+    signal?: AbortSignal
+  ) =>
+    fetchJson<{ data: ReportSummary }>(
+      `/api/reports/summary${toQuery(params)}`,
+      signal ? { signal } : undefined
+    ),
 
   getCsvExportUrl: (params: {
     imei?: string;
@@ -227,12 +347,19 @@ export const api = {
     to?: string;
   } = {}) => `/api/reports/export.csv${toQuery(params)}`,
 
-  getTripReport: (params: {
-    from?: string;
-    to?: string;
-    imei?: string;
-    owner?: string;
-  } = {}) => fetchJson<{ data: TripReportData }>(`/api/reports/trips${toQuery(params)}`),
+  getTripReport: (
+    params: {
+      from?: string;
+      to?: string;
+      imei?: string;
+      owner?: string;
+    } = {},
+    signal?: AbortSignal
+  ) =>
+    fetchJson<{ data: TripReportData }>(
+      `/api/reports/trips${toQuery(params)}`,
+      signal ? { signal } : undefined
+    ),
 
   getTripCsvExportUrl: (params: {
     from?: string;
@@ -241,13 +368,20 @@ export const api = {
     owner?: string;
   } = {}) => `/api/reports/trips/export.csv${toQuery(params)}`,
 
-  getGeofenceReport: (params: {
-    from?: string;
-    to?: string;
-    imei?: string;
-    owner?: string;
-    areaName?: string;
-  } = {}) => fetchJson<{ data: GeofenceReportData }>(`/api/reports/geofence${toQuery(params)}`),
+  getGeofenceReport: (
+    params: {
+      from?: string;
+      to?: string;
+      imei?: string;
+      owner?: string;
+      areaName?: string;
+    } = {},
+    signal?: AbortSignal
+  ) =>
+    fetchJson<{ data: GeofenceReportData }>(
+      `/api/reports/geofence${toQuery(params)}`,
+      signal ? { signal } : undefined
+    ),
 
   getGeofenceCsvExportUrl: (params: {
     from?: string;
@@ -257,17 +391,27 @@ export const api = {
     areaName?: string;
   } = {}) => `/api/reports/geofence/export.csv${toQuery(params)}`,
 
-  getHistoryTrack: (params: {
-    imei: string;
-    from?: string;
-    to?: string;
-  }) => fetchJson<{ data: HistoryTrackData }>(`/api/reports/history-track${toQuery(params)}`),
+  getHistoryTrack: (
+    params: {
+      imei: string;
+      from?: string;
+      to?: string;
+    },
+    signal?: AbortSignal
+  ) =>
+    fetchJson<{ data: HistoryTrackData }>(
+      `/api/reports/history-track${toQuery(params)}`,
+      signal ? { signal } : undefined
+    ),
 
   getHistoryTrackCsvUrl: (params: {
     imei?: string;
     from?: string;
     to?: string;
   } = {}) => `/api/reports/history-track/export.csv${toQuery(params)}`,
+
+  downloadFile: (url: string, fallbackFilename?: string) =>
+    downloadAuthenticatedFile(url, fallbackFilename),
 
   getCustomMaps: () =>
     fetchJson<{ count: number; data: CustomMapLayer[] }>('/api/custom-maps'),
@@ -352,6 +496,7 @@ export const api = {
       fetch(`/api/custom-maps/upload/${encodeURIComponent(uploadId)}`, {
         method: 'DELETE',
         credentials: 'same-origin',
+        headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : undefined,
       }).catch(() => {});
       throw err;
     }

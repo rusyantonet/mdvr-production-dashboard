@@ -1,11 +1,15 @@
 'use strict';
 
 const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 const zlib = require('zlib');
+const { promisify } = require('util');
 const GeoTIFF = require('geotiff');
 const geokeysToProj4 = require('geotiff-geokeys-to-proj4');
 const proj4 = require('proj4');
+
+const deflateAsync = promisify(zlib.deflate);
 
 const TILE_SIZE = 256;
 const WORLD_HALF_M = 20037508.342789244;
@@ -62,6 +66,35 @@ function encodeRgbaToPng(rgba, width, height) {
   }
 
   const compressed = zlib.deflateSync(raw, { level: 3 });
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', compressed),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// PERF-BE-01: Async PNG deflate di libuv threadpool agar render tile tidak memblokir event loop
+async function encodeRgbaToPngAsync(rgba, width, height) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (stride + 1);
+    raw[rowStart] = 0;
+    rgba.copy(raw, rowStart + 1, y * stride, (y + 1) * stride);
+  }
+
+  const compressed = await deflateAsync(raw, { level: 3 });
   return Buffer.concat([
     sig,
     pngChunk('IHDR', ihdr),
@@ -307,18 +340,43 @@ class CustomMapEngine {
     tileCacheDir,
     maxCacheMb = 1024,
     maxCacheFiles = 25000,
+    maxConcurrentRenders = 4,
     logger = null,
   }) {
     this.tileCacheDir = tileCacheDir;
     this.maxCacheBytes = Math.max(16, Number(maxCacheMb) || 1024) * 1024 * 1024;
     this.maxCacheFiles = Math.max(100, Number(maxCacheFiles) || 25000);
+    // PERF-BE-01: Bounded concurrency semaphore agar burst pan/zoom tidak memblokir SSE heartbeat
+    this.maxConcurrentRenders = Math.max(1, Math.min(16, Number(maxConcurrentRenders) || 4));
+    this.activeRenders = 0;
+    this.renderWaitQueue = [];
     this.logger = logger;
     fs.mkdirSync(this.tileCacheDir, { recursive: true });
     this.handles = new Map();
     this.inFlight = new Map();
     this.pruneInitTimer = null;
     this.pruneTimer = null;
+    this.pruneRunning = false;
     this.lastPruneStats = null;
+  }
+
+  _acquireRenderSlot() {
+    if (this.activeRenders < this.maxConcurrentRenders) {
+      this.activeRenders += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.renderWaitQueue.push(resolve);
+    });
+  }
+
+  _releaseRenderSlot() {
+    const next = this.renderWaitQueue.shift();
+    if (next) {
+      next();
+    } else {
+      this.activeRenders = Math.max(0, this.activeRenders - 1);
+    }
   }
 
   async inspectGeoTiff(filePath) {
@@ -517,8 +575,10 @@ class CustomMapEngine {
 
   async renderTile(mapRecord, z, x, y) {
     const cachePath = this.getTileCachePath(mapRecord.userId, mapRecord.id, z, x, y);
-    if (fs.existsSync(cachePath)) {
-      return fs.readFileSync(cachePath);
+    try {
+      return await fsp.readFile(cachePath);
+    } catch {
+      // cache miss
     }
 
     const inflightKey = `${mapRecord.id}:${z}:${x}:${y}`;
@@ -526,7 +586,14 @@ class CustomMapEngine {
       return this.inFlight.get(inflightKey);
     }
 
-    const job = this._computeTile(mapRecord, z, x, y, cachePath).finally(() => {
+    const job = (async () => {
+      await this._acquireRenderSlot();
+      try {
+        return await this._computeTile(mapRecord, z, x, y, cachePath);
+      } finally {
+        this._releaseRenderSlot();
+      }
+    })().finally(() => {
       this.inFlight.delete(inflightKey);
     });
     this.inFlight.set(inflightKey, job);
@@ -805,13 +872,13 @@ class CustomMapEngine {
       return null;
     }
 
-    const png = encodeRgbaToPng(out, TILE_SIZE, TILE_SIZE);
+    const png = await encodeRgbaToPngAsync(out, TILE_SIZE, TILE_SIZE);
 
     try {
-      fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+      await fsp.mkdir(path.dirname(cachePath), { recursive: true });
       const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
-      fs.writeFileSync(tmpPath, png);
-      fs.renameSync(tmpPath, cachePath);
+      await fsp.writeFile(tmpPath, png);
+      await fsp.rename(tmpPath, cachePath);
     } catch {
       // ignore cache write race
     }
@@ -964,24 +1031,137 @@ class CustomMapEngine {
     return this.lastPruneStats;
   }
 
+  // PERF-BE-01: Pruning tile cache non-blocking (fs.promises) untuk jadwal background produksi
+  async pruneTileCacheAsync() {
+    if (this.pruneRunning) return this.lastPruneStats;
+    this.pruneRunning = true;
+    const started = Date.now();
+    const versionRoot = path.join(this.tileCacheDir, TILE_CACHE_VERSION);
+    try {
+      try {
+        await fsp.access(versionRoot);
+      } catch {
+        this.lastPruneStats = {
+          at: new Date().toISOString(),
+          scannedFiles: 0,
+          deletedFiles: 0,
+          freedBytes: 0,
+          remainingFiles: 0,
+          remainingBytes: 0,
+          durationMs: Date.now() - started,
+        };
+        return this.lastPruneStats;
+      }
+
+      const files = [];
+      let totalBytes = 0;
+      const walk = async (dirPath) => {
+        let entries;
+        try {
+          entries = await fsp.readdir(dirPath, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          const full = path.join(dirPath, entry.name);
+          if (entry.isDirectory()) {
+            await walk(full);
+          } else if (entry.isFile() && entry.name.endsWith('.png')) {
+            try {
+              const st = await fsp.stat(full);
+              totalBytes += st.size;
+              files.push({
+                filePath: full,
+                size: st.size,
+                touchMs: Math.max(st.atimeMs || 0, st.mtimeMs || 0),
+              });
+            } catch {}
+          }
+        }
+      };
+
+      await walk(versionRoot);
+
+      let deletedFiles = 0;
+      let freedBytes = 0;
+      let remainingFiles = files.length;
+      let remainingBytes = totalBytes;
+
+      if (totalBytes > this.maxCacheBytes || files.length > this.maxCacheFiles) {
+        const targetBytes = Math.floor(this.maxCacheBytes * 0.9);
+        const targetFiles = Math.floor(this.maxCacheFiles * 0.9);
+        files.sort((a, b) => a.touchMs - b.touchMs);
+
+        for (const f of files) {
+          if (remainingBytes <= targetBytes && remainingFiles <= targetFiles) break;
+          try {
+            await fsp.unlink(f.filePath);
+            deletedFiles += 1;
+            freedBytes += f.size;
+            remainingFiles -= 1;
+            remainingBytes -= f.size;
+          } catch {}
+        }
+
+        const removeEmptyDirs = async (dirPath) => {
+          let entries;
+          try {
+            entries = await fsp.readdir(dirPath, { withFileTypes: true });
+          } catch {
+            return;
+          }
+          for (const entry of entries) {
+            if (entry.isDirectory()) {
+              await removeEmptyDirs(path.join(dirPath, entry.name));
+            }
+          }
+          if (dirPath !== versionRoot) {
+            try {
+              const rest = await fsp.readdir(dirPath);
+              if (rest.length === 0) await fsp.rmdir(dirPath);
+            } catch {}
+          }
+        };
+        await removeEmptyDirs(versionRoot);
+      }
+
+      this.lastPruneStats = {
+        at: new Date().toISOString(),
+        scannedFiles: files.length,
+        deletedFiles,
+        freedBytes,
+        remainingFiles,
+        remainingBytes,
+        durationMs: Date.now() - started,
+      };
+      if (deletedFiles > 0 && this.logger) {
+        this.logger.info('Custom map tile cache pruned (async)', {
+          deletedFiles,
+          freedMb: Number((freedBytes / 1048576).toFixed(2)),
+          remainingFiles,
+          remainingMb: Number((remainingBytes / 1048576).toFixed(2)),
+        });
+      }
+      return this.lastPruneStats;
+    } finally {
+      this.pruneRunning = false;
+    }
+  }
+
   startCachePruner(intervalMs = 30 * 60 * 1000) {
     if (this.pruneTimer || this.pruneInitTimer) return;
     this.pruneInitTimer = setTimeout(() => {
       this.pruneInitTimer = null;
-      try {
-        this.pruneTileCache();
-      } catch (err) {
+      this.pruneTileCacheAsync().catch((err) => {
         if (this.logger) this.logger.warn('Tile cache initial prune failed', { err });
-      }
+      });
     }, 15000);
     if (this.pruneInitTimer.unref) this.pruneInitTimer.unref();
 
     this.pruneTimer = setInterval(() => {
-      try {
-        this.pruneTileCache();
-      } catch (err) {
+      this.pruneTileCacheAsync().catch((err) => {
         if (this.logger) this.logger.warn('Tile cache periodic prune failed', { err });
-      }
+      });
     }, Math.max(60000, intervalMs));
     if (this.pruneTimer.unref) this.pruneTimer.unref();
   }
@@ -1001,6 +1181,9 @@ class CustomMapEngine {
     return {
       openHandles: this.handles.size,
       inFlightTiles: this.inFlight.size,
+      activeRenders: this.activeRenders,
+      queuedRenders: this.renderWaitQueue.length,
+      maxConcurrentRenders: this.maxConcurrentRenders,
       maxCacheMb: Math.round(this.maxCacheBytes / 1048576),
       maxCacheFiles: this.maxCacheFiles,
       lastPrune: this.lastPruneStats,

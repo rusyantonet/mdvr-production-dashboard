@@ -4,11 +4,11 @@ const { sendJson, readJsonBody } = require('../httpUtils');
 const { validateWebhookUrl } = require('../webhookNotifier');
 
 function createWebhookRoutes({ webhookNotifier, workflowDb, logger }) {
-  return async function handleWebhookRoutes({ req, res, urlObj, pathname, session }) {
+  return async function handleWebhookRoutes({ req, res, urlObj, pathname, session, scopedDb, bridge }) {
     if (!pathname.startsWith('/api/webhook')) return false;
 
     const userId = session.userId;
-    const db = workflowDb || webhookNotifier?.workflowDb || session.bridge?.workflowDb;
+    const db = workflowDb || webhookNotifier?.workflowDb || bridge?.workflowDb || null;
 
     // GET /api/webhook/settings
     if (req.method === 'GET' && pathname === '/api/webhook/settings') {

@@ -7,6 +7,7 @@ const {
   normalizeDevice,
   normalizeAlarm,
   isAllowedAlarmCategory,
+  ALLOWED_ALARM_CODES,
   parseAccountHierarchy,
   formatSecondsToHms,
   mergeTripReportChunks,
@@ -147,9 +148,29 @@ class ProductionBridge extends EventEmitter {
     this.accountGroups = [];
     this.ownerByImei = new Map(); // imei -> { ownerAccounts: string[], primaryOwner: string }
     this.recentAlarms = [];
+    // API-01: Rolling 24h buffer agar polling 15 detik bersifat incremental pasca initial sync
+    this.rawAlarms24hMap = new Map(); // alarmKey -> normalizedAlarm
+    this.lastFullAlarmSyncAt = 0;
+    this.incrementalWindowMin =
+      options.incrementalWindowMin ?? config.LIVE_INCREMENTAL_WINDOW_MIN;
+    this.fullReconcileIntervalMs =
+      options.fullReconcileIntervalMs ?? config.LIVE_FULL_RECONCILE_INTERVAL_MS;
+    this.historyAlarmTypesFilter =
+      options.historyAlarmTypesFilter ?? config.MS06_HISTORY_ALARM_TYPES_FILTER;
+    // API-02: Cache OpenAPI LastLocation (dipanggil tiap 2 menit untuk obd_stream/channel)
+    this.openApiLastLocIntervalMs =
+      options.openApiLastLocIntervalMs ?? config.OPENAPI_LAST_LOC_INTERVAL_MS;
+    this.lastOpenApiLocSyncAt = 0;
+    this.cachedOpenApiLocMap = new Map();
+    // API-03: Single-flight background sync validasi 2 arah
+    this.validationImeiBatchSize =
+      options.validationImeiBatchSize ?? config.MS06_VALIDATION_IMEI_BATCH_SIZE;
+    this.validationSyncInFlight = false;
     this.seenAlarmKeys = new Set();
     this.alarmMediaSig = new Map(); // alarmKey -> "snap|vid|readyAt|val|notes"
     this.mediaReadyAt = new Map(); // "imei:file" -> ms timestamp
+    // PERF-BE-01: Negative cache singkat (15s) mencegah 5x syscall fs.*Sync berulang per alarm belum ter-cache
+    this.mediaMissingCheckedAt = new Map(); // "imei:file" -> ms timestamp
     this.mediaPrefetchAttempts = new Map(); // "imei:file" -> attempts count
     this.lastTrackersSyncAt = 0;
     this.lastValidationSyncAt = 0;
@@ -204,15 +225,16 @@ class ProductionBridge extends EventEmitter {
     }
   }
 
-  async syncNow() {
+  async syncNow({ forceFull = false } = {}) {
     if (this.polling) return;
     this.polling = true;
     try {
+      const nowMs = Date.now();
       // 1. Fetch daftar tracker + pohon hierarki pemilik akun (refresh tiap 5 menit atau saat pertama kali)
       if (
         this.trackerMap.size === 0 ||
         !this.lastTrackersSyncAt ||
-        Date.now() - this.lastTrackersSyncAt > 5 * 60 * 1000
+        nowMs - this.lastTrackersSyncAt > 5 * 60 * 1000
       ) {
         const [trackers, userTree] = await Promise.all([
           this.client.getTrackers(),
@@ -237,15 +259,32 @@ class ProductionBridge extends EventEmitter {
       const imeis = Array.from(this.trackerMap.keys());
       if (imeis.length === 0) return;
 
-      // 2. Fetch LastLocation dari OpenAPI + status realtime Online/Offline asli dari Web MS06 (/Location/GetAllLastLocations)
-      const [lastLocs, webLocs] = await Promise.all([
-        this.client.getLastLocations(imeis),
+      // 2. API-02: Fetch status realtime Online/Offline dari Web MS06 tiap 15s;
+      // OpenAPI /openapi/api/LastLocation hanya dipanggil tiap 2 menit (atau bila webLocs kosong)
+      const needOpenApiLocs =
+        forceFull ||
+        this.cachedOpenApiLocMap.size === 0 ||
+        nowMs - this.lastOpenApiLocSyncAt >= this.openApiLastLocIntervalMs;
+
+      const [maybeLastLocs, webLocs] = await Promise.all([
+        needOpenApiLocs ? this.client.getLastLocations(imeis) : Promise.resolve(null),
         this.client.getAllWebLastLocations({ onlyOnline: false }).catch((err) => {
           this._log('warn', 'MS06 web last-locations fallback', { err });
           return [];
         }),
       ]);
-      const locMap = new Map(lastLocs.map((l) => [String(l.sn_imei_id), l]));
+
+      let effectiveLastLocs = maybeLastLocs;
+      if (!effectiveLastLocs && webLocs.length === 0) {
+        effectiveLastLocs = await this.client.getLastLocations(imeis);
+      }
+      if (Array.isArray(effectiveLastLocs)) {
+        this.cachedOpenApiLocMap = new Map(
+          effectiveLastLocs.map((l) => [String(l.sn_imei_id), l])
+        );
+        this.lastOpenApiLocSyncAt = Date.now();
+      }
+      const locMap = this.cachedOpenApiLocMap;
       const webLocMap = new Map(
         webLocs
           .filter((item) => item?.tracker?.imei)
@@ -258,25 +297,71 @@ class ProductionBridge extends EventEmitter {
         }
       }
 
-      // 3. Fetch alarm 24 jam terakhir untuk Live Feed
+      // 3. API-01: Incremental polling pasca initial sync 24 jam (tarik window 15 menit terakhir + full reconcile tiap 30 menit)
       const now = new Date();
-      const begin = new Date(now.getTime() - 24 * 3600 * 1000);
+      const cutoff24hMs = now.getTime() - 24 * 3600 * 1000;
+      const begin24h = new Date(cutoff24hMs);
+      const shouldFullFetch =
+        forceFull ||
+        !this.initialPollDone ||
+        this.rawAlarms24hMap.size === 0 ||
+        now.getTime() - this.lastFullAlarmSyncAt >= this.fullReconcileIntervalMs;
+
+      const fetchBegin = shouldFullFetch
+        ? begin24h
+        : new Date(now.getTime() - this.incrementalWindowMin * 60 * 1000);
+
+      const alarmTypesParam = this.historyAlarmTypesFilter ? ALLOWED_ALARM_CODES.join(',') : '';
       const rawAlarms = await this.client.getHistoryAlarms({
         imeis,
-        beginDate: begin,
+        beginDate: fetchBegin,
         endDate: now,
+        alarmTypes: alarmTypesParam,
         limit: 0,
       });
 
-      const normalizedAlarms = rawAlarms
+      const fetchedNormalized = rawAlarms
         .map((r) => normalizeAlarm(r, this.trackerMap))
-        .filter((a) => isAllowedAlarmCategory(a.category))
-        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+        .filter((a) => isAllowedAlarmCategory(a.category));
 
-      // Sinkronisasi 2 arah status validasi (True/False + Remark) dari MS06 Web Report (tiap 60 detik / saat awal)
-      if (!this.lastValidationSyncAt || Date.now() - this.lastValidationSyncAt >= 60 * 1000) {
-        await this.syncValidationsFromMs06(normalizedAlarms, { imeis, beginDate: begin, endDate: now });
+      if (shouldFullFetch) {
+        this.rawAlarms24hMap.clear();
+        for (const a of fetchedNormalized) {
+          this.rawAlarms24hMap.set(a.alarmKey, a);
+        }
+        this.lastFullAlarmSyncAt = now.getTime();
+      } else {
+        for (const a of fetchedNormalized) {
+          this.rawAlarms24hMap.set(a.alarmKey, a);
+        }
+        // Pangkas alarm > 24 jam dari buffer rolling
+        for (const [k, existing] of this.rawAlarms24hMap.entries()) {
+          const ts = new Date(existing.occurredAt).getTime();
+          if (Number.isFinite(ts) && ts < cutoff24hMs) {
+            this.rawAlarms24hMap.delete(k);
+          }
+        }
+      }
+
+      const normalizedAlarms = Array.from(this.rawAlarms24hMap.values()).sort((a, b) =>
+        b.occurredAt.localeCompare(a.occurredAt)
+      );
+
+      // 4. API-03: Sinkronisasi 2 arah status validasi (blocking hanya saat initial sync; non-blocking di background pada siklus 60s)
+      if (!this.lastValidationSyncAt) {
+        await this.syncValidationsFromMs06(normalizedAlarms, {
+          imeis,
+          beginDate: begin24h,
+          endDate: now,
+        });
         this.lastValidationSyncAt = Date.now();
+      } else if (Date.now() - this.lastValidationSyncAt >= 60 * 1000) {
+        this.lastValidationSyncAt = Date.now();
+        this._scheduleBackgroundValidationSync(normalizedAlarms, {
+          imeis,
+          beginDate: begin24h,
+          endDate: now,
+        });
       }
 
       const mergedAlarms = this.workflowDb
@@ -1312,6 +1397,7 @@ class ProductionBridge extends EventEmitter {
         chunkDays: this.historyChunkDays,
         concurrency: this.historyConcurrency,
         timeoutMs: this.historyTimeoutMs,
+        imeiBatchSize: this.validationImeiBatchSize,
       });
       if (!validatedList || validatedList.length === 0) return 0;
 
@@ -1368,6 +1454,24 @@ class ProductionBridge extends EventEmitter {
     }
   }
 
+  _scheduleBackgroundValidationSync(alarms, rangeOpts) {
+    if (this.validationSyncInFlight) return;
+    this.validationSyncInFlight = true;
+    this.syncValidationsFromMs06(alarms, rangeOpts)
+      .then((syncedCount) => {
+        if (syncedCount > 0) {
+          this.refreshWorkflowState();
+          this.emit('alarm_updated', { bulk: true, source: 'ms06_sync', syncedCount });
+        }
+      })
+      .catch((err) => {
+        this._log('warn', 'Background MS06 validation sync failed', { err });
+      })
+      .finally(() => {
+        this.validationSyncInFlight = false;
+      });
+  }
+
   attachMediaReadyMeta(alarm) {
     if (!alarm || !alarm.media || !alarm.media.snapshotFile) return alarm;
     const imei = String(alarm.imei || '').replace(/[^0-9A-Za-z_-]/g, '');
@@ -1375,13 +1479,24 @@ class ProductionBridge extends EventEmitter {
     const cacheKey = `${imei}:${file}`;
     let readyAt = this.mediaReadyAt.get(cacheKey) || null;
     if (!readyAt) {
-      const ext = path.extname(file).toLowerCase();
-      const cachedPath = path.join(this.mediaCacheDir, imei, file);
-      if (isValidCachedImageFile(cachedPath, ext)) {
-        try {
-          readyAt = Math.floor(fs.statSync(cachedPath).mtimeMs);
-          this.mediaReadyAt.set(cacheKey, readyAt);
-        } catch (_) {}
+      // PERF-BE-01: Negative cache 15 detik untuk menghindari 5x syscall fs.*Sync berulang per alarm belum ter-cache
+      const now = Date.now();
+      const lastMiss = this.mediaMissingCheckedAt.get(cacheKey) || 0;
+      if (now - lastMiss >= 15_000) {
+        const ext = path.extname(file).toLowerCase();
+        const cachedPath = path.join(this.mediaCacheDir, imei, file);
+        if (isValidCachedImageFile(cachedPath, ext)) {
+          try {
+            readyAt = Math.floor(fs.statSync(cachedPath).mtimeMs);
+            this.mediaReadyAt.set(cacheKey, readyAt);
+            this.mediaMissingCheckedAt.delete(cacheKey);
+          } catch (_) {}
+        } else {
+          this.mediaMissingCheckedAt.set(cacheKey, now);
+          if (this.mediaMissingCheckedAt.size > 5000) {
+            this.mediaMissingCheckedAt.clear();
+          }
+        }
       }
     }
     if (!readyAt) return alarm;
@@ -1402,6 +1517,7 @@ class ProductionBridge extends EventEmitter {
     const alreadyKnown = this.mediaReadyAt.has(cacheKey);
     const readyAt = this.mediaReadyAt.get(cacheKey) || Date.now();
     this.mediaReadyAt.set(cacheKey, readyAt);
+    this.mediaMissingCheckedAt.delete(cacheKey);
     this.mediaPrefetchAttempts.delete(cacheKey);
 
     // Update recentAlarms & broadcast alarm_updated jika sebelumnya belum ready
@@ -1473,6 +1589,14 @@ class ProductionBridge extends EventEmitter {
     if (this.mediaPrefetchAttempts.size > 200) {
       this.mediaPrefetchAttempts.clear();
     }
+  }
+
+  // ARCH-01: Enkapsulasi refresh state workflow agar route tidak memutasi recentAlarms secara langsung
+  refreshWorkflowState() {
+    this.recentAlarms = this.workflowDb
+      .mergeAlarms(this.recentAlarms)
+      .map((a) => this.attachMediaReadyMeta(a));
+    return this.recentAlarms;
   }
 
   findAlarmByKey(alarmKey) {

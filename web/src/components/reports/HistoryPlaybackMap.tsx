@@ -8,6 +8,7 @@ import type {
   HistoryTrackStop,
 } from '../../types';
 import { formatDateTime, formatEventLabel, formatTimeOnly } from '../../utils/format';
+import { safeStorage } from '../../utils/storage';
 import { AppLoader } from '../AppLoader';
 
 interface HistoryPlaybackMapProps {
@@ -104,12 +105,8 @@ function getSpeedColor(speedKmh: number): string {
 }
 
 function getInitialBasemap(): BasemapId {
-  try {
-    const saved = localStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapId | null;
-    if (saved && saved in BASEMAPS) return saved;
-  } catch {
-    // ignore storage errors
-  }
+  const saved = safeStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapId | null;
+  if (saved && saved in BASEMAPS) return saved;
   return 'osm';
 }
 
@@ -264,11 +261,7 @@ export function HistoryPlaybackMap({
   const handleSelectBasemap = (next: BasemapId) => {
     triedFallbacksRef.current = new Set([next]);
     setBasemap(next);
-    try {
-      localStorage.setItem(BASEMAP_STORAGE_KEY, next);
-    } catch {
-      // ignore
-    }
+    safeStorage.setItem(BASEMAP_STORAGE_KEY, next);
   };
 
   const fitRouteBounds = useCallback(() => {

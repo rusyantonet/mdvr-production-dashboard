@@ -1,6 +1,6 @@
 'use strict';
 
-const { getLocalIPv4s, sendJson, readJsonBody } = require('../httpUtils');
+const { sendJson, readJsonBody, safeDecodeURIComponent } = require('../httpUtils');
 const { computeFatigueEscalations, matchesValidationFilter } = require('../reportsEngine');
 
 function createAlarmRoutes({
@@ -8,13 +8,21 @@ function createAlarmRoutes({
   sessionManager,
   mediaTranscoder,
   customMapEngine,
-  loginRateLimiter,
-  liveStreamManager,
-  webhookNotifier,
+  sessionActionRateLimiter,
   logger,
 }) {
-  return async function handleAlarmRoutes({ req, res, urlObj, pathname, session, bridge, sseClients }) {
-    // --- HEALTH ---
+  return async function handleAlarmRoutes({ req, res, urlObj, pathname, session, scopedDb, bridge, sseClients }) {
+    const refreshBridgeWorkflow = () => {
+      if (typeof bridge.refreshWorkflowState === 'function') {
+        bridge.refreshWorkflowState();
+      } else {
+        bridge.recentAlarms = bridge.workflowDb
+          .mergeAlarms(bridge.recentAlarms)
+          .map((a) => bridge.attachMediaReadyMeta(a));
+      }
+    };
+
+    // --- HEALTH (SEC-09: hanya data scoped akun ini, tanpa localIps / statistik lintas akun) ---
     if (req.method === 'GET' && pathname === '/api/health') {
       const onlineCount = bridge.devices.filter((d) => d.online).length;
       const openAlarms = bridge.recentAlarms.filter((a) => a.status === 'open').length;
@@ -24,11 +32,10 @@ function createAlarmRoutes({
         200,
         {
           status: bridge.lastError ? 'degraded' : 'ok',
-          source: session.serverUrl,
-          user: sessionManager.getPublicUser(session),
+          user: sessionManager.getPublicUser(session, bridge.devices.length),
           uptimeSec: Math.floor(process.uptime()),
           lastSyncAt: bridge.lastSyncAt ? new Date(bridge.lastSyncAt).toISOString() : null,
-          lastError: bridge.lastError,
+          lastError: bridge.lastError ? 'Sinkronisasi upstream mengalami kendala sementara.' : null,
           pollIntervalMs: config.POLL_INTERVAL_MS,
           sseSubscribers: sseClients.size,
           stats: {
@@ -44,25 +51,12 @@ function createAlarmRoutes({
               heapUsed: Math.round(mem.heapUsed / 1048576),
               heapTotal: Math.round(mem.heapTotal / 1048576),
             },
-            sessions: sessionManager.getStats(),
             mediaTranscoder: mediaTranscoder ? mediaTranscoder.getStats() : null,
-            customMaps: customMapEngine && typeof customMapEngine.getStats === 'function'
-              ? customMapEngine.getStats()
-              : null,
-            loginShield:
-              loginRateLimiter && typeof loginRateLimiter.getStats === 'function'
-                ? loginRateLimiter.getStats()
-                : null,
-            liveStreams:
-              liveStreamManager && typeof liveStreamManager.getStats === 'function'
-                ? liveStreamManager.getStats()
-                : null,
-            webhook:
-              webhookNotifier && typeof webhookNotifier.getStats === 'function'
-                ? webhookNotifier.getStats()
+            customMaps:
+              customMapEngine && typeof customMapEngine.getStats === 'function'
+                ? customMapEngine.getStats()
                 : null,
           },
-          localIps: getLocalIPv4s(),
         },
         {},
         req
@@ -70,8 +64,25 @@ function createAlarmRoutes({
       return true;
     }
 
-    // --- FORCE SYNC ---
+    // --- FORCE SYNC (SEC-11: dilindungi rate limit per sesi) ---
     if (req.method === 'POST' && pathname === '/api/sync') {
+      if (sessionActionRateLimiter) {
+        const limitCheck = sessionActionRateLimiter.check(session.userId, 'sync', Date.now(), 6);
+        if (!limitCheck.allowed) {
+          sendJson(
+            res,
+            429,
+            {
+              error: 'RATE_LIMITED',
+              message: `Terlalu banyak permintaan sinkronisasi manual. Coba lagi dalam ${limitCheck.retryAfterSec} detik.`,
+              retryAfterSec: limitCheck.retryAfterSec,
+            },
+            { 'Retry-After': String(limitCheck.retryAfterSec) },
+            req
+          );
+          return true;
+        }
+      }
       await bridge.syncNow();
       sendJson(
         res,
@@ -147,22 +158,40 @@ function createAlarmRoutes({
         });
       }
 
+      // PERF-BE-04: Hitung seluruh ringkasan KPI dalam 1 pass loop O(n) (menggantikan 10x .filter() terpisah)
       const total = list.length;
       const summary = {
         total,
-        open: list.filter((a) => a.status === 'open').length,
-        critical: list.filter((a) => a.severity === 'critical').length,
-        criticalOpen: list.filter((a) => a.severity === 'critical' && a.status === 'open').length,
-        overspeed: list.filter((a) => a.category === 'OVERSPEED' || a.eventCode === 19).length,
-        overspeedOpen: list.filter(
-          (a) => (a.category === 'OVERSPEED' || a.eventCode === 19) && a.status === 'open'
-        ).length,
-        acknowledged: list.filter((a) => a.status === 'acknowledged').length,
-        resolved: list.filter((a) => a.status === 'resolved').length,
-        trueAlarms: list.filter((a) => a.validation === 'true_alarm').length,
-        falseAlarms: list.filter((a) => a.validation === 'false_alarm').length,
-        unvalidatedAlarms: list.filter((a) => !a.validation).length,
+        open: 0,
+        critical: 0,
+        criticalOpen: 0,
+        overspeed: 0,
+        overspeedOpen: 0,
+        acknowledged: 0,
+        resolved: 0,
+        trueAlarms: 0,
+        falseAlarms: 0,
+        unvalidatedAlarms: 0,
       };
+      for (const a of list) {
+        const isOpen = a.status === 'open';
+        const isCritical = a.severity === 'critical';
+        const isOverspeed = a.category === 'OVERSPEED' || a.eventCode === 19;
+        if (isOpen) summary.open += 1;
+        else if (a.status === 'acknowledged') summary.acknowledged += 1;
+        else if (a.status === 'resolved') summary.resolved += 1;
+        if (isCritical) {
+          summary.critical += 1;
+          if (isOpen) summary.criticalOpen += 1;
+        }
+        if (isOverspeed) {
+          summary.overspeed += 1;
+          if (isOpen) summary.overspeedOpen += 1;
+        }
+        if (a.validation === 'true_alarm') summary.trueAlarms += 1;
+        else if (a.validation === 'false_alarm') summary.falseAlarms += 1;
+        else summary.unvalidatedAlarms += 1;
+      }
 
       const offset = (page - 1) * limit;
       const paged = list.slice(offset, offset + limit);
@@ -201,13 +230,16 @@ function createAlarmRoutes({
         const ownerImeis = bridge.getImeisForOwner(body.owner);
         target = ownerImeis ? target.filter((a) => ownerImeis.has(a.imei)) : [];
       }
-      const resAck = bridge.workflowDb.bulkAcknowledge(target, {
-        acknowledgedBy: body.acknowledgedBy || session.userId,
-        notes: body.notes || '',
-      });
-      bridge.recentAlarms = bridge.workflowDb.mergeAlarms(bridge.recentAlarms).map((a) =>
-        bridge.attachMediaReadyMeta(a)
-      );
+      const resAck = scopedDb
+        ? scopedDb.bulkAcknowledgeAlarms(target, {
+            acknowledgedBy: body.acknowledgedBy || session.userId,
+            notes: body.notes || '',
+          })
+        : bridge.workflowDb.bulkAcknowledge(target, {
+            acknowledgedBy: body.acknowledgedBy || session.userId,
+            notes: body.notes || '',
+          });
+      refreshBridgeWorkflow();
       bridge.emit('alarm_updated', { bulk: true, ...resAck });
       sendJson(res, 200, { data: resAck }, {}, req);
       return true;
@@ -215,6 +247,23 @@ function createAlarmRoutes({
 
     // --- BULK VALIDATE (TRUE / FALSE ALARM -> SYNC KE MS06 PRODUCTION) ---
     if (req.method === 'POST' && pathname === '/api/alarms/bulk-validate') {
+      if (sessionActionRateLimiter) {
+        const limitCheck = sessionActionRateLimiter.check(session.userId, 'bulk_validate', Date.now(), 6);
+        if (!limitCheck.allowed) {
+          sendJson(
+            res,
+            429,
+            {
+              error: 'RATE_LIMITED',
+              message: `Terlalu banyak permintaan validasi massal. Coba lagi dalam ${limitCheck.retryAfterSec} detik.`,
+              retryAfterSec: limitCheck.retryAfterSec,
+            },
+            { 'Retry-After': String(limitCheck.retryAfterSec) },
+            req
+          );
+          return true;
+        }
+      }
       if (typeof req.setTimeout === 'function') req.setTimeout(0);
       if (typeof res.setTimeout === 'function') res.setTimeout(0);
 
@@ -327,9 +376,7 @@ function createAlarmRoutes({
 
       await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
-      bridge.recentAlarms = bridge.workflowDb.mergeAlarms(bridge.recentAlarms).map((a) =>
-        bridge.attachMediaReadyMeta(a)
-      );
+      refreshBridgeWorkflow();
       const result = {
         totalTargeted: targets.length,
         validatedCount,
@@ -346,16 +393,42 @@ function createAlarmRoutes({
     if (pathname.startsWith('/api/alarms/item/')) {
       const subPath = pathname.slice('/api/alarms/item/'.length);
 
+      const resolveAndAuthorizeAlarmImei = (alarmKey, existing, body) => {
+        const keyPrefixImei = String(alarmKey || '').includes(':')
+          ? String(alarmKey).split(':')[0].trim()
+          : '';
+        const targetImei = String(existing?.imei || body?.imei || keyPrefixImei || '').trim();
+        if (!targetImei) {
+          return {
+            ok: false,
+            statusCode: 400,
+            error: 'BAD_REQUEST',
+            message: 'IMEI unit wajib tercantum pada alarmKey atau payload.',
+          };
+        }
+        // SEC-02: Pastikan alarmKey terikat langsung ke IMEI unit dan IMEI milik akun aktif
+        if (!String(alarmKey).startsWith(`${targetImei}:`) || !bridge.trackerMap.has(targetImei)) {
+          return {
+            ok: false,
+            statusCode: 403,
+            error: 'FORBIDDEN',
+            message: 'Alarm bukan milik akun Anda.',
+          };
+        }
+        return { ok: true, targetImei };
+      };
+
       // POST /api/alarms/item/:alarmKey/validate -> Validasi True/False langsung ke MS06 Production!
       if (req.method === 'POST' && subPath.endsWith('/validate')) {
-        const alarmKey = decodeURIComponent(subPath.slice(0, -'/validate'.length));
+        const alarmKey = safeDecodeURIComponent(subPath.slice(0, -'/validate'.length), 'alarmKey');
         const body = await readJsonBody(req);
         const existing = bridge.findAlarmByKey(alarmKey);
-        const targetImei = existing?.imei || String(body.imei || '');
-        if (targetImei && !bridge.trackerMap.has(targetImei)) {
-          sendJson(res, 403, { error: 'FORBIDDEN', message: 'Alarm bukan milik akun Anda.' }, {}, req);
+        const authz = resolveAndAuthorizeAlarmImei(alarmKey, existing, body);
+        if (!authz.ok) {
+          sendJson(res, authz.statusCode, { error: authz.error, message: authz.message }, {}, req);
           return true;
         }
+        const { targetImei } = authz;
 
         const alarmInfoAutoId = existing?.ms06Id ?? body.ms06Id ?? null;
         if (
@@ -388,16 +461,23 @@ function createAlarmRoutes({
             remark,
           });
           const syncedAt = new Date().toISOString();
-          const wf = bridge.workflowDb.updateValidation(alarmKey, {
-            imei: targetImei,
-            isTrueAlarm: body.isTrueAlarm,
-            remark,
-            acknowledgedBy: operator,
-            ms06SyncedAt: syncedAt,
-          });
-          bridge.recentAlarms = bridge.workflowDb.mergeAlarms(bridge.recentAlarms).map((a) =>
-            bridge.attachMediaReadyMeta(a)
-          );
+          const wf = scopedDb
+            ? scopedDb.updateAlarmValidation(alarmKey, {
+                imei: targetImei,
+                isTrueAlarm: body.isTrueAlarm,
+                remark,
+                acknowledgedBy: operator,
+                ms06SyncedAt: syncedAt,
+              })
+            : bridge.workflowDb.updateValidation(alarmKey, {
+                imei: targetImei,
+                isTrueAlarm: body.isTrueAlarm,
+                remark,
+                acknowledgedBy: operator,
+                ms06SyncedAt: syncedAt,
+                allowedImeis: bridge.trackerMap,
+              });
+          refreshBridgeWorkflow();
           const updated = existing
             ? { ...existing, ...wf, ms06Completed: true }
             : { ...wf, ms06Completed: true };
@@ -417,7 +497,7 @@ function createAlarmRoutes({
         }
       }
 
-      const alarmKey = decodeURIComponent(subPath);
+      const alarmKey = safeDecodeURIComponent(subPath, 'alarmKey');
       if (req.method === 'GET') {
         const found = bridge.findAlarmByKey(alarmKey);
         if (!found) {
@@ -430,20 +510,27 @@ function createAlarmRoutes({
       if (req.method === 'PATCH') {
         const body = await readJsonBody(req);
         const existing = bridge.findAlarmByKey(alarmKey);
-        const targetImei = existing?.imei || String(body.imei || '');
-        if (targetImei && !bridge.trackerMap.has(targetImei)) {
-          sendJson(res, 403, { error: 'FORBIDDEN', message: 'Alarm bukan milik akun Anda.' }, {}, req);
+        const authz = resolveAndAuthorizeAlarmImei(alarmKey, existing, body);
+        if (!authz.ok) {
+          sendJson(res, authz.statusCode, { error: authz.error, message: authz.message }, {}, req);
           return true;
         }
-        const wf = bridge.workflowDb.updateWorkflow(alarmKey, {
-          imei: targetImei,
-          status: body.status,
-          acknowledgedBy: body.acknowledgedBy || session.userId,
-          notes: body.notes,
-        });
-        bridge.recentAlarms = bridge.workflowDb.mergeAlarms(bridge.recentAlarms).map((a) =>
-          bridge.attachMediaReadyMeta(a)
-        );
+        const { targetImei } = authz;
+        const wf = scopedDb
+          ? scopedDb.updateAlarmWorkflow(alarmKey, {
+              imei: targetImei,
+              status: body.status,
+              acknowledgedBy: body.acknowledgedBy || session.userId,
+              notes: body.notes,
+            })
+          : bridge.workflowDb.updateWorkflow(alarmKey, {
+              imei: targetImei,
+              status: body.status,
+              acknowledgedBy: body.acknowledgedBy || session.userId,
+              notes: body.notes,
+              allowedImeis: bridge.trackerMap,
+            });
+        refreshBridgeWorkflow();
         const updated = existing ? { ...existing, ...wf } : wf;
         bridge.emit('alarm_updated', updated);
         sendJson(res, 200, { data: updated }, {}, req);

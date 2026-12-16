@@ -1,6 +1,6 @@
 'use strict';
 
-const { corsHeaders, sendJson } = require('../httpUtils');
+const { corsHeaders, securityHeaders, sendJson } = require('../httpUtils');
 const {
   buildAlarmsCsv,
   buildTripReportCsv,
@@ -103,11 +103,15 @@ function createReportRoutes() {
       const safeUser = session.userId.replace(/[^0-9A-Za-z_-]/g, '_');
       res.writeHead(
         200,
-        corsHeaders(req, {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="minesafedrive-alarm-report-${safeUser}-${tag}.csv"`,
-          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
-        })
+        {
+          ...securityHeaders(req, { isHtml: false }),
+          ...corsHeaders(req, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="minesafedrive-alarm-report-${safeUser}-${tag}.csv"`,
+            'Cache-Control': 'no-store',
+            ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+          }),
+        }
       );
       res.end(csv);
       return true;
@@ -144,11 +148,15 @@ function createReportRoutes() {
       const safeUser = session.userId.replace(/[^0-9A-Za-z_-]/g, '_');
       res.writeHead(
         200,
-        corsHeaders(req, {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="minesafedrive-trip-report-${safeUser}-${tag}.csv"`,
-          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
-        })
+        {
+          ...securityHeaders(req, { isHtml: false }),
+          ...corsHeaders(req, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="minesafedrive-trip-report-${safeUser}-${tag}.csv"`,
+            'Cache-Control': 'no-store',
+            ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+          }),
+        }
       );
       res.end(csv);
       return true;
@@ -193,11 +201,15 @@ function createReportRoutes() {
       const safeUser = session.userId.replace(/[^0-9A-Za-z_-]/g, '_');
       res.writeHead(
         200,
-        corsHeaders(req, {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="minesafedrive-geofence-report-${safeUser}-${tag}.csv"`,
-          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
-        })
+        {
+          ...securityHeaders(req, { isHtml: false }),
+          ...corsHeaders(req, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="minesafedrive-geofence-report-${safeUser}-${tag}.csv"`,
+            'Cache-Control': 'no-store',
+            ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+          }),
+        }
       );
       res.end(csv);
       return true;
@@ -252,11 +264,15 @@ function createReportRoutes() {
       const safeUnit = String(trackData?.device?.trackerName || imei).replace(/[^0-9A-Za-z_-]/g, '_');
       res.writeHead(
         200,
-        corsHeaders(req, {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="minesafedrive-tracking-history-${safeUnit}-${tag}.csv"`,
-          ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
-        })
+        {
+          ...securityHeaders(req, { isHtml: false }),
+          ...corsHeaders(req, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="minesafedrive-tracking-history-${safeUnit}-${tag}.csv"`,
+            'Cache-Control': 'no-store',
+            ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+          }),
+        }
       );
       res.end(csv);
       return true;

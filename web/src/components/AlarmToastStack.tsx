@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Check, X } from 'lucide-react';
+import type { AlarmRecord, AlarmStatus } from '../types';
+import {
+  formatEventLabel,
+  formatTimeOnly,
+  severityAccentClass,
+  severityBadgeClass,
+} from '../utils/format';
+import { SnapshotThumbnail } from './SnapshotThumbnail';
+
+export const TOAST_TTL_MS = 60_000;
+
+export interface AlarmToastItem {
+  key: string;
+  alarm: AlarmRecord;
+  addedAt: number;
+}
+
+interface AlarmToastStackProps {
+  toasts: AlarmToastItem[];
+  onDismiss: (key: string) => void;
+  onInspect: (alarm: AlarmRecord) => void;
+  onQuickAck: (alarm: AlarmRecord, status: AlarmStatus) => void;
+}
+
+// PERF-FE-02 & ARCH-02: Komponen toast mandiri dengan timer 1 detik terisolasi
+// sehingga countdown popup alarm tidak pernah memicu re-render root App / ReportsView / Recharts.
+export function AlarmToastStack({
+  toasts,
+  onDismiss,
+  onInspect,
+  onQuickAck,
+}: AlarmToastStackProps) {
+  const [remainingMap, setRemainingMap] = useState<Record<string, number>>({});
+  const [pausedKey, setPausedKey] = useState<string | null>(null);
+  const pausedKeyRef = useRef<string | null>(null);
+  pausedKeyRef.current = pausedKey;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  // Sinkronkan entri baru / hapus entri yang sudah ditutup
+  useEffect(() => {
+    setRemainingMap((prev) => {
+      const next: Record<string, number> = {};
+      for (const t of toasts) {
+        next[t.key] = prev[t.key] !== undefined ? prev[t.key] : TOAST_TTL_MS;
+      }
+      return next;
+    });
+  }, [toasts]);
+
+  // Timer 1 detik HANYA aktif bila ada toast tampil
+  useEffect(() => {
+    if (toasts.length === 0) return;
+    const timer = window.setInterval(() => {
+      const expired: string[] = [];
+      setRemainingMap((prev) => {
+        const next: Record<string, number> = {};
+        const paused = pausedKeyRef.current;
+        for (const key of Object.keys(prev)) {
+          if (key === paused) {
+            next[key] = prev[key];
+          } else {
+            const rem = prev[key] - 1000;
+            if (rem <= 0) {
+              expired.push(key);
+            } else {
+              next[key] = rem;
+            }
+          }
+        }
+        return next;
+      });
+      for (const k of expired) {
+        onDismissRef.current(k);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [toasts.length]);
+
+  if (toasts.length === 0) return null;
+
+  return (
+    <div className="no-print fixed top-18 inset-x-3 md:top-auto md:left-auto md:bottom-5 md:right-5 z-[60] flex flex-col gap-2.5 md:w-96 max-h-[75vh] overflow-y-auto">
+      {toasts.map(({ key, alarm }) => {
+        const remainingMs = remainingMap[key] ?? TOAST_TTL_MS;
+        const remainSec = Math.ceil(Math.max(0, remainingMs) / 1000);
+        const pct = Math.max(0, Math.min(100, (remainingMs / TOAST_TTL_MS) * 100));
+        const isPaused = pausedKey === key;
+        const accent = severityAccentClass(alarm.severity);
+        return (
+          <div
+            key={key}
+            onMouseEnter={() => setPausedKey(key)}
+            onMouseLeave={() => setPausedKey((curr) => (curr === key ? null : curr))}
+            className={`animate-alarm-in rounded-card bg-surface-elevated/95 backdrop-blur-md border ${accent.border} shadow-modal overflow-hidden`}
+          >
+            <div className="p-3.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className={`w-4 h-4 ${accent.icon} shrink-0`} />
+                  <span
+                    className={`px-1.5 py-0.5 text-[10px] font-bold uppercase rounded border ${severityBadgeClass(alarm.severity)}`}
+                  >
+                    {alarm.severity}
+                  </span>
+                  <span className="text-xs font-mono tabular-nums text-ink-muted">
+                    {formatTimeOnly(alarm.occurredAt)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-semibold ${
+                      isPaused
+                        ? 'bg-accent-soft text-accent'
+                        : 'bg-surface-subtle border border-line text-ink-secondary'
+                    }`}
+                    title={isPaused ? 'Timer dijeda saat cursor di atas notifikasi' : 'Auto-close countdown'}
+                  >
+                    {isPaused ? 'PAUSE' : `${remainSec}s`}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Tutup notifikasi alarm"
+                    onClick={() => onDismiss(key)}
+                    className="p-0.5 rounded text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-2 flex items-start gap-2.5">
+                {alarm.media?.snapshotUrl && (
+                  <SnapshotThumbnail
+                    src={alarm.media.snapshotUrl}
+                    alt="Snapshot"
+                    occurredAt={alarm.occurredAt}
+                    readyAt={alarm.media.readyAt}
+                    className="w-16 h-12 cursor-pointer"
+                    onClick={() => {
+                      onInspect(alarm);
+                      onDismiss(key);
+                    }}
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-sm text-ink">
+                    {formatEventLabel(alarm.eventName)}
+                  </div>
+                  <div className="text-xs text-ink-secondary mt-0.5">
+                    {alarm.trackerName} · {alarm.speedKmh} km/h
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onInspect(alarm);
+                    onDismiss(key);
+                  }}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-accent-solid hover:bg-accent-hover text-white transition-colors cursor-pointer"
+                >
+                  Detail
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuickAck(alarm, 'acknowledged')}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-warning-soft hover:opacity-90 text-warning border border-warning-line transition-opacity cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" /> ACK
+                </button>
+              </div>
+            </div>
+            <div className="h-1 w-full bg-surface-subtle">
+              <div
+                className={`h-full ${accent.bar} transition-all duration-1000 ease-linear`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

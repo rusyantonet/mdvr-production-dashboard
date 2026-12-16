@@ -65,6 +65,11 @@ test('httpIntegration: attaches X-Request-Id and serves enriched /api/health dia
   const { port } = server.address();
 
   try {
+    // 0. Unauthenticated /healthz liveness probe returns 200 without leaking internal stats
+    const liveness = await httpRequest(port, 'GET', '/healthz');
+    assert.equal(liveness.status, 200);
+    assert.equal(liveness.json.ok, true);
+
     // 1. Unauthenticated /api/health returns 401 with X-Request-Id header and body.requestId
     const unauth = await httpRequest(port, 'GET', '/api/health');
     assert.equal(unauth.status, 401);
@@ -79,8 +84,8 @@ test('httpIntegration: attaches X-Request-Id and serves enriched /api/health dia
     assert.equal(health.status, 200);
     assert.ok(health.headers['x-request-id']?.startsWith('req_'));
     assert.equal(health.json.status, 'ok');
-    assert.equal(health.json.diagnostics.sessions.activeSessions, 1);
-    assert.equal(health.json.diagnostics.sessions.uniqueAccounts, 1);
+    assert.equal(health.json.localIps, undefined, 'localIps must not be leaked');
+    assert.equal(health.json.diagnostics.sessions, undefined, 'cross-account sessions must not be leaked');
     assert.ok(typeof health.json.diagnostics.memoryMb.rss === 'number');
     assert.ok(typeof health.json.diagnostics.mediaTranscoder.maxConcurrent === 'number');
     assert.ok(typeof health.json.diagnostics.customMaps.maxCacheMb === 'number');
