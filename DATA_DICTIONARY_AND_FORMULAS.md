@@ -75,7 +75,7 @@ Semua nilai di bawah berlaku seragam di seluruh halaman (**Live Operations**, **
 | **Jaringan / Signal** | Prioritas **S2** `lastLoc.currentNetwork`; fallback **S1** `obd_stream` (base64 tag `0XA04B`) | Kode resmi MS06: `0` = `No network`, `1` = `Mobile network` (jika ada detail mis. `1,FDD LTE` → `Mobile network(FDD LTE)`), `2` = `WIFI`, `3` = `Ethernet`. |
 | **Indikator 4-Bar Signal (`SignalBars`)** | **S2** `lastLoc.gsmsignal` / **S1** `gsm_signal` (CSQ `0..31`) | `null` atau `<= 0` → **0 bar** (abu); `< 8` → **1 bar** (merah); `< 15` → **2 bar** (kuning); `< 22` → **3 bar** (hijau); `>= 22` → **4 bar** (hijau). |
 | **Kamera Terhubung (`CH1..CHn`)** | **S1** `obd_stream` (base64 tag `0XA049`, mis. `111000`) | Setiap karakter `'1'` pada posisi indeks `i` berarti channel `i + 1` terhubung (contoh `111000` → `[1, 2, 3]`). |
-| **Akun Pemilik (`ownerAccounts`, `primaryOwner`)** | **S2** `GET /User/GetSimpleUser?sAccouont=<sssid>` | Traversal pohon akun secara rekursif; sub-akun teknis di `MS06_IGNORED_OWNER_ACCOUNTS` (default `ftpadmin`) diabaikan tanpa menyembunyikan perangkatnya. Unit langsung di bawah akun login tanpa sub-akun anak dikelompokkan ke `<root> (Langsung)`. |
+| **Akun Pemilik (`ownerAccounts`, `primaryOwner`)** | **S2** `GET /User/GetSimpleUser?sAccouont=<sssid>` | Traversal pohon akun secara rekursif; sub-akun teknis di `MS06_IGNORED_OWNER_ACCOUNTS` (default `ftpadmin`) diabaikan dari filter/badge/CSV, **dan unit yang ada di `ftpadmin` tetapi tidak terdaftar di sub-akun operasional lain** (mekanisme hapus unit MS06) disembunyikan sepenuhnya (`excludedImeis`) dari seluruh platform. Unit langsung di bawah akun login (di luar `ftpadmin`) tanpa sub-akun anak dikelompokkan ke `<root> (Langsung)`. |
 
 ---
 

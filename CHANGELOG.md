@@ -4,6 +4,20 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.16.1] — 2026-12-17 (Fix Unit Terhapus di MS06/`ftpadmin`-Only, Manual Sync Force-Full & PWA Offline Resilience)
+### Fixed
+- **Penyembunyian Penuh Unit Terhapus di MS06 yang Pindah ke `ftpadmin`-Only (`server/ms06Client.js`, `server/productionBridge.js`, `server/routes/alarmRoutes.js`):**
+  - `parseAccountHierarchy()` kini mengembalikan `excludedImeis` untuk unit yang berada di sub-akun teknis `MS06_IGNORED_OWNER_ACCOUNTS` (`ftpadmin`) **tetapi tidak terdaftar di sub-akun operasional lain**.
+  - `ProductionBridge.syncNow()` menyaring `excludedImeis` sebelum membentuk `trackerMap` sehingga unit terhapus benar-benar tidak tampil di Fleet View, Peta, Live Operations, Streaming, Reports, Trips, GeoFence, Tracking History, maupun Media Proxy, serta otomatis membersihkan alarm 24 jam lama & cache report ketika keanggotaan unit berubah.
+  - Tombol **Sync** manual (`POST /api/sync`) kini memanggil `bridge.syncNow({ forceFull: true })` agar penambahan/penghapusan unit di MS06 langsung tercermin tanpa menunggu siklus 5 menit.
+  - Diuji dengan skenario unit & integrasi baru di `tests/accountHierarchy.test.js` (**83 / 83 PASS** across 18 suites).
+- **Resiliensi Koneksi Offline & Service Worker PWA (`server/httpUtils.js`, `server/staticServer.js`, `web/public/sw.js`, `web/src/main.tsx`, `web/src/api.ts`, `web/src/App.tsx`):**
+  - Memperbaiki header CSP `/sw.js` menggunakan `WORKER_CONTENT_SECURITY_POLICY` (`connect-src 'self'`) agar `fetch()` di dalam Service Worker tidak diblokir `default-src 'none'`.
+  - Memperbaiki halaman fallback offline `sw.js` (HTTP `503`, `Cache-Control: no-store`, 1× retry 500 ms, tombol navigasi murni `<a href="/">Coba Lagi</a>`, auto-reload saat `online`, dan registrasi SW khusus build production).
+  - Memisahkan respons `401 Unauthorized` resmi BFF vs gangguan jaringan / HTTP `502`–`504` di `api.ts` & `App.tsx` sehingga putus internet tidak melempar operator ke `LoginPage`.
+
+---
+
 ## [2.16.0] — 2026-12-16 (QA Gelombang 3 — P2 Upstream API Optimization, Backend/SQLite Performance, Frontend Render Tuning & Modularization)
 ### Performance & Architecture
 - **Incremental Live Polling & Filter `AlarmTypes` (`API-01`, `server/ms06Client.js`, `server/productionBridge.js`):** Pasca initial sync 24 jam, polling 15 detik menarik window incremental 15 menit terakhir (`LIVE_INCREMENTAL_WINDOW_MIN=15`) + filter `AlarmTypes` berkoma literal untuk 4 kategori safety (`MS06_HISTORY_ALARM_TYPES_FILTER=true`), di-merge ke rolling buffer 24 jam dengan rekonsiliasi penuh tiap 30 menit.

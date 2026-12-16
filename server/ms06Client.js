@@ -1314,8 +1314,9 @@ function splitDateRange(beginDate, endDate, chunkDays = 6) {
 function parseAccountHierarchy(treeRoot, options = {}) {
   const ownerByImei = new Map();
   const groups = [];
+  const excludedImeis = new Set();
   if (!treeRoot || typeof treeRoot !== 'object') {
-    return { rootAccount: '', groups, ownerByImei };
+    return { rootAccount: '', groups, ownerByImei, excludedImeis };
   }
 
   const ignoredSet = new Set();
@@ -1340,6 +1341,7 @@ function parseAccountHierarchy(treeRoot, options = {}) {
 
   const rootImeis = collectUniqueImeis(treeRoot.trackers);
   const subAccountImeiSet = new Set();
+  const ignoredAccountImeiSet = new Set();
   const subOwnersByImei = new Map(); // imei -> Array<{ account, displayLabel }>
   const visited = new Set([treeRoot]);
 
@@ -1358,7 +1360,11 @@ function parseAccountHierarchy(treeRoot, options = {}) {
           ? `${nickName} (${account})`
           : account;
 
-      if (!isIgnored && account && imeis.length > 0) {
+      if (isIgnored) {
+        for (const imei of imeis) {
+          ignoredAccountImeiSet.add(imei);
+        }
+      } else if (account && imeis.length > 0) {
         groups.push({
           account,
           nickName,
@@ -1393,7 +1399,17 @@ function parseAccountHierarchy(treeRoot, options = {}) {
 
   walk(treeRoot.users, rootAccount || null, 1);
 
-  const rootOnlyImeis = rootImeis.filter((im) => !subAccountImeiSet.has(im));
+  // Unit yang ada di sub-akun teknis/ignored (mis. ftpadmin) tetapi TIDAK terdaftar di sub-akun operasional lain
+  // (mekanisme hapus unit di MS06) wajib disembunyikan sepenuhnya dari MineSafeDrive.
+  for (const imei of ignoredAccountImeiSet) {
+    if (!subAccountImeiSet.has(imei)) {
+      excludedImeis.add(imei);
+    }
+  }
+
+  const rootOnlyImeis = rootImeis.filter(
+    (im) => !subAccountImeiSet.has(im) && !excludedImeis.has(im)
+  );
   if (groups.length > 0 && rootAccount && rootOnlyImeis.length > 0) {
     groups.push({
       account: rootAccount,
@@ -1406,7 +1422,9 @@ function parseAccountHierarchy(treeRoot, options = {}) {
     });
   }
 
-  const allImeis = new Set([...rootImeis, ...subAccountImeiSet]);
+  const allImeis = new Set(
+    [...rootImeis, ...subAccountImeiSet].filter((im) => !excludedImeis.has(im))
+  );
   for (const imei of allImeis) {
     const subList = subOwnersByImei.get(imei);
     if (subList && subList.length > 0) {
@@ -1422,7 +1440,7 @@ function parseAccountHierarchy(treeRoot, options = {}) {
     }
   }
 
-  return { rootAccount, groups, ownerByImei };
+  return { rootAccount, groups, ownerByImei, excludedImeis };
 }
 
 async function runWithConcurrency(items, concurrency, fn) {

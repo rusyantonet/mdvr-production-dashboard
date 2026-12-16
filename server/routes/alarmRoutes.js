@@ -83,7 +83,7 @@ function createAlarmRoutes({
           return true;
         }
       }
-      await bridge.syncNow();
+      await bridge.syncNow({ forceFull: true });
       sendJson(
         res,
         200,

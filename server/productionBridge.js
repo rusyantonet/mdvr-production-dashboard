@@ -147,6 +147,7 @@ class ProductionBridge extends EventEmitter {
     this.rawAccountGroups = [];
     this.accountGroups = [];
     this.ownerByImei = new Map(); // imei -> { ownerAccounts: string[], primaryOwner: string }
+    this.excludedImeis = new Set(); // IMEI yang hanya berada di sub-akun teknis/ignored (mis. ftpadmin)
     this.recentAlarms = [];
     // API-01: Rolling 24h buffer agar polling 15 detik bersifat incremental pasca initial sync
     this.rawAlarms24hMap = new Map(); // alarmKey -> normalizedAlarm
@@ -230,12 +231,14 @@ class ProductionBridge extends EventEmitter {
     this.polling = true;
     try {
       const nowMs = Date.now();
-      // 1. Fetch daftar tracker + pohon hierarki pemilik akun (refresh tiap 5 menit atau saat pertama kali)
+      // 1. Fetch daftar tracker + pohon hierarki pemilik akun (refresh tiap 5 menit, saat pertama kali, atau saat forceFull)
       if (
+        forceFull ||
         this.trackerMap.size === 0 ||
         !this.lastTrackersSyncAt ||
         nowMs - this.lastTrackersSyncAt > 5 * 60 * 1000
       ) {
+        const prevImeiSet = new Set(this.trackerMap.keys());
         const [trackers, userTree] = await Promise.all([
           this.client.getTrackers(),
           typeof this.client.getSimpleUserTree === 'function'
@@ -245,19 +248,67 @@ class ProductionBridge extends EventEmitter {
               })
             : Promise.resolve(null),
         ]);
-        this.trackerMap = new Map(trackers.map((t) => [String(t.sn_imei_id), t]));
         if (userTree) {
           const parsed = parseAccountHierarchy(userTree, {
             ignoredAccounts: config.MS06_IGNORED_OWNER_ACCOUNTS,
           });
           this.rawAccountGroups = parsed.groups;
           this.ownerByImei = parsed.ownerByImei;
+          this.excludedImeis = parsed.excludedImeis || new Set();
         }
+        const activeTrackers = trackers.filter(
+          (t) => !this.excludedImeis.has(String(t.sn_imei_id || '').trim())
+        );
+        this.trackerMap = new Map(activeTrackers.map((t) => [String(t.sn_imei_id), t]));
         this.lastTrackersSyncAt = Date.now();
+
+        // Bersihkan state lama untuk unit yang sudah dihapus / pindah ke ftpadmin-only
+        let membershipChanged = prevImeiSet.size !== this.trackerMap.size;
+        if (!membershipChanged) {
+          for (const k of this.trackerMap.keys()) {
+            if (!prevImeiSet.has(k)) {
+              membershipChanged = true;
+              break;
+            }
+          }
+        }
+        if (membershipChanged) {
+          for (const [alarmKey, existing] of this.rawAlarms24hMap.entries()) {
+            if (!this.trackerMap.has(existing.imei)) {
+              this.rawAlarms24hMap.delete(alarmKey);
+            }
+          }
+          for (const imeiKey of this.cachedOpenApiLocMap.keys()) {
+            if (!this.trackerMap.has(imeiKey)) {
+              this.cachedOpenApiLocMap.delete(imeiKey);
+            }
+          }
+          for (const imeiKey of this.trackerSssidByImei.keys()) {
+            if (!this.trackerMap.has(imeiKey)) {
+              this.trackerSssidByImei.delete(imeiKey);
+            }
+          }
+          if (this.queryCache) this.queryCache.clear();
+          if (this.tripQueryCache) this.tripQueryCache.clear();
+          if (this.geofenceQueryCache) this.geofenceQueryCache.clear();
+        }
       }
 
       const imeis = Array.from(this.trackerMap.keys());
-      if (imeis.length === 0) return;
+      if (imeis.length === 0) {
+        this.devices = [];
+        this.recentAlarms = [];
+        this.accountGroups = [];
+        this.rawAlarms24hMap.clear();
+        this.lastSyncAt = Date.now();
+        this.initialPollDone = true;
+        this.emit('fleet_update', {
+          syncedAt: new Date(this.lastSyncAt).toISOString(),
+          devices: [],
+          alarms24h: 0,
+        });
+        return;
+      }
 
       // 2. API-02: Fetch status realtime Online/Offline dari Web MS06 tiap 15s;
       // OpenAPI /openapi/api/LastLocation hanya dipanggil tiap 2 menit (atau bila webLocs kosong)
@@ -322,7 +373,7 @@ class ProductionBridge extends EventEmitter {
 
       const fetchedNormalized = rawAlarms
         .map((r) => normalizeAlarm(r, this.trackerMap))
-        .filter((a) => isAllowedAlarmCategory(a.category));
+        .filter((a) => isAllowedAlarmCategory(a.category) && this.trackerMap.has(a.imei));
 
       if (shouldFullFetch) {
         this.rawAlarms24hMap.clear();

@@ -144,13 +144,14 @@ test('reportsEngine: preserves owner metadata in byDevice and includes Akun Pemi
   assert.ok(row.includes('freeport'));
 });
 
-test('parseAccountHierarchy: hides ignored service sub-accounts (e.g. ftpadmin) from groups & owner badges without hiding devices', () => {
+test('parseAccountHierarchy: excludes devices that exist ONLY in ignored service sub-accounts (e.g. ftpadmin) while keeping operational & non-ftpadmin root devices', () => {
   const treeWithFtp = {
     account: 'admin',
     nickName: 'admin',
     trackers: [
       { imei: '200', name: 'BU089' },
-      { imei: '500', name: 'ADMIN-ONLY-01' },
+      { imei: '500', name: 'DELETED-TO-FTPADMIN' },
+      { imei: '600', name: 'ADMIN-DIRECT-ACTIVE' },
     ],
     users: [
       {
@@ -158,7 +159,7 @@ test('parseAccountHierarchy: hides ignored service sub-accounts (e.g. ftpadmin) 
         nickName: 'FTP Admin',
         trackers: [
           { imei: '200', name: 'BU089' },
-          { imei: '500', name: 'ADMIN-ONLY-01' },
+          { imei: '500', name: 'DELETED-TO-FTPADMIN' },
         ],
         users: [],
       },
@@ -176,14 +177,127 @@ test('parseAccountHierarchy: hides ignored service sub-accounts (e.g. ftpadmin) 
   assert.deepEqual(groupAccounts, ['amman', 'admin']);
   assert.ok(!groupAccounts.includes('ftpadmin'), 'ftpadmin must not appear in owner groups');
 
-  // IMEI 200 tetap milik amman (bukan ftpadmin meskipun ftpadmin muncul lebih dulu)
+  // IMEI 200 (di amman + ftpadmin) tetap aktif di bawah amman
+  assert.equal(parsed.excludedImeis.has('200'), false);
   assert.deepEqual(parsed.ownerByImei.get('200').ownerAccounts, ['amman']);
   assert.equal(parsed.ownerByImei.get('200').primaryOwner, 'amman');
 
-  // IMEI 500 (yang hanya di-share ke ftpadmin + root) tetap masuk root-only group admin (Langsung)
+  // IMEI 500 (hanya di ftpadmin, tidak di sub-akun operasional lain = unit dihapus di MS06) wajib di-exclude penuh
+  assert.equal(parsed.excludedImeis.has('500'), true);
+  assert.equal(parsed.ownerByImei.has('500'), false);
+
+  // IMEI 600 (langsung di admin & TIDAK di ftpadmin) tetap tampil di root-only group admin (Langsung)
+  assert.equal(parsed.excludedImeis.has('600'), false);
   const rootOnly = parsed.groups.find((g) => g.account === 'admin');
   assert.equal(rootOnly.isRootOnly, true);
-  assert.deepEqual(rootOnly.imeis, ['500']);
-  assert.deepEqual(parsed.ownerByImei.get('500').ownerAccounts, ['admin']);
-  assert.equal(parsed.ownerByImei.get('500').primaryOwner, 'admin');
+  assert.deepEqual(rootOnly.imeis, ['600']);
+  assert.deepEqual(parsed.ownerByImei.get('600').ownerAccounts, ['admin']);
+});
+
+test('ProductionBridge: hides ftpadmin-only deleted devices and purges them immediately on forceFull sync', async () => {
+  const { ProductionBridge } = require('../server/productionBridge');
+  const { WorkflowDb } = require('../server/workflowDb');
+
+  const db = new WorkflowDb(':memory:');
+  let unitDeletedToFtpOnly = false;
+
+  const mockClient = {
+    async getTrackers() {
+      return [
+        { sn_imei_id: '200', tracker_name: 'ACTIVE-UNIT', tracker_type_name: 'MD600' },
+        { sn_imei_id: '500', tracker_name: 'REMOVED-UNIT', tracker_type_name: 'MD600' },
+      ];
+    },
+    async getSimpleUserTree() {
+      return {
+        account: 'admin',
+        nickName: 'admin',
+        trackers: [
+          { imei: '200', name: 'ACTIVE-UNIT' },
+          { imei: '500', name: 'REMOVED-UNIT' },
+        ],
+        users: [
+          {
+            account: 'ftpadmin',
+            nickName: 'FTP Admin',
+            trackers: [
+              { imei: '200', name: 'ACTIVE-UNIT' },
+              { imei: '500', name: 'REMOVED-UNIT' },
+            ],
+            users: [],
+          },
+          {
+            account: 'amman',
+            nickName: 'amman',
+            trackers: unitDeletedToFtpOnly
+              ? [{ imei: '200', name: 'ACTIVE-UNIT' }]
+              : [
+                  { imei: '200', name: 'ACTIVE-UNIT' },
+                  { imei: '500', name: 'REMOVED-UNIT' },
+                ],
+            users: [],
+          },
+        ],
+      };
+    },
+    async getLastLocations() {
+      return [];
+    },
+    async getAllWebLastLocations() {
+      return [
+        {
+          tracker: { imei: '200', name: 'ACTIVE-UNIT', sssid: 's200' },
+          lastLoc: { online: true, trackerState: '0200', latitude: -8.98, longitude: 116.75, speed: 25 },
+        },
+        {
+          tracker: { imei: '500', name: 'REMOVED-UNIT', sssid: 's500' },
+          lastLoc: { online: true, trackerState: '0200', latitude: -8.99, longitude: 116.76, speed: 0 },
+        },
+      ];
+    },
+    async getHistoryAlarms({ imeis }) {
+      const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      return imeis.map((im) => ({
+        meitrackeventid: 657,
+        tracker_location: {
+          id: Number(im) + 1000,
+          sn_imei_id: im,
+          tracker_name: im === '200' ? 'ACTIVE-UNIT' : 'REMOVED-UNIT',
+          r_datetime: nowIso,
+          gps_info: { l_datetime: nowIso, latitude: -8.98, longitude: 116.75, speed: 30, gps_valid: true },
+        },
+      }));
+    },
+    async getValidatedAlarmsFromReport() {
+      return [];
+    },
+  };
+
+  try {
+    const bridge = new ProductionBridge(mockClient, db);
+    await bridge.syncNow();
+    assert.deepEqual(
+      bridge.devices.map((d) => d.imei).sort(),
+      ['200', '500']
+    );
+    assert.equal(bridge.recentAlarms.length, 2);
+
+    // Simulasikan unit 500 dihapus di MS06 -> pindah hanya ke ftpadmin
+    unitDeletedToFtpOnly = true;
+    await bridge.syncNow({ forceFull: true });
+
+    assert.deepEqual(
+      bridge.devices.map((d) => d.imei),
+      ['200'],
+      'deleted unit in ftpadmin-only must be completely hidden from devices'
+    );
+    assert.equal(bridge.trackerMap.has('500'), false);
+    assert.deepEqual(
+      bridge.recentAlarms.map((a) => a.imei),
+      ['200'],
+      'alarms of ftpadmin-only deleted unit must be purged immediately'
+    );
+  } finally {
+    db.close();
+  }
 });
