@@ -52,6 +52,12 @@ export interface ApiError extends Error {
   requestId?: string;
 }
 
+function isGenuineMsdUnauthorized(status: number, data: unknown): boolean {
+  if (status !== 401 || !data || typeof data !== 'object') return false;
+  const obj = data as Record<string, unknown>;
+  return obj.error === 'UNAUTHORIZED' || obj.authenticated === false;
+}
+
 async function fetchJson<T>(
   url: string,
   init?: RequestInit,
@@ -69,28 +75,32 @@ async function fetchJson<T>(
     headers,
   });
 
-  if (res.status === 401) {
-    csrfToken = null;
-    if (!options.skipUnauthorizedCallback) {
-      unauthorizedHandler?.();
-    }
-  }
-
   if (!res.ok) {
     // BEFE-03: Baca body stream TEPAT SEKALI via res.text() lalu JSON.parse agar fallback HTML 502/504 tidak throw "body stream already read"
     const rawText = await res.text().catch(() => '');
     let message = res.statusText || `HTTP ${res.status}`;
     let requestId = res.headers.get('X-Request-Id') || undefined;
+    let parsedData: Record<string, unknown> | null = null;
     if (rawText) {
       try {
         const data = JSON.parse(rawText);
-        message = data?.message || data?.error || message;
+        if (data && typeof data === 'object') {
+          parsedData = data as Record<string, unknown>;
+        }
+        message = (data?.message || data?.error || message) as string;
         if (data?.requestId && !requestId) {
           requestId = String(data.requestId);
         }
       } catch {
         const plain = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         if (plain) message = plain.slice(0, 220);
+      }
+    }
+    // Hanya paksa logout bila 401 memang respons JSON resmi BFF MineSafeDrive (bukan 401 captive portal / proxy asing)
+    if (isGenuineMsdUnauthorized(res.status, parsedData)) {
+      csrfToken = null;
+      if (!options.skipUnauthorizedCallback) {
+        unauthorizedHandler?.();
       }
     }
     const err = new Error(message) as ApiError;
@@ -133,25 +143,26 @@ export async function downloadAuthenticatedFile(
     cache: 'no-store',
   });
 
-  if (res.status === 401) {
-    csrfToken = null;
-    unauthorizedHandler?.();
-    const err = new Error('Sesi login Anda telah berakhir. Silakan masuk kembali.') as ApiError;
-    err.status = 401;
-    throw err;
-  }
-
   if (!res.ok) {
     const rawText = await res.text().catch(() => '');
     let message = res.statusText || `Gagal mengunduh file (HTTP ${res.status})`;
+    let parsedData: Record<string, unknown> | null = null;
     if (rawText) {
       try {
         const data = JSON.parse(rawText);
-        message = data?.message || data?.error || message;
+        if (data && typeof data === 'object') {
+          parsedData = data as Record<string, unknown>;
+        }
+        message = (data?.message || data?.error || message) as string;
       } catch {
         const plain = rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         if (plain) message = plain.slice(0, 220);
       }
+    }
+    if (isGenuineMsdUnauthorized(res.status, parsedData)) {
+      csrfToken = null;
+      unauthorizedHandler?.();
+      message = 'Sesi login Anda telah berakhir. Silakan masuk kembali.';
     }
     const err = new Error(message) as ApiError;
     err.status = res.status;
@@ -183,13 +194,29 @@ export const api = {
       credentials: 'same-origin',
       cache: 'no-store',
     });
-    const data = (await res.json().catch(() => ({ authenticated: false }))) as AuthMeResponse;
-    if (res.ok && data.authenticated) {
-      csrfToken = data.csrfToken || null;
-      return data;
+    const rawText = await res.text().catch(() => '');
+    let parsed: AuthMeResponse | null = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText) as AuthMeResponse;
+      } catch {
+        parsed = null;
+      }
     }
-    csrfToken = null;
-    return { authenticated: false };
+    if (res.ok && parsed?.authenticated) {
+      csrfToken = parsed.csrfToken || null;
+      return parsed;
+    }
+    if (isGenuineMsdUnauthorized(res.status, parsed)) {
+      csrfToken = null;
+      return { authenticated: false };
+    }
+    // 502/503/504 atau respons non-JSON dari proxy/jaringan: lempar error agar App.tsx menampilkan layar Koneksi Terputus (bukan LoginPage)
+    const err = new Error(
+      `Tidak dapat menghubungi server MineSafeDrive (HTTP ${res.status}).`
+    ) as ApiError;
+    err.status = res.status;
+    throw err;
   },
 
   login: async (payload: { userId: string; password: string }) => {

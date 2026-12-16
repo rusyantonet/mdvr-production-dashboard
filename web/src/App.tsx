@@ -12,6 +12,7 @@ import {
   Volume2,
   VolumeX,
   Webhook,
+  WifiOff,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { api, setUnauthorizedHandler } from './api';
@@ -98,11 +99,17 @@ function computeLocalAlarmSummary(list: AlarmRecord[]) {
 
 export function App() {
   const [authChecking, setAuthChecking] = useState(true);
+  const [authNetworkError, setAuthNetworkError] = useState<string | null>(null);
+  const [authRetrying, setAuthRetrying] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [serverUrl, setServerUrl] = useState<string>('');
   const [cartoDarkUrl, setCartoDarkUrl] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [networkOffline, setNetworkOffline] = useState<boolean>(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
+  const [serverUnreachable, setServerUnreachable] = useState(false);
 
   const [tab, setTab] = useState<TabKey>('live');
   const [darkMode, setDarkMode] = useState(() => (safeStorage.getItem('ms06_theme') || 'dark') === 'dark');
@@ -246,6 +253,7 @@ export function App() {
 
   const resetSessionData = useCallback(() => {
     setSseConnected(false);
+    setServerUnreachable(false);
     setInitialDataLoading(false);
     knownAlarmKeysRef.current.clear();
     hasInitializedAlarmsRef.current = false;
@@ -292,34 +300,59 @@ export function App() {
     safeStorage.setItem('ms06_sound', String(soundEnabled));
   }, [soundEnabled]);
 
-  // Cek sesi login aktif saat aplikasi pertama kali dibuka
+  // Pantau status jaringan browser (offline/online) secara global
   useEffect(() => {
-    let active = true;
-    api
-      .getAuthMe()
-      .then((res) => {
-        if (!active) return;
-        if (res.serverUrl) setServerUrl(res.serverUrl);
-        if (res.authenticated && res.user) {
-          setUser(res.user);
-          setCartoDarkUrl(res.mapConfig?.cartoDarkUrl ?? null);
-          if (res.user.serverUrl) setServerUrl(res.user.serverUrl);
-          safeStorage.setItem('ms06_operator_name', res.user.userId);
-        } else {
-          setUser(null);
-          setCartoDarkUrl(null);
-        }
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      })
-      .finally(() => {
-        if (active) setAuthChecking(false);
-      });
+    const handleOffline = () => setNetworkOffline(true);
+    const handleOnline = () => setNetworkOffline(false);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
     return () => {
-      active = false;
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
+
+  // Cek sesi login aktif saat aplikasi pertama kali dibuka (bedakan 401 vs jaringan putus / 502-504)
+  const checkAuthSession = useCallback(async ({ isRetry = false } = {}) => {
+    if (isRetry) setAuthRetrying(true);
+    try {
+      const res = await api.getAuthMe();
+      setAuthNetworkError(null);
+      setServerUnreachable(false);
+      if (res.serverUrl) setServerUrl(res.serverUrl);
+      if (res.authenticated && res.user) {
+        setUser(res.user);
+        setCartoDarkUrl(res.mapConfig?.cartoDarkUrl ?? null);
+        if (res.user.serverUrl) setServerUrl(res.user.serverUrl);
+        safeStorage.setItem('ms06_operator_name', res.user.userId);
+      } else {
+        setUser(null);
+        setCartoDarkUrl(null);
+      }
+    } catch {
+      // Jaringan putus / server 502-504: jangan langsung lempar ke LoginPage
+      setAuthNetworkError(
+        'Tidak dapat menghubungi server MineSafeDrive. Periksa koneksi internet Anda lalu coba lagi.'
+      );
+    } finally {
+      setAuthChecking(false);
+      if (isRetry) setAuthRetrying(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkAuthSession();
+  }, [checkAuthSession]);
+
+  // Auto-retry verifikasi sesi begitu jaringan kembali online saat tertahan di layar Koneksi Terputus
+  useEffect(() => {
+    if (!authNetworkError || user) return;
+    const onOnlineRetry = () => {
+      void checkAuthSession({ isRetry: true });
+    };
+    window.addEventListener('online', onOnlineRetry);
+    return () => window.removeEventListener('online', onOnlineRetry);
+  }, [authNetworkError, user, checkAuthSession]);
 
   // BEFE-02: Sinkronisasi login / ganti akun / logout antar tab browser (BroadcastChannel + storage fallback)
   useEffect(() => {
@@ -417,6 +450,7 @@ export function App() {
           toast.info(`Akun aktif berganti ke ${syncedUser.userId}. Data telah dimuat ulang.`);
           return;
         }
+        setServerUnreachable(false);
         setHealth(hRes);
         setDevices(fRes.data);
         setAccountGroups(fRes.accountGroups || []);
@@ -469,6 +503,7 @@ export function App() {
       } catch (err) {
         const status = (err as Error & { status?: number })?.status;
         if (status !== 401) {
+          setServerUnreachable(true);
           console.error('Refresh error:', err);
         }
       } finally {
@@ -542,9 +577,15 @@ export function App() {
   useEffect(() => {
     if (!user) return;
     const es = new EventSource('/api/stream');
-    es.onopen = () => setSseConnected(true);
+    es.onopen = () => {
+      setSseConnected(true);
+      setServerUnreachable(false);
+    };
     es.onerror = () => setSseConnected(false);
-    es.addEventListener('connected', () => setSseConnected(true));
+    es.addEventListener('connected', () => {
+      setSseConnected(true);
+      setServerUnreachable(false);
+    });
 
     es.addEventListener('fleet_update', () => {
       scheduleRefreshData(450);
@@ -797,6 +838,45 @@ export function App() {
           label="Memeriksa sesi autentikasi ..."
           sublabel="Menghubungkan ke server produksi"
         />
+      </div>
+    );
+  }
+
+  if (!user && authNetworkError) {
+    return (
+      <div className="min-h-dvh bg-canvas text-ink flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl bg-surface border border-line shadow-card p-6 sm:p-7 text-center space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-xl bg-critical-soft border border-critical-line text-critical flex items-center justify-center">
+            <WifiOff className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-bold text-ink">Koneksi Terputus</h1>
+            <p className="text-sm text-ink-secondary leading-relaxed">{authNetworkError}</p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={authRetrying}
+              onClick={() => void checkAuthSession({ isRetry: true })}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-control bg-accent text-white text-sm font-semibold hover:brightness-110 transition cursor-pointer disabled:opacity-60"
+            >
+              {authRetrying ? (
+                <>
+                  <InlineButtonLoader color="#ffffff" size="xs" />
+                  Menghubungkan...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  Coba Lagi
+                </>
+              )}
+            </button>
+          </div>
+          <p className="text-[11px] text-ink-muted">
+            Aplikasi akan menyambung ulang secara otomatis saat koneksi internet kembali tersedia.
+          </p>
+        </div>
       </div>
     );
   }
@@ -1069,6 +1149,36 @@ export function App() {
           </div>
         </div>
       </header>
+
+      {(networkOffline || serverUnreachable) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print bg-critical-soft border-b border-critical-line text-critical"
+        >
+          <div className="w-full max-w-[2400px] mx-auto px-4 sm:px-6 xl:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {networkOffline
+                  ? 'Koneksi internet perangkat terputus — menampilkan data terakhir. Menunggu jaringan kembali...'
+                  : 'Koneksi ke server MineSafeDrive sedang terganggu — menampilkan data terakhir sambil menyambung ulang...'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSseReconnectSeq((n) => n + 1);
+                void refreshData();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-critical-line text-critical font-semibold hover:brightness-105 transition cursor-pointer shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              Coba Lagi
+            </button>
+          </div>
+        </div>
+      )}
 
       <main id="main-content" className="w-full max-w-[2400px] mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-24 md:pb-6">
         {tab === 'live' && (
