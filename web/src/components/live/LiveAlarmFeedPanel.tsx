@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  User,
 } from 'lucide-react';
 import type { AlarmRecord, AlarmSeverity, AlarmStatus } from '../../types';
 import {
@@ -277,8 +278,8 @@ export function LiveAlarmFeedPanel({
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Cari unit, IMEI, jenis alarm..."
-              aria-label="Cari alarm berdasarkan unit, IMEI, atau jenis alarm"
+              placeholder="Cari unit, driver, IMEI, jenis alarm..."
+              aria-label="Cari alarm berdasarkan unit, nama driver, IMEI, atau jenis alarm"
               className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-surface-subtle border border-line text-ink placeholder:text-ink-muted focus:border-accent-line"
             />
           </div>
@@ -365,6 +366,15 @@ export function LiveAlarmFeedPanel({
                         <span className="font-semibold text-ink">
                           {alarm.trackerName}
                         </span>
+                        {alarm.driverName && (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-subtle border border-line text-[11px] font-medium text-ink"
+                            title={`Driver: ${alarm.driverName}`}
+                          >
+                            <User className="w-3 h-3 text-accent shrink-0" aria-hidden="true" />
+                            <span className="truncate max-w-[160px]">{alarm.driverName}</span>
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                           <Gauge className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                           {alarm.speedKmh} km/h

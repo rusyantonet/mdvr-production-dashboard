@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Satellite,
   ShieldCheck,
+  User,
   Video,
   Wifi,
   X,
@@ -277,6 +278,15 @@ export function AlarmDetailDrawer({
             <p className="text-[11px] text-ink-muted font-mono mt-0.5">
               {alarm.trackerName} · IMEI {alarm.imei} {alarm.ms06Id !== null ? `· ID #${alarm.ms06Id}` : ''}
             </p>
+            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-surface-subtle text-ink border border-line">
+                <User className="w-3 h-3 text-accent shrink-0" aria-hidden="true" />
+                Driver: {alarm.driverName || '-'}
+                {alarm.driverCode ? (
+                  <span className="font-mono text-[10px] text-ink-muted">({alarm.driverCode})</span>
+                ) : null}
+              </span>
+            </div>
             {ownerList.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary">

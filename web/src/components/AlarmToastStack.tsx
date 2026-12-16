@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, X } from 'lucide-react';
+import { AlertTriangle, Check, User, X } from 'lucide-react';
 import type { AlarmRecord, AlarmStatus } from '../types';
 import {
   formatEventLabel,
@@ -152,6 +152,12 @@ export function AlarmToastStack({
                   <div className="text-xs text-ink-secondary mt-0.5">
                     {alarm.trackerName} · {alarm.speedKmh} km/h
                   </div>
+                  {alarm.driverName && (
+                    <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-ink">
+                      <User className="w-3 h-3 text-accent shrink-0" aria-hidden="true" />
+                      <span className="truncate">{alarm.driverName}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 

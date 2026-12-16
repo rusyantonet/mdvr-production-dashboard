@@ -258,7 +258,7 @@ export function LiveOperationsView({
       if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
       if (q) {
         const hay =
-          `${a.trackerName} ${a.imei} ${a.primaryOwner || ''} ${a.eventName} ${formatEventLabel(a.eventName)} ${a.category} ${a.severity} ${a.validation || 'pending'} ${a.notes || ''} ${a.media?.snapshotFile || ''}`.toLowerCase();
+          `${a.trackerName} ${a.driverName || ''} ${a.imei} ${a.primaryOwner || ''} ${a.eventName} ${formatEventLabel(a.eventName)} ${a.category} ${a.severity} ${a.validation || 'pending'} ${a.notes || ''} ${a.media?.snapshotFile || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

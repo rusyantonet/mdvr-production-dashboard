@@ -140,7 +140,7 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
       if (filterKey === 'expiring' && getExpiryInfo(d.expiredAt).status === 'ok') return false;
       if (
         q &&
-        !`${d.trackerName} ${d.imei} ${d.primaryOwner || ''} ${(d.ownerAccounts || []).join(' ')} ${d.firmware} ${formatNetworkType(d.networkType)}`
+        !`${d.trackerName} ${d.driverName || ''} ${d.imei} ${d.primaryOwner || ''} ${(d.ownerAccounts || []).join(' ')} ${d.firmware} ${formatNetworkType(d.networkType)}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -458,6 +458,11 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                             <div className="text-xs font-mono text-ink-muted mt-0.5">
                               {d.imei} · {d.trackerType}
                             </div>
+                            {d.driverName && (
+                              <div className="text-[11px] text-ink-secondary mt-0.5 truncate">
+                                Driver: <span className="font-semibold text-ink">{d.driverName}</span>
+                              </div>
+                            )}
                           </div>
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             <div className="flex items-center gap-1 flex-wrap justify-end">
@@ -598,6 +603,11 @@ export function FleetView({ devices, accountGroups = [], onOpenLiveVideo }: Flee
                                 <div className="font-mono text-[10px] text-ink-muted">
                                   {d.imei} · {d.trackerType}
                                 </div>
+                                {d.driverName && (
+                                  <div className="text-[10px] text-ink-secondary mt-0.5">
+                                    Driver: <span className="font-semibold text-ink">{d.driverName}</span>
+                                  </div>
+                                )}
                               </td>
                               <td className="px-4 py-2.5 whitespace-nowrap">
                                 <div className="flex items-center gap-1.5">

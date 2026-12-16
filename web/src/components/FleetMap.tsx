@@ -436,10 +436,14 @@ export function FleetMap({
             ? '<b style="color:#64748b;">OFF</b>'
             : '<span style="color:#94a3b8;">-</span>';
 
+      const driverLine = d.driverName
+        ? `<div>Driver: <b>${escapeHtml(d.driverName)}</b></div>`
+        : '';
       const popupHtml = `
         <div style="min-width:185px;font-size:12px;line-height:1.5;color:#0f172a;">
           <div style="font-weight:700;">${escapeHtml(d.trackerName)}</div>
           <div style="color:#64748b;font-size:11px;margin-bottom:4px;">IMEI: ${escapeHtml(d.imei)} (${escapeHtml(d.trackerType)})</div>
+          ${driverLine}
           <div>Status: <b style="color:${d.online ? '#059669' : '#64748b'};">${d.online ? 'ONLINE' : 'OFFLINE'}</b> · ACC: ${accHtml}</div>
           <div>Speed: <b>${d.speedKmh} km/h</b> · Sat: ${d.satellites ?? '-'}</div>
           <div>Jaringan / Signal: <b>${escapeHtml(formatNetworkType(d.networkType))}</b> · Sig ${d.gsmSignal ?? '-'}</div>
@@ -488,10 +492,14 @@ export function FleetMap({
     // Focused alarm pin (hanya flyTo & openPopup saat alarmKey benar-benar berubah)
     const focusedPos = focusedAlarm ? toValidCoord(focusedAlarm.latitude, focusedAlarm.longitude) : null;
     if (focusedAlarm && focusedPos) {
+      const alarmDriverLine = focusedAlarm.driverName
+        ? `<div>Driver: <b>${escapeHtml(focusedAlarm.driverName)}</b></div>`
+        : '';
       const alarmPopupHtml = `
         <div style="min-width:185px;font-size:12px;line-height:1.5;color:#0f172a;">
           <div style="font-weight:700;color:#dc2626;">${escapeHtml(formatEventLabel(focusedAlarm.eventName))}</div>
           <div>Unit: <b>${escapeHtml(focusedAlarm.trackerName)}</b></div>
+          ${alarmDriverLine}
           <div>Waktu: ${escapeHtml(formatTimeOnly(focusedAlarm.occurredAt))}</div>
           <div>Speed: ${focusedAlarm.speedKmh} km/h</div>
         </div>

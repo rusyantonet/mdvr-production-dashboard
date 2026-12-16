@@ -43,6 +43,7 @@ coverage/
 # --- File Kerja Lokal / Audit ---
 *.xlsx
 *.xls
+ms06_swagger.json
 
 # --- OS & Editor ---
 .DS_Store

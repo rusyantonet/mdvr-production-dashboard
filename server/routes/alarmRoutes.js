@@ -153,7 +153,7 @@ function createAlarmRoutes({
       if (category) list = list.filter((a) => a.category === category);
       if (search) {
         list = list.filter((a) => {
-          const hay = `${a.trackerName} ${a.imei} ${a.eventName} ${a.category} ${a.media?.snapshotFile || ''} ${a.notes || ''}`.toLowerCase();
+          const hay = `${a.trackerName} ${a.driverName || ''} ${a.imei} ${a.eventName} ${a.category} ${a.media?.snapshotFile || ''} ${a.notes || ''}`.toLowerCase();
           return hay.includes(search);
         });
       }

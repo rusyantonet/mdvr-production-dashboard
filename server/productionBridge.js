@@ -12,6 +12,9 @@ const {
   formatSecondsToHms,
   mergeTripReportChunks,
   parseHistoryTrackPayload,
+  extractDriverMeta,
+  buildAlarmDriverIndex,
+  matchAlarmDriver,
   runWithConcurrency,
 } = require('./ms06Client');
 const { config } = require('./config');
@@ -167,6 +170,11 @@ class ProductionBridge extends EventEmitter {
     this.validationImeiBatchSize =
       options.validationImeiBatchSize ?? config.MS06_VALIDATION_IMEI_BATCH_SIZE;
     this.validationSyncInFlight = false;
+    // Driver enrichment bertingkat (per-alarm Notification Center / Statistics + fallback live webLoc)
+    this.driverByAlarmKey = new Map(); // alarmKey -> { driverName, driverCode, driverPhone }
+    this.driverByImei = new Map(); // imei -> { driverName, driverCode, driverPhone }
+    this.lastDriverSyncAt = 0;
+    this.driverSyncInFlight = false;
     this.seenAlarmKeys = new Set();
     this.alarmMediaSig = new Map(); // alarmKey -> "snap|vid|readyAt|val|notes"
     this.mediaReadyAt = new Map(); // "imei:file" -> ms timestamp
@@ -202,7 +210,7 @@ class ProductionBridge extends EventEmitter {
   }
 
   _buildAlarmSig(a) {
-    return `${a.media?.snapshotFile || ''}|${a.media?.videoFile || ''}|${a.media?.readyAt || ''}|${a.validation || ''}|${a.notes || ''}`;
+    return `${a.media?.snapshotFile || ''}|${a.media?.videoFile || ''}|${a.media?.readyAt || ''}|${a.validation || ''}|${a.notes || ''}|${a.driverName || ''}`;
   }
 
   _pruneMemoryMaps(activeAlarms) {
@@ -216,6 +224,11 @@ class ProductionBridge extends EventEmitter {
     if (this.alarmMediaSig.size > activeAlarmKeys.size + 500) {
       for (const k of this.alarmMediaSig.keys()) {
         if (!activeAlarmKeys.has(k)) this.alarmMediaSig.delete(k);
+      }
+    }
+    if (this.driverByAlarmKey.size > activeAlarmKeys.size + 500) {
+      for (const k of this.driverByAlarmKey.keys()) {
+        if (!activeAlarmKeys.has(k)) this.driverByAlarmKey.delete(k);
       }
     }
     const mediaCutoff = Date.now() - 48 * 3600 * 1000;
@@ -346,6 +359,12 @@ class ProductionBridge extends EventEmitter {
         if (sssid) {
           this.trackerSssidByImei.set(locImei, sssid);
         }
+        const liveDriver = extractDriverMeta(item?.lastLoc, item?.tracker);
+        if (liveDriver.driverName) {
+          this.driverByImei.set(locImei, liveDriver);
+        } else {
+          this.driverByImei.delete(locImei);
+        }
       }
 
       // 3. API-01: Incremental polling pasca initial sync 24 jam (tarik window 15 menit terakhir + full reconcile tiap 30 menit)
@@ -398,26 +417,47 @@ class ProductionBridge extends EventEmitter {
         b.occurredAt.localeCompare(a.occurredAt)
       );
 
-      // 4. API-03: Sinkronisasi 2 arah status validasi (blocking hanya saat initial sync; non-blocking di background pada siklus 60s)
-      if (!this.lastValidationSyncAt) {
-        await this.syncValidationsFromMs06(normalizedAlarms, {
-          imeis,
-          beginDate: begin24h,
-          endDate: now,
-        });
-        this.lastValidationSyncAt = Date.now();
-      } else if (Date.now() - this.lastValidationSyncAt >= 60 * 1000) {
-        this.lastValidationSyncAt = Date.now();
-        this._scheduleBackgroundValidationSync(normalizedAlarms, {
-          imeis,
-          beginDate: begin24h,
-          endDate: now,
-        });
+      // 4. API-03: Sinkronisasi 2 arah status validasi & driver per-alarm (blocking hanya saat initial/forceFull; non-blocking di background tiap 60s)
+      const needBlockingMetaSync = !this.lastValidationSyncAt || forceFull;
+      if (needBlockingMetaSync) {
+        await Promise.all([
+          this.syncValidationsFromMs06(normalizedAlarms, {
+            imeis,
+            beginDate: begin24h,
+            endDate: now,
+          }),
+          this.syncDriversFromMs06(normalizedAlarms, {
+            imeis,
+            beginDate: begin24h,
+            endDate: now,
+          }),
+        ]);
+        const doneAt = Date.now();
+        this.lastValidationSyncAt = doneAt;
+        this.lastDriverSyncAt = doneAt;
+      } else {
+        const nowSync = Date.now();
+        if (nowSync - this.lastValidationSyncAt >= 60 * 1000) {
+          this.lastValidationSyncAt = nowSync;
+          this._scheduleBackgroundValidationSync(normalizedAlarms, {
+            imeis,
+            beginDate: begin24h,
+            endDate: now,
+          });
+        }
+        if (nowSync - this.lastDriverSyncAt >= 60 * 1000) {
+          this.lastDriverSyncAt = nowSync;
+          this._scheduleBackgroundDriverSync(normalizedAlarms, {
+            imeis,
+            beginDate: begin24h,
+            endDate: now,
+          });
+        }
       }
 
       const mergedAlarms = this.workflowDb
         .mergeAlarms(normalizedAlarms)
-        .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
+        .map((a) => this.attachDriverMeta(this.attachOwnerMeta(this.attachMediaReadyMeta(a))));
 
       // Deteksi alarm baru & alarm lama yang baru mendapatkan media/foto/validasi MS06
       const newAlarms = [];
@@ -574,6 +614,107 @@ class ProductionBridge extends EventEmitter {
     };
   }
 
+  attachDriverMeta(alarm, { allowLiveFallback = true } = {}) {
+    if (!alarm) return alarm;
+    if (alarm.driverName) return alarm;
+    const perAlarm = this.driverByAlarmKey.get(alarm.alarmKey);
+    if (perAlarm?.driverName) {
+      return {
+        ...alarm,
+        driverName: perAlarm.driverName,
+        driverCode: alarm.driverCode || perAlarm.driverCode || null,
+        driverPhone: alarm.driverPhone || perAlarm.driverPhone || null,
+      };
+    }
+    if (allowLiveFallback) {
+      const liveDriver = this.driverByImei.get(String(alarm.imei || ''));
+      if (liveDriver?.driverName) {
+        return {
+          ...alarm,
+          driverName: liveDriver.driverName,
+          driverCode: alarm.driverCode || liveDriver.driverCode || null,
+          driverPhone: alarm.driverPhone || liveDriver.driverPhone || null,
+        };
+      }
+    }
+    return {
+      ...alarm,
+      driverName: alarm.driverName ?? null,
+    };
+  }
+
+  async syncDriversFromMs06(alarms, { imeis, beginDate, endDate }) {
+    if (!alarms || alarms.length === 0) return 0;
+    if (typeof this.client.getAlarmDriverRecords !== 'function') return 0;
+    try {
+      const records = await this.client.getAlarmDriverRecords({
+        imeis,
+        beginDate,
+        endDate,
+        chunkDays: this.historyChunkDays,
+        concurrency: this.historyConcurrency,
+        timeoutMs: Math.min(this.historyTimeoutMs, 30000),
+        imeiBatchSize: this.validationImeiBatchSize,
+      });
+      if (!Array.isArray(records) || records.length === 0) return 0;
+      const index = buildAlarmDriverIndex(records);
+      let matchedCount = 0;
+      for (const a of alarms) {
+        const hit = matchAlarmDriver(a, index);
+        if (hit?.driverName) {
+          this.driverByAlarmKey.set(a.alarmKey, {
+            driverName: hit.driverName,
+            driverCode: hit.driverCode || null,
+            driverPhone: hit.driverPhone || null,
+          });
+          a.driverName = hit.driverName;
+          a.driverCode = a.driverCode || hit.driverCode || null;
+          a.driverPhone = a.driverPhone || hit.driverPhone || null;
+          matchedCount += 1;
+        }
+      }
+      return matchedCount;
+    } catch (err) {
+      this._log('warn', 'MS06 alarm driver sync failed (non-fatal)', { err });
+      return 0;
+    }
+  }
+
+  _scheduleBackgroundDriverSync(alarms, params) {
+    if (this.driverSyncInFlight) return;
+    if (typeof this.client.getAlarmDriverRecords !== 'function') return;
+    this.driverSyncInFlight = true;
+    const snapshotAlarms = alarms.slice();
+    Promise.resolve()
+      .then(() => this.syncDriversFromMs06(snapshotAlarms, params))
+      .then((matched) => {
+        if (matched > 0 && this.recentAlarms.length > 0) {
+          let changed = false;
+          this.recentAlarms = this.recentAlarms.map((a) => {
+            const enriched = this.attachDriverMeta(a);
+            if (enriched.driverName !== a.driverName) {
+              changed = true;
+              this.alarmMediaSig.set(enriched.alarmKey, this._buildAlarmSig(enriched));
+            }
+            return enriched;
+          });
+          if (changed) {
+            this.emit('fleet_update', {
+              syncedAt: this.lastSyncAt ? new Date(this.lastSyncAt).toISOString() : new Date().toISOString(),
+              devices: this.devices,
+              alarms24h: this.recentAlarms.length,
+            });
+          }
+        }
+      })
+      .catch((err) => {
+        this._log('warn', 'Background driver sync failed', { err });
+      })
+      .finally(() => {
+        this.driverSyncInFlight = false;
+      });
+  }
+
   getImeisForOwner(ownerAccount) {
     const clean = String(ownerAccount || '').trim().toLowerCase();
     if (!clean) return null;
@@ -599,7 +740,7 @@ class ProductionBridge extends EventEmitter {
         : this.recentAlarms;
       return this.workflowDb
         .mergeAlarms(list)
-        .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
+        .map((a) => this.attachDriverMeta(this.attachOwnerMeta(this.attachMediaReadyMeta(a))));
     }
 
     const fromDate = from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000);
@@ -633,7 +774,7 @@ class ProductionBridge extends EventEmitter {
     if (cached && Date.now() - cached.ts < this.queryCacheTtlMs) {
       return this.workflowDb
         .mergeAlarms(cached.data)
-        .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
+        .map((a) => this.attachDriverMeta(this.attachOwnerMeta(this.attachMediaReadyMeta(a))));
     }
 
     // Guardrail #2: In-flight deduplication agar panggilan paralel (/reports/summary + /alarms) tidak menembak upstream 2x
@@ -662,11 +803,18 @@ class ProductionBridge extends EventEmitter {
           b.occurredAt.localeCompare(a.occurredAt)
         );
 
-        await this.syncValidationsFromMs06(normalized, {
-          imeis: targetImeis,
-          beginDate: fromDate,
-          endDate: toDate,
-        });
+        await Promise.all([
+          this.syncValidationsFromMs06(normalized, {
+            imeis: targetImeis,
+            beginDate: fromDate,
+            endDate: toDate,
+          }),
+          this.syncDriversFromMs06(normalized, {
+            imeis: targetImeis,
+            beginDate: fromDate,
+            endDate: toDate,
+          }),
+        ]);
 
         // Guardrail #3: Simpan dengan pemangkasan TTL + batas entri + batas total alarm di RAM
         this.queryCache.delete(cacheKey);
@@ -682,7 +830,7 @@ class ProductionBridge extends EventEmitter {
     const normalized = await inflight;
     return this.workflowDb
       .mergeAlarms(normalized)
-      .map((a) => this.attachOwnerMeta(this.attachMediaReadyMeta(a)));
+      .map((a) => this.attachDriverMeta(this.attachOwnerMeta(this.attachMediaReadyMeta(a))));
   }
 
   async fetchTripReportForRange({ from, to, imei, owner } = {}) {
@@ -1646,19 +1794,23 @@ class ProductionBridge extends EventEmitter {
   refreshWorkflowState() {
     this.recentAlarms = this.workflowDb
       .mergeAlarms(this.recentAlarms)
-      .map((a) => this.attachMediaReadyMeta(a));
+      .map((a) => this.attachDriverMeta(this.attachOwnerMeta(this.attachMediaReadyMeta(a))));
     return this.recentAlarms;
   }
 
   findAlarmByKey(alarmKey) {
     const found = this.recentAlarms.find((a) => a.alarmKey === alarmKey);
     if (found) {
-      return this.attachOwnerMeta(this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([found])[0]));
+      return this.attachDriverMeta(
+        this.attachOwnerMeta(this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([found])[0]))
+      );
     }
     for (const entry of this.queryCache.values()) {
       const match = entry.data.find((a) => a.alarmKey === alarmKey);
       if (match) {
-        return this.attachOwnerMeta(this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([match])[0]));
+        return this.attachDriverMeta(
+          this.attachOwnerMeta(this.attachMediaReadyMeta(this.workflowDb.mergeAlarms([match])[0]))
+        );
       }
     }
     return null;

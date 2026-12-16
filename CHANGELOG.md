@@ -4,6 +4,20 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.17.0] — 2026-12-17 (Tiered `Driver Name` Enrichment pada Setiap Alarm, Fleet, Map, Toast, Webhook, & Export CSV)
+### Added
+- **MS06 Tiered Driver Enrichment (`server/ms06Client.js`, `server/productionBridge.js`):**
+  - Menambahkan `getAlarmDriverRecords()` yang menarik `driverName`, `driverCode`, & `driverPhone` per alarm secara bertingkat: primer **`GET /Alarm/GetAlarmListByImeis`** (Notification Center MS06, koma literal pada `alarmIds` + `X-Imeis` batch 30 + pagination) dan fallback otomatis **`GET /Statistics/GetAlarms`** (`PLocation[]`) bila primer kosong/gagal.
+  - Memperluas proyeksi `POST /Location/GetAllLastLocations` dengan `lastLoc.driverName`, `lastLoc.driverCode`, `lastLoc.icCard`, `lastLoc.driverPhone` (zero request tambahan tiap 15 detik) serta mengekstrak `driverName` pada titik & pin alarm `parseHistoryTrackPayload()` (`/Location/GetHistories`).
+  - Menyinkronkan `driverName` per-alarm secara blocking saat initial/forceFull dan non-blocking background single-flight tiap 60 detik di `ProductionBridge`, dengan pencocokan 3-tingkat (`ms06Id` → `imei+eventCode+timestamp ±60s` → `trackerName+eventCode+timestamp ±60s`) agar akurat lintas Shift Siang/Malam, dan fallback ke `device.driverName` aktif bila catatan per-alarm belum tersedia.
+  - Memperkaya juga `fetchAlarmsForRange()` (Reports hingga 31 hari) secara paralel.
+- **UI, Search, Webhook & Export CSV (`server/reportsEngine.js`, `server/routes/alarmRoutes.js`, `server/webhookNotifier.js`, `web/src/`):**
+  - Menampilkan `driverName` pada kartu feed **Live Operations**, **Alarm Detail Drawer**, **Popup Toast** realtime, **Fleet View** (card & tabel), **Tooltip Peta** (unit & pin alarm fokus), tabel **Reports Alarm Detail**, kolom **`Nama Driver`** pada **Export CSV**, serta field `alarm.driverName` + baris `*Driver:*` pada payload **Outbound Webhook (WhatsApp/n8n)**.
+  - Mendukung pencarian nama driver di search bar Live Operations, Fleet View, dan `/api/alarms`.
+- **Unit & Integration Tests (`tests/driverEnrichment.test.js`) & Laporan Implementasi (`qa-reports/DRIVER_NAME_ENRICHMENT_REPORT.md`):** Total **86 / 86 PASS** across 19 suites; menambahkan `ms06_swagger.json` ke `.gitignore`.
+
+---
+
 ## [2.16.1] — 2026-12-17 (Fix Unit Terhapus di MS06/`ftpadmin`-Only, Manual Sync Force-Full & PWA Offline Resilience)
 ### Fixed
 - **Penyembunyian Penuh Unit Terhapus di MS06 yang Pindah ke `ftpadmin`-Only (`server/ms06Client.js`, `server/productionBridge.js`, `server/routes/alarmRoutes.js`):**

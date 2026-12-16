@@ -143,6 +143,7 @@ function buildAlarmMessage({ alarm, triggerReasons, escalationInfo, occurredAtLo
     `• *Event:* ${alarm.eventName || '-'} (${catTag} #${alarm.eventCode ?? '-'})`,
     `• *Unit:* ${alarm.trackerName || '-'}${alarm.primaryOwner ? ` (${alarm.primaryOwner})` : ''}`,
     `• *IMEI:* ${alarm.imei || '-'}`,
+    ...(alarm.driverName ? [`• *Driver:* ${alarm.driverName}`] : []),
     `• *Kecepatan:* ${alarm.speedKmh ?? 0} km/h`,
     `• *Waktu:* ${occurredAtLocal}`,
   ];
@@ -215,6 +216,7 @@ function buildWebhookPayload({
       longitude: hasGps ? Number(alarm.longitude) : null,
       googleMapsUrl,
       trackerName: alarm.trackerName || '',
+      driverName: alarm.driverName || null,
       imei: alarm.imei || '',
       primaryOwner: alarm.primaryOwner || '',
       ownerAccounts: Array.isArray(alarm.ownerAccounts) ? alarm.ownerAccounts : [],

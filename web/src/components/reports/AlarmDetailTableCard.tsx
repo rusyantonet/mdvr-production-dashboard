@@ -57,6 +57,7 @@ export function AlarmDetailTableCard({
             <tr>
               <th className="px-4 py-3">Waktu</th>
               <th className="px-4 py-3">Unit</th>
+              <th className="px-4 py-3">Driver</th>
               <th className="px-4 py-3">Pelanggaran</th>
               <th className="px-4 py-3">Severity</th>
               <th className="px-4 py-3">Status</th>
@@ -69,7 +70,7 @@ export function AlarmDetailTableCard({
           <tbody className="divide-y divide-line/80">
             {(tableData?.data || []).length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-10 text-center text-ink-muted">
+                <td colSpan={10} className="px-4 py-10 text-center text-ink-muted">
                   Tidak ada alarm pada periode/filter ini.
                 </td>
               </tr>
@@ -88,6 +89,13 @@ export function AlarmDetailTableCard({
                       {a.trackerName}
                     </div>
                     <div className="text-[10px] font-mono text-ink-muted">{a.imei}</div>
+                  </td>
+                  <td className="px-4 py-2.5 whitespace-nowrap max-w-[160px] truncate text-ink">
+                    {a.driverName ? (
+                      <span className="font-medium">{a.driverName}</span>
+                    ) : (
+                      <span className="text-ink-muted">-</span>
+                    )}
                   </td>
                   <td className="px-4 py-2.5">
                     <div className="font-semibold text-ink">

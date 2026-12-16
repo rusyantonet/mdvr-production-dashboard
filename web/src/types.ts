@@ -33,6 +33,9 @@ export interface AlarmRecord {
   imei: string;
   trackerName: string;
   trackerType: string;
+  driverName?: string | null;
+  driverCode?: string | null;
+  driverPhone?: string | null;
   ownerAccounts?: string[];
   primaryOwner?: string;
   eventCode: number;
@@ -66,6 +69,9 @@ export interface FleetDevice {
   imei: string;
   trackerName: string;
   trackerType: string;
+  driverName?: string | null;
+  driverCode?: string | null;
+  driverPhone?: string | null;
   ownerAccounts?: string[];
   primaryOwner?: string;
   firmware: string;
@@ -450,6 +456,8 @@ export interface HistoryTrackPoint {
   gsmSignal: number | null;
   accOn: boolean | null;
   cumDistanceKm: number;
+  driverName?: string | null;
+  driverCode?: string | null;
   isStop: boolean;
   stopStartTime: string | null;
   stopEndTime: string | null;
@@ -481,6 +489,8 @@ export interface HistoryTrackAlarmPin {
   alarmKey: string;
   imei: string;
   trackerName: string;
+  driverName?: string | null;
+  driverCode?: string | null;
   occurredAt: string;
   localTime: string;
   lat: number;

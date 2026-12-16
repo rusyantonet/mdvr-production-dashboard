@@ -91,6 +91,228 @@ function formatMs06LocalPlus8Space(dateInput) {
   return formatMs06LocalPlus8(dateInput).replace('+', ' ');
 }
 
+function normalizeDriverName(raw) {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  const lower = s.toLowerCase();
+  if (lower === '-' || lower === '--' || lower === 'null' || lower === 'undefined' || lower === 'n/a' || lower === 'none') {
+    return null;
+  }
+  return s;
+}
+
+function normalizeDriverText(raw) {
+  if (raw === null || raw === undefined) return null;
+  const s = String(raw).trim();
+  if (!s || s === '-' || s === '--' || s.toLowerCase() === 'null' || s.toLowerCase() === 'undefined') {
+    return null;
+  }
+  return s;
+}
+
+function extractDriverMeta(...sources) {
+  let driverName = null;
+  let driverCode = null;
+  let driverPhone = null;
+  for (const src of sources) {
+    if (!src || typeof src !== 'object') continue;
+    if (!driverName) {
+      driverName = normalizeDriverName(
+        src.driverName ??
+          src.driver_name ??
+          src.DriverName ??
+          src.driver?.driverName ??
+          src.driver?.driver_name ??
+          src.driverInfo?.driverName ??
+          src.driverInfo?.driver_name
+      );
+    }
+    if (!driverCode) {
+      driverCode = normalizeDriverText(
+        src.driverCode ??
+          src.driver_code ??
+          src.icCard ??
+          src.ic_card ??
+          src.driver?.driver_code ??
+          src.driver?.icCard
+      );
+    }
+    if (!driverPhone) {
+      driverPhone = normalizeDriverText(
+        src.driverPhone ??
+          src.driver_phone ??
+          src.driverCellphone ??
+          src.driver_cellphone ??
+          src.driver?.driver_cellphone ??
+          src.driver?.driver_phone
+      );
+    }
+    if (driverName && driverCode && driverPhone) break;
+  }
+  return { driverName, driverCode, driverPhone };
+}
+
+function parseFlexibleMs06TimestampMs(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw > 1e12 ? raw : raw * 1000;
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+  if (s.includes('T') && (s.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(s))) {
+    const ms = new Date(s).getTime();
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const plus8 = parseMs06Plus8ToMs(s);
+  if (plus8 !== null) return plus8;
+  const utcIso = parseMs06UtcToIso(s);
+  if (utcIso) {
+    const ms = new Date(utcIso).getTime();
+    return Number.isNaN(ms) ? null : ms;
+  }
+  return null;
+}
+
+function parseAlarmDriverRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const nestedLoc = raw.tracker_location || raw.lastLoc || raw.location || null;
+  const nestedTracker = raw.tracker || null;
+  const driverMeta = extractDriverMeta(raw, nestedLoc, nestedTracker);
+  if (!driverMeta.driverName) return null;
+
+  const rawId =
+    raw.alarm_info_auto_id ??
+    raw.alarmInfoAutoId ??
+    raw.alarmId ??
+    raw.id ??
+    nestedLoc?.id ??
+    null;
+  const ms06Id =
+    rawId !== null && rawId !== undefined && String(rawId).trim() !== ''
+      ? String(rawId).trim()
+      : null;
+
+  const imei = String(
+    raw.imei ??
+      raw.sn_imei_id ??
+      raw.IMEI ??
+      nestedLoc?.sn_imei_id ??
+      nestedTracker?.imei ??
+      ''
+  ).trim();
+  const trackerName = String(
+    raw.trackerName ??
+      raw.tracker_name ??
+      raw.monitor_object ??
+      raw.carName ??
+      nestedLoc?.tracker_name ??
+      nestedTracker?.name ??
+      ''
+  ).trim();
+  const eventCodeRaw =
+    raw.eventId ??
+    raw.event_id ??
+    raw.alarm_id ??
+    raw.alarmIdType ??
+    raw.meitrackeventid ??
+    nestedLoc?.alarm_id ??
+    null;
+  const eventCode =
+    eventCodeRaw !== null && eventCodeRaw !== undefined && Number.isFinite(Number(eventCodeRaw))
+      ? Number(eventCodeRaw)
+      : null;
+  const occurredMs =
+    parseFlexibleMs06TimestampMs(
+      raw.gpsTime ??
+        raw.timestamp ??
+        raw.start_time ??
+        raw.alarmTime ??
+        raw.l_datetime ??
+        nestedLoc?.gps_info?.l_datetime ??
+        raw.receivedTime ??
+        raw.r_datetime
+    ) ?? null;
+
+  return {
+    ms06Id,
+    imei,
+    trackerName,
+    eventCode,
+    occurredMs,
+    driverName: driverMeta.driverName,
+    driverCode: driverMeta.driverCode,
+    driverPhone: driverMeta.driverPhone,
+  };
+}
+
+function buildAlarmDriverIndex(records = []) {
+  const byMs06Id = new Map();
+  const byImeiEvent = new Map();
+  const byNameEvent = new Map();
+  for (const rec of records) {
+    if (!rec || !rec.driverName) continue;
+    if (rec.ms06Id && !byMs06Id.has(rec.ms06Id)) {
+      byMs06Id.set(rec.ms06Id, rec);
+    }
+    if (rec.imei && rec.eventCode !== null && rec.occurredMs !== null) {
+      const k = `${rec.imei}|${rec.eventCode}`;
+      let arr = byImeiEvent.get(k);
+      if (!arr) {
+        arr = [];
+        byImeiEvent.set(k, arr);
+      }
+      arr.push(rec);
+    }
+    if (rec.trackerName && rec.eventCode !== null && rec.occurredMs !== null) {
+      const k = `${rec.trackerName.toLowerCase()}|${rec.eventCode}`;
+      let arr = byNameEvent.get(k);
+      if (!arr) {
+        arr = [];
+        byNameEvent.set(k, arr);
+      }
+      arr.push(rec);
+    }
+  }
+  return { byMs06Id, byImeiEvent, byNameEvent };
+}
+
+function matchAlarmDriver(alarm, driverIndex, toleranceMs = 60 * 1000) {
+  if (!alarm || !driverIndex) return null;
+  if (alarm.ms06Id !== null && alarm.ms06Id !== undefined) {
+    const exact = driverIndex.byMs06Id.get(String(alarm.ms06Id));
+    if (exact) return exact;
+  }
+  const alarmMs = new Date(alarm.occurredAt).getTime();
+  if (Number.isNaN(alarmMs)) return null;
+
+  const findClosest = (candidates) => {
+    if (!candidates || candidates.length === 0) return null;
+    let best = null;
+    let bestDiff = Infinity;
+    for (const c of candidates) {
+      const diff = Math.abs(c.occurredMs - alarmMs);
+      if (diff <= toleranceMs && diff < bestDiff) {
+        best = c;
+        bestDiff = diff;
+      }
+    }
+    return best;
+  };
+
+  if (alarm.imei) {
+    const byImei = findClosest(driverIndex.byImeiEvent.get(`${alarm.imei}|${alarm.eventCode}`));
+    if (byImei) return byImei;
+  }
+  if (alarm.trackerName) {
+    const byName = findClosest(
+      driverIndex.byNameEvent.get(`${String(alarm.trackerName).toLowerCase()}|${alarm.eventCode}`)
+    );
+    if (byName) return byName;
+  }
+  return null;
+}
+
 function haversineDistanceKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -397,6 +619,7 @@ function parseHistoryTrackPayload(rawItems, options = {}) {
     const eventName = eventCode ? getEventName(eventCode) : '';
     const alarmSeverity = isSafetyAlarm ? getAlarmSeverity(eventCode) : null;
     const media = isSafetyAlarm ? extractHistoryItemMedia(item, imei) : null;
+    const driverMeta = extractDriverMeta(item);
 
     normalized.push({
       id: item.id ?? null,
@@ -421,6 +644,8 @@ function parseHistoryTrackPayload(rawItems, options = {}) {
       stopDurationSec,
       stopDuration,
       address: String(item.address || '').trim() || `${lat.toFixed(6)},${lng.toFixed(6)}`,
+      driverName: driverMeta.driverName,
+      driverCode: driverMeta.driverCode,
       eventCode,
       eventName,
       isSafetyAlarm,
@@ -504,6 +729,8 @@ function parseHistoryTrackPayload(rawItems, options = {}) {
       gsmSignal: p.gsmSignal,
       accOn: p.accOn,
       cumDistanceKm,
+      driverName: p.driverName || null,
+      driverCode: p.driverCode || null,
       isStop: p.isStop,
       stopStartTime: p.stopStartTime,
       stopEndTime: p.stopEndTime,
@@ -541,6 +768,8 @@ function parseHistoryTrackPayload(rawItems, options = {}) {
         alarmKey,
         imei,
         trackerName,
+        driverName: p.driverName || null,
+        driverCode: p.driverCode || null,
         occurredAt: p.occurredAt,
         localTime: p.localTime,
         lat: p.lat,
@@ -1127,6 +1356,7 @@ function normalizeAlarm(rawAlarm, trackerMap = new Map()) {
     new Date().toISOString();
   const receivedAt = parseMs06UtcToIso(loc.r_datetime) || occurredAt;
   const obd = parseObdStream(loc.obd_stream);
+  const driverMeta = extractDriverMeta(rawAlarm, loc, tracker);
 
   const alarmKey = `${imei}:${loc.id || occurredAt}:${eventCode}`;
 
@@ -1137,6 +1367,9 @@ function normalizeAlarm(rawAlarm, trackerMap = new Map()) {
     imei,
     trackerName: loc.tracker_name || tracker?.tracker_name || `MDVR-${imei.slice(-4)}`,
     trackerType: tracker?.tracker_type_name || 'MD600',
+    driverName: driverMeta.driverName,
+    driverCode: driverMeta.driverCode,
+    driverPhone: driverMeta.driverPhone,
     eventCode,
     eventName,
     category: getAlarmCategory(eventCode),
@@ -1252,11 +1485,15 @@ function normalizeDevice(tracker, lastLoc, onlineThresholdMs = 300000, webLocIte
     normalizeNetworkType(wl?.currentNetwork) || obd.networkDesc || '-';
   const rawTrackerState = wl?.trackerState ?? lastLoc?.tracker_state ?? null;
   const accOn = parseAccStatus(rawTrackerState);
+  const driverMeta = extractDriverMeta(wl, wt, lastLoc, tracker);
 
   return {
     imei,
     trackerName: tracker.tracker_name || wt?.name || lastLoc?.tracker_name || `MDVR-${imei.slice(-4)}`,
     trackerType: tracker.tracker_type_name || wt?.typeName || 'MD600',
+    driverName: driverMeta.driverName,
+    driverCode: driverMeta.driverCode,
+    driverPhone: driverMeta.driverPhone,
     firmware: tracker.tracker_firmware_version || wt?.firmware || '-',
     channelCount: Number(tracker.chnum || wt?.channel_num || 6),
     channels: tracker.channels || '1,2,3,4,5,6',
@@ -2299,6 +2536,150 @@ class Ms06Client {
     return validated;
   }
 
+  /**
+   * Mengambil informasi driverName per alarm secara bertingkat dari Web API MS06:
+   * 1) Primer: GET /Alarm/GetAlarmListByImeis (endpoint Notification Center MS06, koma literal pada alarmIds & X-Imeis batch)
+   * 2) Fallback: GET /Statistics/GetAlarms (PLocation[] yang membawa driverName, driverCode, icCard) bila primer kosong/gagal
+   */
+  async getAlarmDriverRecords({
+    imeis,
+    beginDate,
+    endDate,
+    chunkDays = 6,
+    concurrency = 2,
+    timeoutMs = 30000,
+    imeiBatchSize = 30,
+    pageSize = 1000,
+    maxPages = 5,
+  }) {
+    if (!imeis || imeis.length === 0) return [];
+    const windows = splitDateRange(beginDate, endDate, chunkDays);
+    const alarmIds = ALLOWED_ALARM_CODES.join(',');
+    const safeBatchSize = Math.max(5, Math.min(100, Number(imeiBatchSize) || 30));
+    const safePageSize = Math.max(100, Math.min(5000, Number(pageSize) || 1000));
+    const safeMaxPages = Math.max(1, Math.min(20, Number(maxPages) || 5));
+
+    const imeiBatches = [];
+    for (let i = 0; i < imeis.length; i += safeBatchSize) {
+      imeiBatches.push(imeis.slice(i, i + safeBatchSize));
+    }
+
+    const extractItems = (val) => {
+      if (!Array.isArray(val)) return [];
+      const out = [];
+      for (const item of val) {
+        if (item && Array.isArray(item.rows)) {
+          for (const r of item.rows) out.push(r);
+        } else if (item && Array.isArray(item.device)) {
+          for (const d of item.device) {
+            if (Array.isArray(d?.rows)) {
+              for (const r of d.rows) out.push({ ...r, monitor_object: r.monitor_object || d.monitor_object });
+            }
+          }
+        } else if (item && typeof item === 'object') {
+          out.push(item);
+        }
+      }
+      return out;
+    };
+
+    const fetchPrimaryWindow = async (win) => {
+      const startStr = formatMs06LocalPlus8(win.beginDate);
+      const endStr = formatMs06LocalPlus8(win.endDate);
+      const nowStr = formatMs06LocalPlus8(new Date());
+      const records = [];
+
+      const batchResults = await runWithConcurrency(imeiBatches, concurrency, async (batchImeis) => {
+        const localRows = [];
+        for (let page = 0; page < safeMaxPages; page += 1) {
+          const beginIndex = page * safePageSize;
+          const result = await this._authedWebRequest(
+            ({ sssid }) => ({
+              url:
+                `${this.baseUrl}/Alarm/GetAlarmListByImeis` +
+                `?currentTime=${nowStr}&startTime=${startStr}&endTime=${endStr}` +
+                `&sAccount=${encodeURIComponent(sssid)}&alarmIds=${alarmIds}` +
+                `&isFilterCompleted=false&isQueryByTime=true&beginIndex=${beginIndex}&pageSize=${safePageSize}`,
+              method: 'GET',
+              headers: { 'X-Imeis': batchImeis.join(',') },
+              timeoutMs,
+            }),
+            { nonJsonTag: 'MS06_ALARM_DRIVER_NON_JSON' }
+          );
+          if (result.status !== 200 || !result.json) break;
+          const items = extractItems(result.json.value);
+          for (const it of items) {
+            const parsed = parseAlarmDriverRecord(it);
+            if (parsed) localRows.push(parsed);
+          }
+          if (items.length < safePageSize) break;
+        }
+        return localRows;
+      });
+
+      for (const arr of batchResults) {
+        for (const r of arr) records.push(r);
+      }
+      return records;
+    };
+
+    const fetchFallbackWindow = async (win) => {
+      const fromStr = formatMs06LocalPlus8(win.beginDate);
+      const toStr = formatMs06LocalPlus8(win.endDate);
+      const records = [];
+      for (let page = 0; page < safeMaxPages; page += 1) {
+        const fromIndex = page * safePageSize;
+        const result = await this._authedWebRequest(
+          ({ sssid }) => ({
+            url:
+              `${this.baseUrl}/Statistics/GetAlarms` +
+              `?fromTime=${fromStr}&toTime=${toStr}&fromIndex=${fromIndex}&pageSize=${safePageSize}`,
+            method: 'GET',
+            headers: { 'X-Account': sssid },
+            timeoutMs,
+          }),
+          { nonJsonTag: 'MS06_STAT_ALARM_DRIVER_NON_JSON' }
+        );
+        if (result.status !== 200 || !Array.isArray(result.json?.value)) break;
+        const items = result.json.value;
+        for (const it of items) {
+          const parsed = parseAlarmDriverRecord(it);
+          if (parsed) records.push(parsed);
+        }
+        if (items.length < safePageSize) break;
+      }
+      return records;
+    };
+
+    const windowOutputs = await runWithConcurrency(windows, concurrency, async (win) => {
+      try {
+        const primary = await fetchPrimaryWindow(win);
+        if (primary.length > 0) return primary;
+      } catch {
+        // Fallback ke /Statistics/GetAlarms bila endpoint Notification Center gagal
+      }
+      try {
+        return await fetchFallbackWindow(win);
+      } catch {
+        return [];
+      }
+    });
+
+    const dedup = [];
+    const seen = new Set();
+    for (const arr of windowOutputs) {
+      for (const r of arr) {
+        const key = r.ms06Id
+          ? `id:${r.ms06Id}`
+          : `${r.imei || r.trackerName.toLowerCase()}|${r.eventCode}|${r.occurredMs}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        dedup.push(r);
+      }
+    }
+    return dedup;
+  }
+
   async getAllWebLastLocations({ onlyOnline = false } = {}) {
     const payload = JSON.stringify({
       onlinePlanPar: {
@@ -2336,6 +2717,10 @@ class Ms06Client {
         'lastLoc.journey',
         'lastLoc.currentNetwork',
         'lastLoc.altitude',
+        'lastLoc.driverName',
+        'lastLoc.driverCode',
+        'lastLoc.icCard',
+        'lastLoc.driverPhone',
       ],
     });
 
@@ -2666,6 +3051,11 @@ module.exports = {
   buildMultipartFormData,
   simplifyHistoryTrackPoints,
   parseHistoryTrackPayload,
+  normalizeDriverName,
+  extractDriverMeta,
+  parseAlarmDriverRecord,
+  buildAlarmDriverIndex,
+  matchAlarmDriver,
   getAlarmSeverity,
   formatMs06Utc,
   splitDateRange,
