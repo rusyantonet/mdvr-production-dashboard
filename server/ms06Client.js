@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const tls = require('tls');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
@@ -1790,7 +1791,8 @@ class Ms06Client {
       rejectUnauthorized: this.strictSsl,
     };
     if (this.caCert) {
-      httpsAgentOpts.ca = this.caCert;
+      // Gabungkan root CA bawaan Node.js dengan PEM custom/intermediate agar rantai publik maupun CA internal sama-sama terverifikasi
+      httpsAgentOpts.ca = [...tls.rootCertificates, this.caCert];
     }
     this.httpsAgent = new https.Agent(httpsAgentOpts);
     this.token = null;

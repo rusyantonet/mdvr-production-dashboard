@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const tls = require('tls');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
 
@@ -52,6 +54,8 @@ class LiveStreamManager {
   constructor({
     dvrWsUrl,
     strictSsl = false,
+    caCertPath = '',
+    caCert = null,
     maxConcurrentStreams = 32,
     maxStreamsPerAccount = 16,
     maxViewersPerStream = 10,
@@ -68,6 +72,21 @@ class LiveStreamManager {
   } = {}) {
     this.dvrWsUrl = String(dvrWsUrl || 'wss://msd.snctechnologies.com:34011').replace(/\/+$/, '');
     this.strictSsl = Boolean(strictSsl);
+    this.caCertPath = String(caCertPath || '').trim();
+    this.caCert = caCert || null;
+    if (!this.caCert && this.caCertPath) {
+      try {
+        this.caCert = fs.readFileSync(this.caCertPath);
+      } catch (err) {
+        if (logger) {
+          logger.error('Failed to read MS06_CA_CERT_PATH for LiveStreamManager', {
+            caCertPath: this.caCertPath,
+            err,
+          });
+        }
+        throw new Error(`MS06_CA_CERT_READ_FAILED: ${this.caCertPath}`);
+      }
+    }
     this.maxConcurrentStreams = Math.max(1, Number(maxConcurrentStreams) || 32);
     this.maxStreamsPerAccount = Math.max(1, Number(maxStreamsPerAccount) || 16);
     this.maxViewersPerStream = Math.max(1, Number(maxViewersPerStream) || 10);
@@ -81,18 +100,26 @@ class LiveStreamManager {
     this.ffmpegBin = ffmpegBin;
     this.createUpstreamWs =
       createUpstreamWs ||
-      ((url) =>
-        new WebSocket(url, {
-          rejectUnauthorized: this.strictSsl,
-          handshakeTimeout: this.handshakeTimeoutMs,
-          family: 4,
-        }));
+      ((url) => new WebSocket(url, this._buildUpstreamWsOptions()));
     this.spawnProcess = spawnProcess || spawn;
     this.logger = logger;
 
     // key ("imei:ch:streamType") -> StreamSession
     this.streams = new Map();
     this.activeCompatCount = 0;
+  }
+
+  _buildUpstreamWsOptions() {
+    const opts = {
+      rejectUnauthorized: this.strictSsl,
+      handshakeTimeout: this.handshakeTimeoutMs,
+      family: 4,
+    };
+    if (this.caCert) {
+      // Gabungkan CA bawaan Node.js dengan CA/intermediate bundle custom agar cert publik + intermediate chain tetap lolos
+      opts.ca = [...tls.rootCertificates, this.caCert];
+    }
+    return opts;
   }
 
   _makeKey(imei, channel, streamType) {

@@ -1,5 +1,9 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const tls = require('tls');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('events');
@@ -423,4 +427,46 @@ test('liveStreamManager & routes: supports 16 concurrent multi-channel streams p
 
   routes.closeWss();
   mgr.stopAll();
+});
+
+test('liveStreamManager: loads MS06_CA_CERT_PATH and merges with Node root CAs for strict TLS DVR WebSocket', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'msd-live-ca-'));
+  try {
+    const caPath = path.join(tmpDir, 'ms06-ca.pem');
+    const samplePem = '-----BEGIN CERTIFICATE-----\nTEST_INTERMEDIATE_CA\n-----END CERTIFICATE-----\n';
+    fs.writeFileSync(caPath, samplePem);
+
+    const mgr = new LiveStreamManager({
+      dvrWsUrl: 'wss://msd.snctechnologies.com:34011',
+      strictSsl: true,
+      caCertPath: caPath,
+    });
+    assert.ok(Buffer.isBuffer(mgr.caCert));
+
+    const wsOpts = mgr._buildUpstreamWsOptions();
+    assert.equal(wsOpts.rejectUnauthorized, true);
+    assert.ok(Array.isArray(wsOpts.ca));
+    assert.equal(wsOpts.ca.length, tls.rootCertificates.length + 1);
+    assert.equal(wsOpts.ca[wsOpts.ca.length - 1].toString('utf8').includes('TEST_INTERMEDIATE_CA'), true);
+
+    // Without caCertPath, wsOpts.ca should remain undefined (uses default Node root CAs)
+    const defaultMgr = new LiveStreamManager({
+      dvrWsUrl: 'wss://msd.snctechnologies.com:34011',
+      strictSsl: true,
+    });
+    assert.equal(defaultMgr._buildUpstreamWsOptions().ca, undefined);
+
+    // Missing CA file throws explicit error
+    assert.throws(
+      () =>
+        new LiveStreamManager({
+          dvrWsUrl: 'wss://msd.snctechnologies.com:34011',
+          strictSsl: true,
+          caCertPath: path.join(tmpDir, 'does-not-exist.pem'),
+        }),
+      /MS06_CA_CERT_READ_FAILED/
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
