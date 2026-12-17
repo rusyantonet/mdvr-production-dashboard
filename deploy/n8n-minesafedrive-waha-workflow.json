@@ -1,0 +1,214 @@
+{
+  "name": "MineSafeDrive -> WAHA WhatsApp Safety Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## MineSafeDrive -> WAHA (WhatsApp Alert)\n\n### Cara Setup (3 Langkah)\n1. Buka node **Config & Route (WAHA)** lalu isi:\n   - `WAHA_BASE_URL` (contoh: `http://waha:3000` atau `https://waha.domain.com`)\n   - `WAHA_SESSION` (default: `default`)\n   - `WAHA_API_KEY` (isi bila WAHA memakai API key)\n   - `DEFAULT_CHAT_ID` (`628xxx@c.us` untuk nomor atau `120363xxx@g.us` untuk grup)\n   - Opsional: `OWNER_CHAT_MAP` untuk routing grup berbeda per Akun Pemilik.\n2. **Aktifkan / Publish** workflow ini, lalu salin **Production URL** dari node **MineSafeDrive Webhook**.\n3. Tempel URL tersebut di **MineSafeDrive -> Menu Webhook**, simpan, lalu klik **Kirim Test Webhook**.",
+        "height": 290,
+        "width": 520,
+        "color": 4
+      },
+      "id": "msd-sticky-guide",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "minesafedrive-alert",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "msd-webhook-trigger",
+      "name": "MineSafeDrive Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        240
+      ],
+      "webhookId": "minesafedrive-alert"
+    },
+    {
+      "parameters": {
+        "jsCode": "// =========================================================\n// KONFIGURASI WAHA & ROUTING WHATSAPP (EDIT BAGIAN INI)\n// =========================================================\nconst WAHA_BASE_URL = 'http://waha:3000'; // Tanpa slash di akhir\nconst WAHA_SESSION = 'default';\nconst WAHA_API_KEY = ''; // Kosongkan jika WAHA tidak pakai X-Api-Key\n\n// Tujuan default: nomor '6281234567890@c.us' atau grup '120363xxxxxxxxxx@g.us'\nconst DEFAULT_CHAT_ID = '6281234567890@c.us';\n\n// Opsional: Routing grup WhatsApp berbeda berdasarkan Akun Pemilik (huruf kecil)\n// Contoh: { 'site_kalimantan': '120363000000000001@g.us' }\nconst OWNER_CHAT_MAP = {};\n\n// Opsional: Validasi custom header tambahan (isi sama di MineSafeDrive -> Custom Headers)\n// Contoh: Header 'X-Custom-Token' bernilai 'rahasia123' (kosongkan jika tidak dipakai)\nconst EXPECTED_CUSTOM_TOKEN = '';\n// =========================================================\n\nconst input = $input.first().json || {};\nconst headers = input.headers || {};\nconst body = input.body && typeof input.body === 'object' ? input.body : input;\n\nif (EXPECTED_CUSTOM_TOKEN) {\n  const got =\n    headers['x-custom-token'] ||\n    headers['X-Custom-Token'] ||\n    '';\n  if (String(got).trim() !== EXPECTED_CUSTOM_TOKEN) {\n    throw new Error('Unauthorized webhook token');\n  }\n}\n\nconst alarm = body.alarm || {};\nconst media = body.media || {};\nconst message = body.message || {};\n\n// Pilih chatId berdasarkan Akun Pemilik (primaryOwner / ownerAccounts), fallback ke DEFAULT_CHAT_ID\nlet chatId = DEFAULT_CHAT_ID;\nconst ownerCandidates = [\n  alarm.primaryOwner,\n  ...(Array.isArray(alarm.ownerAccounts) ? alarm.ownerAccounts : []),\n]\n  .map((x) => String(x || '').trim().toLowerCase())\n  .filter(Boolean);\n\nfor (const ownerKey of ownerCandidates) {\n  if (OWNER_CHAT_MAP[ownerKey]) {\n    chatId = OWNER_CHAT_MAP[ownerKey];\n    break;\n  }\n}\n\nconst snapshotBase64 = String(media.snapshotBase64 || '').trim();\nconst hasSnapshot = Boolean(media.hasSnapshot && snapshotBase64.length > 0);\nconst captionText = String(\n  message.text ||\n    `*MineSafeDrive Alert*\\nUnit: ${alarm.trackerName || alarm.imei || '-'}\\nEvent: ${alarm.eventName || '-'}`\n);\n\nreturn [\n  {\n    json: {\n      wahaBaseUrl: String(WAHA_BASE_URL).replace(/\\/+$/, ''),\n      wahaSession: WAHA_SESSION,\n      wahaApiKey: WAHA_API_KEY,\n      chatId,\n      eventType: String(body.event || 'alarm.triggered'),\n      deliveryId: String(body.deliveryId || ''),\n      hasSnapshot,\n      mimeType: String(media.mimeType || 'image/jpeg'),\n      fileName: String(media.fileName || 'snapshot.jpg'),\n      snapshotBase64,\n      captionText,\n    },\n  },\n];"
+      },
+      "id": "msd-config-route",
+      "name": "Config & Route (WAHA)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-snapshot",
+              "leftValue": "={{ $json.hasSnapshot }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "msd-if-snapshot",
+      "name": "Has Snapshot?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        680,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.wahaBaseUrl }}/api/sendImage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $json.wahaApiKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $json.wahaSession, chatId: $json.chatId, file: { mimetype: $json.mimeType, filename: $json.fileName, data: $json.snapshotBase64 }, caption: $json.captionText }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "msd-waha-send-image",
+      "name": "WAHA Send Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        140
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.wahaBaseUrl }}/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $json.wahaApiKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $json.wahaSession, chatId: $json.chatId, text: $json.captionText }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "msd-waha-send-text",
+      "name": "WAHA Send Text",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        340
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "MineSafeDrive Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config & Route (WAHA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config & Route (WAHA)": {
+      "main": [
+        [
+          {
+            "node": "Has Snapshot?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Snapshot?": {
+      "main": [
+        [
+          {
+            "node": "WAHA Send Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WAHA Send Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "MineSafeDrive"
+    },
+    {
+      "name": "WAHA"
+    }
+  ]
+}

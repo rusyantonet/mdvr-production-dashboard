@@ -107,7 +107,8 @@ mdvr-production-dashboard/
 │   ├── nginx-minesafedrive.conf  # Template Nginx reverse proxy (SSE no-buffer, 32MB GeoTIFF chunk upload, video range, PWA no-cache)
 │   ├── .env.production.example   # Template .env production (bind 127.0.0.1, LOG_FORMAT=json, LOGIN_TRUST_PROXY=true)
 │   ├── backup-minesafedrive.sh   # Script backup harian SQLite WAL (.backup) + custom sounds (retensi 30 hari)
-│   └── deploy-update.sh          # Script update rilis otomatis (git pull, build SPA, npm test, pm2 restart, health check)
+│   ├── deploy-update.sh          # Script update rilis otomatis (git pull, build SPA, npm test, pm2 restart, health check)
+│   └── n8n-minesafedrive-waha-workflow.json # Template workflow n8n siap import (MineSafeDrive Webhook -> Config/Routing per Owner -> WAHA sendImage/sendText)
 ├── data/
 │   ├── workflow.db               # Database SQLite utama (+ .db-wal & .db-shm)
 │   └── custom-maps/
