@@ -248,7 +248,7 @@ export function AlarmDetailDrawer({
       <aside className="animate-drawer-in relative z-10 w-full max-w-xl bg-surface border-l border-line h-full flex flex-col shadow-modal">
         {/* Header */}
         <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1.5">
               <span
                 className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-md border ${severityBadgeClass(alarm.severity)}`}
@@ -275,34 +275,45 @@ export function AlarmDetailDrawer({
               <AlertTriangle className="w-5 h-5 text-critical shrink-0" aria-hidden="true" />
               <span className="truncate">{formatEventLabel(alarm.eventName)}</span>
             </h3>
-            <p className="text-[11px] text-ink-muted font-mono mt-0.5">
+            <p className="text-[11px] text-ink-muted font-mono mt-0.5 truncate">
               {alarm.trackerName} · IMEI {alarm.imei} {alarm.ms06Id !== null ? `· ID #${alarm.ms06Id}` : ''}
             </p>
-            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-surface-subtle text-ink border border-line">
+            <div className="mt-1.5 flex items-center gap-x-2.5 gap-y-1 flex-wrap">
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-surface-subtle text-ink border border-line max-w-full"
+                title={
+                  alarm.driverName
+                    ? `${alarm.driverName}${alarm.driverCode ? ` (${alarm.driverCode})` : ''}`
+                    : 'Driver tidak tersedia'
+                }
+              >
                 <User className="w-3 h-3 text-accent shrink-0" aria-hidden="true" />
-                Driver: {alarm.driverName || '-'}
+                <span className="text-ink-muted font-medium shrink-0">Driver:</span>
+                <span className="truncate">{alarm.driverName || '-'}</span>
                 {alarm.driverCode ? (
-                  <span className="font-mono text-[10px] text-ink-muted">({alarm.driverCode})</span>
+                  <span className="font-mono text-[10px] text-ink-muted shrink-0">({alarm.driverCode})</span>
                 ) : null}
               </span>
+              {ownerList.length > 0 && (
+                <>
+                  <span className="hidden sm:inline-block h-3.5 w-px bg-line shrink-0" aria-hidden="true" />
+                  <div className="inline-flex items-center gap-1 flex-wrap min-w-0">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary shrink-0">
+                      <Building2 className="w-3 h-3 text-accent shrink-0" aria-hidden="true" />
+                      Pemilik:
+                    </span>
+                    {ownerList.map((acc) => (
+                      <span
+                        key={acc}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-accent-soft text-accent border border-accent-line"
+                      >
+                        {acc}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
-            {ownerList.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-secondary">
-                  <Building2 className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
-                  Pemilik:
-                </span>
-                {ownerList.map((acc) => (
-                  <span
-                    key={acc}
-                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-accent-soft text-accent border border-accent-line"
-                  >
-                    {acc}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {onOpenLiveVideo && (

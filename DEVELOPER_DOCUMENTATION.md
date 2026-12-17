@@ -192,7 +192,7 @@ mdvr-production-dashboard/
             │   ├── LiveMapCard.tsx              # Kartu FleetMap + tombol Custom Map + quick-toggle multi-layer GeoTIFF
             │   ├── FleetStatusPanel.tsx         # Kartu Status Unit Production (tab Semua/Online/Offline, pencarian, SignalBars)
             │   └── BulkValidateModal.tsx        # Modal validasi massal True/False Alarm (cakupan filter/semua + remark)
-            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm (info pemilik akun, tombol Live Kamera, foto/video, sticky validation footer T/F, Review Mode + Auto-Next)
+            ├── AlarmDetailDrawer.tsx     # Drawer detail alarm (baris horizontal ringkas Driver + Pemilik dengan separator, tombol Live Kamera, foto/video, sticky validation footer T/F, Review Mode + Auto-Next)
             ├── LiveVideoModal.tsx        # Modal wrapper tipis Live Video/Audio (memakai engine reusable streaming/useLiveStreamPlayer)
             ├── streaming/                # Sub-komponen modular Multi-Device Live Video Wall (tab Streaming hingga 16 grid / 4x4)
             │   ├── useLiveStreamPlayer.ts # Reusable hook WebCodecs H.265/H.264 + AAC-LC, hardware->software fallback, lazy AudioContext (gain=1 & ws.onopen audio resync), ACC ON auto-stop, MJPEG fallback
