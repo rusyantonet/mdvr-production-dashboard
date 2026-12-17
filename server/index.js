@@ -505,6 +505,7 @@ function startServer() {
   const liveStreamManager = new LiveStreamManager({
     dvrWsUrl: config.MS06_DVR_WS_URL || deriveDefaultDvrWsUrl(config.MS06_BASE_URL),
     strictSsl: config.MS06_STRICT_SSL,
+    caCertPath: config.MS06_CA_CERT_PATH,
     maxConcurrentStreams: config.LIVE_STREAM_MAX_CONCURRENT,
     maxStreamsPerAccount: config.LIVE_STREAM_MAX_PER_ACCOUNT,
     maxViewersPerStream: config.LIVE_STREAM_MAX_VIEWERS_PER_STREAM,

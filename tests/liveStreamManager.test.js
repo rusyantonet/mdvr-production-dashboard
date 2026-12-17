@@ -466,6 +466,19 @@ test('liveStreamManager: loads MS06_CA_CERT_PATH and merges with Node root CAs f
         }),
       /MS06_CA_CERT_READ_FAILED/
     );
+
+    // Ensure every LiveStreamManager instantiation in server/index.js forwards caCertPath
+    const indexSrc = fs.readFileSync(path.resolve(__dirname, '..', 'server', 'index.js'), 'utf8');
+    const blocks = indexSrc.split('new LiveStreamManager({').slice(1);
+    assert.ok(blocks.length >= 2, 'Expected LiveStreamManager instantiations in server/index.js');
+    for (const b of blocks) {
+      const head = b.slice(0, 350);
+      assert.equal(
+        head.includes('caCertPath: config.MS06_CA_CERT_PATH'),
+        true,
+        'Every LiveStreamManager instantiation in server/index.js must pass caCertPath: config.MS06_CA_CERT_PATH'
+      );
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

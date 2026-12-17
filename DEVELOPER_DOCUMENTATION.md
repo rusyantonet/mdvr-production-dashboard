@@ -654,7 +654,7 @@ Salin `.env.example` menjadi `.env` dan sesuaikan nilai berikut:
 |---|---|---|
 | `MS06_BASE_URL` | `https://msd.snctechnologies.com:37495` | URL server production Meitrack MS06 |
 | `MS06_STRICT_SSL` | `true` | Default aman `true` (verifikasi TLS untuk API `:37495` & Live DVR WS `:34011`); gunakan `MS06_CA_CERT_PATH` untuk CA internal/intermediate chain, atau set `false` eksplisit hanya bila CA belum tersedia |
-| `MS06_CA_CERT_PATH` | *(kosong)* | Opsional: path file PEM CA / intermediate chain untuk pinning TLS upstream MS06 — diterapkan ke **kedua** `Ms06Client` (`:37495`) dan `LiveStreamManager` (`:34011`), dan digabung otomatis dengan root CA bawaan Node.js (`tls.rootCertificates`) |
+| `MS06_CA_CERT_PATH` | *(kosong)* | Opsional: path file PEM CA / intermediate chain untuk pinning TLS upstream MS06 — diteruskan ke `Ms06Client` (`:37495`) dan seluruh instansiasi `LiveStreamManager` (`:34011` di `startServer` & `createRequestHandler`), serta digabung otomatis dengan root CA bawaan Node.js (`tls.rootCertificates`) |
 | `MS06_LOGIN_TIMEOUT_MS` | `10000` | Timeout per percobaan login upstream OpenAPI/Web API (percobaan terakhir otomatis ≥ `15000` ms) |
 | `MS06_LOGIN_MAX_RETRIES` | `3` | Jumlah maksimal percobaan login upstream saat terjadi error jaringan/timeout sementara (`1..5`) |
 | `MS06_IGNORED_OWNER_ACCOUNTS` | `ftpadmin` | Daftar sub-akun teknis/service (pisahkan koma, *case-insensitive*): disembunyikan dari filter/badge/CSV **Akun Pemilik**, dan **unit yang hanya ada di sub-akun ini tanpa terdaftar di sub-akun operasional lain** (mekanisme hapus unit MS06) disembunyikan sepenuhnya dari MineSafeDrive |
