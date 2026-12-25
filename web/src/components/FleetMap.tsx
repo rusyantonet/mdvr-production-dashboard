@@ -4,6 +4,7 @@ import { Layers, LocateFixed, AlertCircle, Maximize2, Minimize2 } from 'lucide-r
 import type { AlarmRecord, CustomMapBounds, CustomMapLayer, FleetDevice } from '../types';
 import { formatEventLabel, formatNetworkType, formatTimeOnly } from '../utils/format';
 import { safeStorage } from '../utils/storage';
+import { buildTopDownCarSvg } from '../utils/vehicleMarkerIcon';
 import { AppLoader } from './AppLoader';
 
 interface FleetMapProps {
@@ -17,7 +18,7 @@ interface FleetMapProps {
   focusBounds?: { bounds: CustomMapBounds; ts: number } | null;
 }
 
-type BasemapId = 'osm' | 'satellite' | 'dark' | 'street_alt';
+type BasemapId = 'osm' | 'satellite' | 'satellite_esri' | 'dark' | 'street_alt';
 
 interface BasemapConfig {
   id: BasemapId;
@@ -33,7 +34,9 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
     label: 'Peta',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     options: {
-      maxZoom: 19,
+      maxNativeZoom: 19,
+      maxZoom: 22,
+      detectRetina: true,
       crossOrigin: true,
       referrerPolicy: 'strict-origin-when-cross-origin',
       attribution: '&copy; OpenStreetMap contributors',
@@ -42,11 +45,25 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
   satellite: {
     id: 'satellite',
     label: 'Satelit',
+    // Google Hybrid HD (scale=2 = 512x512 @2x Retina tile hingga zoom 20 native, upscale mulus sampai 22)
+    url: 'https://mt{s}.google.com/vt/lyrs=y&scale=2&x={x}&y={y}&z={z}',
+    options: {
+      subdomains: ['0', '1', '2', '3'],
+      maxNativeZoom: 20,
+      maxZoom: 22,
+      crossOrigin: true,
+      attribution: 'Imagery &copy; Google',
+    },
+  },
+  satellite_esri: {
+    id: 'satellite_esri',
+    label: 'Satelit (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     overlayUrl:
       'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
     options: {
-      maxZoom: 18,
+      maxNativeZoom: 18,
+      maxZoom: 22,
       crossOrigin: true,
       attribution: 'Tiles &copy; Esri',
     },
@@ -60,7 +77,7 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
       'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
     options: {
       maxNativeZoom: 16,
-      maxZoom: 19,
+      maxZoom: 22,
       crossOrigin: true,
       attribution: 'Tiles &copy; Esri',
     },
@@ -70,14 +87,15 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
     label: 'Esri Street',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
     options: {
-      maxZoom: 18,
+      maxNativeZoom: 18,
+      maxZoom: 22,
       crossOrigin: true,
       attribution: 'Tiles &copy; Esri',
     },
   },
 };
 
-const FALLBACK_ORDER: BasemapId[] = ['osm', 'satellite', 'street_alt', 'dark'];
+const FALLBACK_ORDER: BasemapId[] = ['osm', 'satellite', 'satellite_esri', 'street_alt', 'dark'];
 const BASEMAP_STORAGE_KEY = 'mdvr_fleet_map_basemap';
 
 function escapeHtml(text: string): string {
@@ -108,21 +126,21 @@ function toValidCoord(lat: unknown, lng: unknown): [number, number] | null {
 
 function createVehicleIcon(online: boolean, heading: number, label: string) {
   const color = online ? '#10b981' : '#64748b';
-  const ring = online ? 'rgba(16,185,129,0.32)' : 'rgba(100,116,139,0.22)';
+  const ring = online ? 'rgba(16,185,129,0.32)' : 'rgba(100,116,139,0.24)';
   const safeLabel = escapeHtml(label);
   const safeHeading = Number.isFinite(heading) ? heading : 0;
   return L.divIcon({
     className: '',
-    iconSize: [32, 32],
-    iconAnchor: [16, 16],
+    iconSize: [40, 40],
+    iconAnchor: [20, 20],
     html: `
-      <div style="position:relative;width:32px;height:32px;display:flex;align-items:center;justify-content:center;">
-        <div style="width:32px;height:32px;border-radius:9999px;background:${ring};display:flex;align-items:center;justify-content:center;">
-          <div style="width:20px;height:20px;border-radius:9999px;background:${color};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;transform:rotate(${safeHeading}deg);">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="white"><path d="M12 2L19 21L12 17L5 21L12 2Z"/></svg>
+      <div style="position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center;">
+        <div style="width:40px;height:40px;border-radius:9999px;background:${ring};display:flex;align-items:center;justify-content:center;">
+          <div style="transform:rotate(${safeHeading}deg);filter:drop-shadow(0 2px 5px rgba(0,0,0,0.65));display:flex;align-items:center;justify-content:center;">
+            ${buildTopDownCarSvg(color, 21, 36)}
           </div>
         </div>
-        <div style="position:absolute;top:30px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.9);color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;white-space:nowrap;border:1px solid rgba(148,163,184,0.4);box-shadow:0 1px 4px rgba(0,0,0,0.4);">
+        <div style="position:absolute;top:39px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.9);color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;white-space:nowrap;border:1px solid rgba(148,163,184,0.4);box-shadow:0 1px 4px rgba(0,0,0,0.4);">
           ${safeLabel}
         </div>
       </div>
@@ -174,7 +192,9 @@ export function FleetMap({
         label: 'Dark',
         url: cartoDarkUrl,
         options: {
-          maxZoom: 19,
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          detectRetina: true,
           crossOrigin: true,
           attribution: '&copy; OpenStreetMap &copy; CARTO',
         },
@@ -335,8 +355,8 @@ export function FleetMap({
 
     if (cfg.overlayUrl) {
       const overlay = L.tileLayer(cfg.overlayUrl, {
-        maxNativeZoom: cfg.options.maxNativeZoom,
-        maxZoom: cfg.options.maxZoom ?? 18,
+        maxNativeZoom: cfg.options.maxNativeZoom ?? 18,
+        maxZoom: cfg.options.maxZoom ?? 22,
         crossOrigin: true,
         pane: 'overlayPane',
       });

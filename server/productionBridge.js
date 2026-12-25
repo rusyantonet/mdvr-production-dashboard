@@ -550,7 +550,7 @@ class ProductionBridge extends EventEmitter {
         onlineCount: this.devices.filter((d) => d.online).length,
         totalDevices: this.devices.length,
         alarms24h: this.recentAlarms.length,
-        alarmsChanged: Boolean(forceFull || membershipChanged),
+        alarmsChanged: Boolean(forceFull || membershipChanged || shouldBlockingFullFetch),
       });
 
       // Cek di background apakah foto alarm terbaru (< 5 menit) sudah selesai diupload ke MS06

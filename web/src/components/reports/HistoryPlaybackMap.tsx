@@ -9,6 +9,7 @@ import type {
 } from '../../types';
 import { formatDateTime, formatEventLabel, formatTimeOnly } from '../../utils/format';
 import { safeStorage } from '../../utils/storage';
+import { buildTopDownCarSvg } from '../../utils/vehicleMarkerIcon';
 import { AppLoader } from '../AppLoader';
 
 interface HistoryPlaybackMapProps {
@@ -28,7 +29,7 @@ interface HistoryPlaybackMapProps {
   onSelectPointIndex: (idx: number) => void;
 }
 
-type BasemapId = 'osm' | 'satellite' | 'dark' | 'street_alt';
+type BasemapId = 'osm' | 'satellite' | 'satellite_esri' | 'dark' | 'street_alt';
 
 interface BasemapConfig {
   id: BasemapId;
@@ -44,7 +45,9 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
     label: 'Peta',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     options: {
-      maxZoom: 19,
+      maxNativeZoom: 19,
+      maxZoom: 22,
+      detectRetina: true,
       crossOrigin: true,
       referrerPolicy: 'strict-origin-when-cross-origin',
       attribution: '&copy; OpenStreetMap contributors',
@@ -53,11 +56,25 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
   satellite: {
     id: 'satellite',
     label: 'Satelit',
+    // Google Hybrid HD (scale=2 = 512x512 @2x Retina tile hingga zoom 20 native, upscale mulus sampai 22)
+    url: 'https://mt{s}.google.com/vt/lyrs=y&scale=2&x={x}&y={y}&z={z}',
+    options: {
+      subdomains: ['0', '1', '2', '3'],
+      maxNativeZoom: 20,
+      maxZoom: 22,
+      crossOrigin: true,
+      attribution: 'Imagery &copy; Google',
+    },
+  },
+  satellite_esri: {
+    id: 'satellite_esri',
+    label: 'Satelit (Esri)',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     overlayUrl:
       'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
     options: {
-      maxZoom: 18,
+      maxNativeZoom: 18,
+      maxZoom: 22,
       crossOrigin: true,
       attribution: 'Tiles &copy; Esri',
     },
@@ -70,7 +87,7 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
       'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
     options: {
       maxNativeZoom: 16,
-      maxZoom: 19,
+      maxZoom: 22,
       crossOrigin: true,
       attribution: 'Tiles &copy; Esri',
     },
@@ -80,14 +97,15 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
     label: 'Esri Street',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
     options: {
-      maxZoom: 18,
+      maxNativeZoom: 18,
+      maxZoom: 22,
       crossOrigin: true,
       attribution: 'Tiles &copy; Esri',
     },
   },
 };
 
-const FALLBACK_ORDER: BasemapId[] = ['osm', 'satellite', 'street_alt', 'dark'];
+const FALLBACK_ORDER: BasemapId[] = ['osm', 'satellite', 'satellite_esri', 'street_alt', 'dark'];
 const BASEMAP_STORAGE_KEY = 'mdvr_fleet_map_basemap';
 
 function escapeHtml(text: string): string {
@@ -171,16 +189,16 @@ function createPlaybackVehicleIcon(headingDeg: number, speedKmh: number, unitNam
   const safeName = escapeHtml(unitName);
   return L.divIcon({
     className: '',
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
+    iconSize: [42, 42],
+    iconAnchor: [21, 21],
     html: `
-      <div style="position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;">
-        <div style="width:36px;height:36px;border-radius:9999px;background:${ring};display:flex;align-items:center;justify-content:center;">
-          <div style="width:22px;height:22px;border-radius:9999px;background:${color};border:2.5px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;transform:rotate(${safeHeading}deg);">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="white"><path d="M12 2L19 21L12 17L5 21L12 2Z"/></svg>
+      <div style="position:relative;width:42px;height:42px;display:flex;align-items:center;justify-content:center;">
+        <div style="width:42px;height:42px;border-radius:9999px;background:${ring};display:flex;align-items:center;justify-content:center;">
+          <div style="transform:rotate(${safeHeading}deg);filter:drop-shadow(0 2px 6px rgba(0,0,0,0.65));display:flex;align-items:center;justify-content:center;">
+            ${buildTopDownCarSvg(color, 22, 38)}
           </div>
         </div>
-        <div style="position:absolute;top:34px;left:50%;transform:translateX(-50%);background:rgba(11,18,32,0.92);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;white-space:nowrap;border:1px solid rgba(148,163,184,0.45);box-shadow:0 2px 6px rgba(0,0,0,0.45);font-family:ui-monospace,monospace;">
+        <div style="position:absolute;top:41px;left:50%;transform:translateX(-50%);background:rgba(11,18,32,0.92);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;white-space:nowrap;border:1px solid rgba(148,163,184,0.45);box-shadow:0 2px 6px rgba(0,0,0,0.45);font-family:ui-monospace,monospace;">
           ${safeName} · ${Math.round(speedKmh)} km/h
         </div>
       </div>
@@ -212,7 +230,9 @@ export function HistoryPlaybackMap({
         label: 'Dark',
         url: cartoDarkUrl,
         options: {
-          maxZoom: 19,
+          maxNativeZoom: 19,
+          maxZoom: 22,
+          detectRetina: true,
           crossOrigin: true,
           attribution: '&copy; OpenStreetMap &copy; CARTO',
         },
@@ -360,8 +380,8 @@ export function HistoryPlaybackMap({
 
     if (cfg.overlayUrl) {
       const overlay = L.tileLayer(cfg.overlayUrl, {
-        maxNativeZoom: cfg.options.maxNativeZoom,
-        maxZoom: cfg.options.maxZoom ?? 18,
+        maxNativeZoom: cfg.options.maxNativeZoom ?? 18,
+        maxZoom: cfg.options.maxZoom ?? 22,
         crossOrigin: true,
         pane: 'overlayPane',
       });

@@ -235,3 +235,29 @@ test('ms06Client: ensureWebAuth retries transient timeout and succeeds on second
   assert.equal(auth.sssid, 'sssid_ok');
   assert.equal(calls, 2);
 });
+
+test('ms06Client: _authedGetJson auto-retries transient ETIMEDOUT during initial sync', async () => {
+  const client = new Ms06Client({
+    baseUrl: 'https://ms06.example:37495',
+    userId: 'u',
+    password: 'p',
+  });
+  client.token = 'TOK_OK';
+  client.tokenAcquiredAt = Date.now();
+
+  let calls = 0;
+  client._getJson = async () => {
+    calls += 1;
+    if (calls === 1) {
+      const err = new Error('connect ETIMEDOUT 203.80.15.30:37495');
+      err.code = 'ETIMEDOUT';
+      throw err;
+    }
+    return { status: 200, json: { state: true, value: [{ sn_imei_id: '111' }] } };
+  };
+
+  const trackers = await client.getTrackers();
+  assert.equal(calls, 2);
+  assert.equal(trackers.length, 1);
+  assert.equal(trackers[0].sn_imei_id, '111');
+});

@@ -1254,6 +1254,35 @@ export function App() {
         </div>
       )}
 
+      {!networkOffline &&
+        !serverUnreachable &&
+        health &&
+        !health.lastSyncAt &&
+        !syncing &&
+        !initialDataLoading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="no-print bg-warning-soft border-b border-warning-line text-warning"
+          >
+            <div className="w-full max-w-[2400px] mx-auto px-4 sm:px-6 xl:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+              <span>
+                Sinkronisasi awal data armada sedang tertunda
+                {health.lastError ? ' karena koneksi server data sempat timeout' : ''} — sistem
+                otomatis mencoba ulang setiap 15 detik.
+              </span>
+              <button
+                type="button"
+                onClick={handleForceSync}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-warning-line text-warning font-semibold hover:brightness-105 transition cursor-pointer shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                Sync Sekarang
+              </button>
+            </div>
+          </div>
+        )}
+
       <main id="main-content" className="w-full max-w-[2400px] mx-auto px-4 sm:px-6 xl:px-8 py-5 pb-24 md:pb-6">
         {tab === 'live' && (
           <ErrorBoundary sectionName="Live Operation" resetKey={tab}>

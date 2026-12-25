@@ -2041,6 +2041,7 @@ class Ms06Client {
 
   async _authedGetJson(pathStr, queryObj = {}, reqOpts = {}) {
     const rawCommaKeys = new Set(['Imeis', 'AlarmTypes']);
+    const maxRetries = Number.isInteger(reqOpts.maxRetries) ? reqOpts.maxRetries : 2;
     const exec = async (forceRefresh) => {
       const token = await this.ensureToken(forceRefresh);
       const parts = [`Token=${encodeURIComponent(token)}`];
@@ -2054,7 +2055,21 @@ class Ms06Client {
         parts.push(`${encodeURIComponent(k)}=${encodedVal}`);
       }
       const url = `${this.baseUrl}${pathStr}?${parts.join('&')}`;
-      return this._getJson(url, reqOpts);
+      let lastErr = null;
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        try {
+          return await this._getJson(url, reqOpts);
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxRetries && isTransientTransportError(err)) {
+            const delayMs = 350 * (attempt + 1);
+            await new Promise((r) => setTimeout(r, delayMs));
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw lastErr;
     };
 
     const first = await exec(false);
@@ -2358,22 +2373,43 @@ class Ms06Client {
   }
 
   // AUTH-01: Helper terpusat untuk semua request Web MS06 dengan auto-refresh JWT pada HTTP 401 maupun HTTP 200 state:false
-  async _authedWebRequest(buildRequest, { nonJsonTag = 'MS06_WEB_NON_JSON' } = {}) {
+  async _authedWebRequest(
+    buildRequest,
+    { nonJsonTag = 'MS06_WEB_NON_JSON', retryTransient = false } = {}
+  ) {
+    const maxRetries = retryTransient ? 2 : 0;
     const exec = async (forceRefresh) => {
       const { token, sssid } = await this.ensureWebAuth(forceRefresh);
       const reqSpec = buildRequest({ token, sssid });
-      const res = await this._request(reqSpec.url, {
-        method: reqSpec.method || 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-account': sssid,
-          Accept: 'application/json, text/plain, */*',
-          language: 'en-us',
-          ...(reqSpec.headers || {}),
-        },
-        body: reqSpec.body !== undefined ? reqSpec.body : null,
-        timeoutMs: reqSpec.timeoutMs ?? null,
-      });
+      let lastErr = null;
+      let res = null;
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        try {
+          res = await this._request(reqSpec.url, {
+            method: reqSpec.method || 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'x-account': sssid,
+              Accept: 'application/json, text/plain, */*',
+              language: 'en-us',
+              ...(reqSpec.headers || {}),
+            },
+            body: reqSpec.body !== undefined ? reqSpec.body : null,
+            timeoutMs: reqSpec.timeoutMs ?? null,
+          });
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxRetries && isTransientTransportError(err)) {
+            const delayMs = 350 * (attempt + 1);
+            await new Promise((r) => setTimeout(r, delayMs));
+            continue;
+          }
+          throw err;
+        }
+      }
+      if (lastErr) throw lastErr;
       const text = res.body.toString('utf8');
       let json = null;
       try {
@@ -2733,7 +2769,7 @@ class Ms06Client {
         headers: { 'Content-Type': 'application/json' },
         body: payload,
       }),
-      { nonJsonTag: 'MS06_WEBLOC_NON_JSON' }
+      { nonJsonTag: 'MS06_WEBLOC_NON_JSON', retryTransient: true }
     );
     if (result.status !== 200 || !Array.isArray(result.json?.value)) {
       return [];
@@ -2748,7 +2784,7 @@ class Ms06Client {
         url: `${this.baseUrl}/User/GetSimpleUser?sAccouont=${encodeURIComponent(sssid)}`,
         method: 'GET',
       }),
-      { nonJsonTag: 'MS06_USERTREE_NON_JSON' }
+      { nonJsonTag: 'MS06_USERTREE_NON_JSON', retryTransient: true }
     );
     if (result.status !== 200 || !result.json?.state || !result.json?.value) {
       return null;
@@ -2927,8 +2963,9 @@ class Ms06Client {
     endDate,
     pageSize = 5000,
     maxPages = 120,
-    concurrency = 4,
+    concurrency = 2,
     timeoutMs = 45000,
+    maxRetries = 2,
   }) {
     const cleanSssid = String(trackerSssid || '').trim();
     if (!cleanSssid) {
@@ -2936,7 +2973,8 @@ class Ms06Client {
     }
     const safePageSize = Math.max(100, Math.min(10000, Number(pageSize) || 5000));
     const safeMaxPages = Math.max(1, Math.min(200, Number(maxPages) || 120));
-    const safeConcurrency = Math.max(1, Math.min(6, Number(concurrency) || 4));
+    const safeConcurrency = Math.max(1, Math.min(6, Number(concurrency) || 2));
+    const safeMaxRetries = Math.max(0, Math.min(4, Number(maxRetries) ?? 2));
     const fromTimeStr = formatMs06LocalPlus8Space(beginDate);
     const toTimeStr = formatMs06LocalPlus8Space(endDate);
 
@@ -2954,23 +2992,51 @@ class Ms06Client {
         ['speedCompare', '>=0'],
       ]);
 
-      const result = await this._authedWebRequest(
-        () => ({
-          url: `${this.baseUrl}/Location/GetHistories`,
-          method: 'POST',
-          headers: {
-            'Content-Type': form.contentType,
-            'Content-Length': String(form.body.length),
-          },
-          body: form.body,
-          timeoutMs,
-        }),
-        { nonJsonTag: 'MS06_HISTORY_TRACK_NON_JSON' }
-      );
-      if (result.status !== 200 || !Array.isArray(result.json?.value)) {
-        throw new Error(`MS06_HISTORY_TRACK_FAILED (HTTP ${result.status})`);
+      let lastErr = null;
+      for (let attempt = 0; attempt <= safeMaxRetries; attempt += 1) {
+        try {
+          const result = await this._authedWebRequest(
+            () => ({
+              url: `${this.baseUrl}/Location/GetHistories`,
+              method: 'POST',
+              headers: {
+                'Content-Type': form.contentType,
+                'Content-Length': String(form.body.length),
+              },
+              body: form.body,
+              timeoutMs,
+            }),
+            { nonJsonTag: 'MS06_HISTORY_TRACK_NON_JSON' }
+          );
+          if (result.status !== 200 || !Array.isArray(result.json?.value)) {
+            const httpErr = new Error(`MS06_HISTORY_TRACK_FAILED (HTTP ${result.status})`);
+            if (result.status === 429 || result.status >= 500) {
+              httpErr.code = 'ETIMEDOUT';
+            }
+            throw httpErr;
+          }
+          return result.json;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < safeMaxRetries && isTransientTransportError(err)) {
+            const delayMs = 400 * (attempt + 1) + Math.floor(Math.random() * 150);
+            await new Promise((r) => setTimeout(r, delayMs));
+            continue;
+          }
+          break;
+        }
       }
-      return result.json;
+
+      if (isTransientTransportError(lastErr)) {
+        const gwErr = new Error(
+          'Koneksi ke server data rute sedang timeout (ETIMEDOUT). Silakan klik Tampilkan Tracking lagi atau perkecil rentang waktu.'
+        );
+        gwErr.statusCode = 504;
+        gwErr.code = lastErr?.code || 'UPSTREAM_TIMEOUT';
+        gwErr.cause = lastErr;
+        throw gwErr;
+      }
+      throw lastErr;
     };
 
     // Halaman 1: tentukan totalCount & ukuran step aktual yang dikembalikan server

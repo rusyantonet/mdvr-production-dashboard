@@ -484,3 +484,75 @@ test('historyTracking: parallel pagination fetches 65,000+ dense records complet
     assert.equal(parsed.points[pin.pointIndex].id, pin.id);
   }
 });
+
+test('historyTracking: getHistoryTrack retries transient ETIMEDOUT on pagination page and returns 504 if exhausted', async () => {
+  const client = new Ms06Client({
+    baseUrl: 'https://example.invalid:37495',
+    userId: 'tester',
+    password: 'secret',
+  });
+  client.webToken = 'JWT_OK';
+  client.webTokenAcquiredAt = Date.now();
+  client.webSssid = 'SSSID_ACC';
+
+  let page2Attempts = 0;
+  client._request = async (_url, opts) => {
+    const bodyStr = Buffer.isBuffer(opts.body) ? opts.body.toString('utf8') : String(opts.body || '');
+    const m = bodyStr.match(/name="fromIndex"\r\n\r\n(\d+)/);
+    const fromIdx = m ? Number(m[1]) : 0;
+    if (fromIdx === 0) {
+      return {
+        status: 200,
+        body: Buffer.from(
+          JSON.stringify({
+            pagination: { totalCount: 2000, beginIndex: 0, endIndex: 999 },
+            value: [{ id: 1 }],
+          })
+        ),
+      };
+    }
+    page2Attempts += 1;
+    if (page2Attempts === 1) {
+      const err = new Error('connect ETIMEDOUT 203.80.15.30:37495');
+      err.code = 'ETIMEDOUT';
+      throw err;
+    }
+    return {
+      status: 200,
+      body: Buffer.from(
+        JSON.stringify({
+          pagination: { totalCount: 2000, beginIndex: 1000, endIndex: 1999 },
+          value: [{ id: 2 }],
+        })
+      ),
+    };
+  };
+
+  const okRes = await client.getHistoryTrack({
+    trackerSssid: 'UNIT_SSSID',
+    beginDate: new Date('2026-12-25T00:00:00Z'),
+    endDate: new Date('2026-12-25T06:00:00Z'),
+    pageSize: 1000,
+    concurrency: 2,
+    maxRetries: 2,
+  });
+  assert.equal(page2Attempts, 2, 'Page 2 must retry once after transient ETIMEDOUT');
+  assert.equal(okRes.rawItems.length, 2);
+
+  // When transient timeout persists past maxRetries, surface clean HTTP 504 error
+  client._request = async () => {
+    const err = new Error('connect ETIMEDOUT 203.80.15.30:37495');
+    err.code = 'ETIMEDOUT';
+    throw err;
+  };
+  await assert.rejects(
+    () =>
+      client.getHistoryTrack({
+        trackerSssid: 'UNIT_SSSID',
+        beginDate: new Date('2026-12-25T00:00:00Z'),
+        endDate: new Date('2026-12-25T06:00:00Z'),
+        maxRetries: 1,
+      }),
+    (err) => err && err.statusCode === 504
+  );
+});

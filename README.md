@@ -44,7 +44,7 @@ Meitrack MS06 Production Server (OpenAPI + Web API)
 ### Perintah Pengembangan & Testing
 - Build ulang frontend: `npm run build:web`
 - Dev server frontend (hot reload + proxy `/api` ke `:4000`): `npm run dev:web`
-- Jalankan seluruh unit & integration test (19 suite / 89 skenario): `npm test`
+- Jalankan seluruh unit & integration test (19 suite / 91 skenario): `npm test`
 
 ## Dokumentasi Proyek
 - [DEPLOYMENT_PHASE_DEV.md](./DEPLOYMENT_PHASE_DEV.md) — Laporan & panduan deployment server staging/dev aktual di **Proxmox VE** (`https://dashboard.msd.snctechnologies.com`, Ubuntu 26.04 LTS, 8 GB RAM, Nginx + Let's Encrypt HTTPS, PM2 `2G`)
