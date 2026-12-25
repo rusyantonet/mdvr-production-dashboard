@@ -188,11 +188,11 @@ mdvr-production-dashboard/
             ├── LoginPage.tsx             # Split-screen terpisah & proporsional (lg:items-stretch) dengan logo MineSafeDrive (tanpa mengekspos URL server upstream) + tombol Install PWA
             ├── LiveOperationsView.tsx    # Orkestrator tab Live Operations (state filter, map modal, bulk actions)
             ├── live/                     # Sub-komponen modular Live Operations
-            │   ├── FatigueEscalationBanner.tsx  # Banner eskalasi High Risk Fatigue (#657/#673 >= 2 dalam 30m)
+            │   ├── FatigueEscalationBanner.tsx  # Banner eskalasi High Risk Fatigue (#657/#673 >= 2 dalam 30m) adaptif: default Top-3 (1 baris), tombol Lihat Semua (scroll internal max-h-80), & tombol Perkecil ke strip 1 baris
             │   ├── LiveKpiStrip.tsx             # 6 KPI cards sejajar (Armada Online, Open, Critical, Overspeed, True/False, Belum Validasi)
             │   ├── LiveAlarmFeedPanel.tsx       # Panel feed alarm 24 jam, filter lengkap, tombol bulk ACK/validate, & +100 Load More
-            │   ├── LiveMapCard.tsx              # Kartu FleetMap + tombol Custom Map + quick-toggle multi-layer GeoTIFF
-            │   ├── FleetStatusPanel.tsx         # Kartu Status Unit Production (tab Semua/Online/Offline, pencarian, SignalBars)
+            │   ├── LiveMapCard.tsx              # Kartu Live Fleet Location (FleetMap + tombol Custom Map + quick-toggle multi-layer GeoTIFF)
+            │   ├── FleetStatusPanel.tsx         # Kartu Status Unit (tab Semua/Online/Offline, pencarian, SignalBars)
             │   └── BulkValidateModal.tsx        # Modal validasi massal True/False Alarm (cakupan filter/semua + remark)
             ├── AlarmDetailDrawer.tsx     # Drawer detail alarm (baris horizontal ringkas Driver + Pemilik dengan separator, tombol Live Kamera, foto/video, sticky validation footer T/F, Review Mode + Auto-Next)
             ├── LiveVideoModal.tsx        # Modal wrapper tipis Live Video/Audio (memakai engine reusable streaming/useLiveStreamPlayer, header/toolbar/footer shrink-0 agar resolusi & status selalu tampil)
@@ -286,12 +286,12 @@ mdvr-production-dashboard/
   - Layout dashboard menggunakan **Hybrid Fluid-with-Guardrail** (`w-full max-w-[2400px]` pada header & `<main>` di `App.tsx`) agar responsif memenuhi layar saat di-zoom out atau pada monitor 2K/4K tanpa melar ekstrem di ultrawide; batas bawah kolom kiri (Alarm Feed) dan kolom kanan (Live Map + Daftar Unit) selalu disejajarkan penuh secara dinamis mengikuti tinggi viewport (`xl:h-[calc(100vh-225px)] xl:min-h-[760px]`) dengan tinggi peta proporsional (`h-80 xl:h-[38vh] xl:min-h-[320px] xl:max-h-[540px]`), sementara `LoginPage.tsx` tetap dibatasi proporsional (`max-w-6xl`).
   - `/api/alarms` dipanggil dengan `limit: 5000` dan mengembalikan ringkasan konsisten (`open`, `critical`, `criticalOpen`, `overspeed`, `overspeedOpen`, `unvalidatedAlarms`).
   - Kartu **Critical Alarm** & **Overspeed** menggunakan logic seragam: angka utama menampilkan **total 24 jam** (`critical` / `overspeed`), sub-label menampilkan jumlah `open` + progres penanganan/kecepatan puncak, dan klik kartu langsung memfilter seluruh alarm kategori/severity tersebut (reset sub-filter bentrok) sehingga angka di kartu KPI **selalu 100% cocok** dengan daftar alarm yang tampil.
-  - Tombol **Ack Semua Open** & **Validasi Massal** menghitung `scopedOpenCount` / `scopedUnvalidatedCount` sesuai unit yang sedang dipilih; daftar alarm feed memakai paginasi **Muat +100 Lagi** agar tetap responsif saat volume alarm tinggi.
+  - Tombol **Ack Semua** & **Validasi Semua** menghitung `scopedOpenCount` / `scopedUnvalidatedCount` sesuai unit yang sedang dipilih; daftar **Alarm Feed** memakai paginasi **Muat +100 Lagi** agar tetap responsif saat volume alarm tinggi.
 
 ### 4.4 Workflow Dispatcher & Validasi Alarm 2 Arah (Sync MS06)
 - **Status Lokal (`alarm_workflow.status`):**
   - `open`: Alarm baru masuk, belum ditangani.
-  - `acknowledged`: Sudah diketahui dispatcher (`ACK` satuan atau `Ack Semua Open`).
+  - `acknowledged`: Sudah diketahui dispatcher (`ACK` satuan atau `Ack Semua`).
   - `resolved`: Sudah selesai ditangani (otomatis menjadi `resolved` saat alarm divalidasi True/False).
 - **Validasi 2 Arah (`true_alarm` / `false_alarm`):**
   - **Write ke MS06:** Klik **True Alarm** (`is_misinformation: false`) atau **False Alarm** (`is_misinformation: true`) di platform baru akan mengirim `POST /Alarm/AddAndUpdateAlarmHandlerModle?sAccount=<sssid>` ke MS06 Production, lalu menyimpan status + `ms06_synced_at` ke SQLite.

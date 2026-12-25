@@ -62,7 +62,7 @@ export function FleetStatusPanel({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="text-sm font-bold text-ink flex items-center gap-2">
           <Truck className="w-4 h-4 text-live" aria-hidden="true" />
-          Status Unit Production
+          Status Unit
           <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-live-soft text-live border border-live-line">
             {onlineDevices}/{devicesCount} Online
           </span>

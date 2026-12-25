@@ -155,7 +155,7 @@ export function LiveAlarmFeedPanel({
           <div>
             <h2 className="text-base font-bold text-ink flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-critical" aria-hidden="true" />
-              Production Alarm Feed (24 Jam Terakhir)
+              Alarm Feed
               <span className="text-xs font-mono font-semibold tabular-nums px-2 py-0.5 rounded-full bg-surface-subtle border border-line text-ink-secondary">
                 {filteredAlarms.length}
               </span>
@@ -210,7 +210,7 @@ export function LiveAlarmFeedPanel({
                   ? 'Memproses...'
                   : selectedDeviceName
                   ? `Ack Open Unit (${scopedOpenCount})`
-                  : `Ack Semua Open (${scopedOpenCount})`}
+                  : `Ack Semua (${scopedOpenCount})`}
               </button>
             )}
           </div>

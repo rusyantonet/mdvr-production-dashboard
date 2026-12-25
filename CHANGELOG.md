@@ -6,6 +6,9 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ## [2.18.0] — 2026-12-25 (Kesiapan Skala 100+ Unit — Anti Alert Fatigue, Lightweight `fleet_update`, & Background Non-Blocking Full Reconcile)
 ### Added & Improved
+- **Adaptive `FatigueEscalationBanner` & Penyederhanaan Label Live Operations (`web/src/components/live/FatigueEscalationBanner.tsx`, `LiveAlarmFeedPanel.tsx`, `LiveMapCard.tsx`, `FleetStatusPanel.tsx`):**
+  - Mencegah banner High Risk Fatigue mengambil alih seluruh layar saat banyak unit eskalasi bersamaan (mis. 10+ unit): default dibatasi 1 baris (Top-3 unit paling kritis), tombol `Lihat Semua (N)` menampilkan seluruh unit di container scroll internal `max-h-80` dengan kartu lebih ringkas, serta tombol `Perkecil` menyusutkan banner ke 1 strip merah tipis dengan pintasan klik langsung ke unit.
+  - Menyederhanakan label pada Live Operations (`Alarm Feed`, `Ack Semua`, `Live Fleet Location`, `Status Unit`).
 - **Header Compact & Account Preferences Popover (`web/src/components/HeaderAccountMenu.tsx`, `web/src/App.tsx`):**
   - Meringkas 7 kontrol di kanan header menjadi 3 elemen operasional lega (**Sync**, **Mute cepat** dengan titik warna indikator filter aktif, dan menu akun **`[👤 userId ▾]`**).
   - Klik tombol akun membuka popover ringkas berisi nama akun, toggle suara & pemilih 3-mode filter popup (`Critical` / `Crit+High` / `Semua`), toggle Tema (`Gelap`/`Terang`), pintasan Outbound Webhook (dengan badge `Aktif`/`Off`), dan tombol `Keluar`.
