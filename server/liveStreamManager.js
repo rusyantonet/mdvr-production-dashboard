@@ -147,6 +147,18 @@ class LiveStreamManager {
     const st = Number(streamType) === 0 ? 0 : 1;
     const key = this._makeKey(imei, ch, st);
 
+    // Tutup segera sibling stream (SD <-> HD pada unit+channel yang sama) yang sudah 0 viewer dalam grace window
+    // agar MDVR/MS06 tidak mengalami bentrok bitrate saat operator beralih SD <-> HD.
+    const siblingKey = this._makeKey(imei, ch, st === 0 ? 1 : 0);
+    const sibling = this.streams.get(siblingKey);
+    if (sibling && this._viewerCount(sibling) === 0) {
+      if (sibling.graceTimer) {
+        clearTimeout(sibling.graceTimer);
+        sibling.graceTimer = null;
+      }
+      this._closeStream(sibling, 'QUALITY_SWITCHED', 'Beralih kualitas SD/HD');
+    }
+
     let session = this.streams.get(key);
     if (session) {
       if (session.graceTimer) {
@@ -284,7 +296,7 @@ class LiveStreamManager {
       if (session.state === 'closed') return;
       session.upstreamOpen = true;
       session.lastDataAt = Date.now();
-      // Kirim SWITCH_BITRATE=0 bila viewer memilih HD (Main-Stream)
+      // Koneksi baru MS06 :34011 selalu mulai pada sub-stream (SD); kirim SWITCH_BITRATE=0 hanya untuk HD (Main-Stream)
       if (session.streamType === 0) {
         this._sendUpstreamJson(session, { type: 'SWITCH_BITRATE', data: { bitrate: 0 } });
       }
@@ -362,6 +374,11 @@ class LiveStreamManager {
         }
 
         if (header.packetType === PACKET_TYPE_CONFIG) {
+          // Jika SPS/PPS/VPS berubah (perubahan resolusi SD <-> HD), kosongkan GOP cache lama agar tidak tercampur
+          if (!session.lastConfigPacket || Buffer.compare(session.lastConfigPacket, buf) !== 0) {
+            session.gopPackets = [];
+            session.gopBytes = 0;
+          }
           session.lastConfigPacket = buf;
         } else if (header.packetType === PACKET_TYPE_VIDEO) {
           session.framesIn += 1;

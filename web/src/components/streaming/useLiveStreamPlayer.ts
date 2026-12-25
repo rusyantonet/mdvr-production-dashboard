@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { FleetDevice } from '../../types';
+import { parseVideoDimensionsFromAnnexB, type VideoDimensions } from './spsParser';
 
 export type PlayerMode = 'raw' | 'compat';
 export type StreamQuality = 'sub' | 'main';
@@ -66,23 +67,61 @@ function parseAudioSpecificConfig(bytes: Uint8Array): { sampleRate: number; chan
   return { sampleRate, channels };
 }
 
+function bytesEqual(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  if (!a || !b || a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 function buildCodecCandidates(rawCodec: string): string[] {
   const clean = String(rawCodec || '').trim();
   const low = clean.toLowerCase();
+  // Abaikan string level 0 tidak valid dari MS06 (mis. "hvc1.1.68080.L0" pada MDVR 300) agar langsung memilih level 1080p
+  const isInvalidZeroLevel = /\.l0(?:$|\.)/i.test(clean);
+  const base = isInvalidZeroLevel ? '' : clean;
   if (low.startsWith('avc1') || low.startsWith('avc3') || low.includes('264')) {
-    return Array.from(new Set([clean, 'avc1.42E01E', 'avc1.4D401F', 'avc1.640028'].filter(Boolean)));
+    return Array.from(
+      new Set([base, 'avc1.64002A', 'avc1.640028', 'avc1.4D4028', 'avc1.4D401F', 'avc1.42E01E'].filter(Boolean))
+    );
   }
+  // Prioritaskan HEVC Level 4.1 (L123 = 1920x1080@60, sesuai MDVR 300) & Level 5.0 (L150) sebelum L93 (max 720p)
   return Array.from(
     new Set(
       [
-        clean,
-        'hev1.1.6.L93.B0',
-        'hvc1.1.6.L93.B0',
+        base,
+        'hev1.1.6.L123.B0',
+        'hvc1.1.6.L123.B0',
+        'hev1.1.6.L150.B0',
+        'hvc1.1.6.L150.B0',
         'hev1.1.6.L120.B0',
         'hvc1.1.6.L120.B0',
+        'hev1.1.6.L93.B0',
+        'hvc1.1.6.L93.B0',
       ].filter(Boolean)
     )
   );
+}
+
+function hasEmbeddedParameterSet(payload: Uint8Array, isAvc: boolean): boolean {
+  const limit = Math.min(payload.byteLength - 5, 96);
+  for (let i = 0; i < limit; i += 1) {
+    if (
+      payload[i] === 0 &&
+      payload[i + 1] === 0 &&
+      ((payload[i + 2] === 0 && payload[i + 3] === 1) || payload[i + 2] === 1)
+    ) {
+      const nalByte = payload[i + 2] === 1 ? payload[i + 3] : payload[i + 4];
+      if (isAvc) {
+        if ((nalByte & 0x1f) === 7) return true; // H.264 SPS
+      } else {
+        const hevcType = (nalByte >> 1) & 0x3f;
+        if (hevcType === 32 || hevcType === 33) return true; // HEVC VPS/SPS
+      }
+    }
+  }
+  return false;
 }
 
 export interface UseLiveStreamPlayerOptions {
@@ -198,6 +237,14 @@ export function useLiveStreamPlayer({
     configPayloadRef.current = null;
     audioConfigPayloadRef.current = null;
     gotFirstKeyRef.current = false;
+    const canvas = canvasRef.current;
+    if (canvas && canvas.width > 0 && canvas.height > 0) {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    }
   }, [cleanupAudioResources]);
 
   const ensureAudioContext = useCallback(() => {
@@ -347,12 +394,20 @@ export function useLiveStreamPlayer({
     let cancelled = false;
     let configured = false;
     let configuring = false;
+    let activeCodecRaw = '';
+    let configureEpoch = 0;
+    let spsDims: VideoDimensions | null = null;
+    let configuredDimsKey = '';
+    let configuringDimsKey = '';
+    let autoHealedDimsKey = '';
     let preferSoftware = hardwareFallbackUsedRef.current;
     const pendingPackets: ArrayBuffer[] = [];
 
     cleanupRawResources();
     setStatus('connecting');
     setErrorCode(null);
+    setConfirmedBitrate(null);
+    setResolution('');
     setStatusMessage('Menghubungkan ke kamera unit...');
     setFps(0);
     setKbps(0);
@@ -365,6 +420,32 @@ export function useLiveStreamPlayer({
       setStatus('connecting');
     };
 
+    const resetVideoDecoderForResolutionChange = () => {
+      configureEpoch += 1;
+      configured = false;
+      configuring = false;
+      configuredDimsKey = '';
+      configuringDimsKey = '';
+      gotFirstKeyRef.current = false;
+      pendingPackets.length = 0;
+      if (decoderRef.current) {
+        try {
+          if (decoderRef.current.state !== 'closed') {
+            decoderRef.current.close();
+          }
+        } catch {}
+        decoderRef.current = null;
+      }
+      const canvas = canvasRef.current;
+      if (canvas && canvas.width > 0 && canvas.height > 0) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+    };
+
     const drawVideoFrame = (frame: VideoFrame) => {
       try {
         if (cancelled) return;
@@ -372,14 +453,37 @@ export function useLiveStreamPlayer({
         if (!canvas) return;
         const w = frame.displayWidth || frame.codedWidth;
         const h = frame.displayHeight || frame.codedHeight;
+
+        // Safety net untuk Edge / D3D11 WebCodecs: bila decoder memotong frame ke default 1280x720
+        // (codedWidth > displayWidth + 16), reconfigure sekali dengan dimensi coded aktual.
+        if (frame.codedWidth > w + 16 || frame.codedHeight > h + 16) {
+          const healW = spsDims?.width || frame.codedWidth;
+          const healH =
+            spsDims?.height || (frame.codedHeight === 1088 ? 1080 : frame.codedHeight);
+          const healKey = `${healW}x${healH}`;
+          if (autoHealedDimsKey !== healKey && healW > 0 && healH > 0) {
+            autoHealedDimsKey = healKey;
+            spsDims = {
+              width: healW,
+              height: healH,
+              codec: /avc|264/i.test(activeCodecRaw) ? 'h264' : 'hevc',
+            };
+            void configureDecoderForCodec(activeCodecRaw || 'hev1.1.6.L123.B0', true);
+            return;
+          }
+        }
+
         if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
           canvas.width = w;
           canvas.height = h;
           setResolution(`${w}×${h}`);
         }
         const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+        if (ctx && w > 0 && h > 0) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, w, h);
+          // Gunakan 5-arg drawImage agar seluruh VideoFrame tergambar penuh tanpa salah koordinat visibleRect vs displayWidth
+          ctx.drawImage(frame, 0, 0, w, h);
         }
         framesWindowRef.current += 1;
         setStatus((prev) => (prev === 'live' ? prev : 'live'));
@@ -521,7 +625,25 @@ export function useLiveStreamPlayer({
       }
 
       if (packetType === PACKET_TYPE_CONFIG) {
-        configPayloadRef.current = new Uint8Array(payload);
+        const nextCfg = new Uint8Array(payload);
+        const preferredKind: 'hevc' | 'h264' | undefined = activeCodecRaw
+          ? /avc|264/i.test(activeCodecRaw)
+            ? 'h264'
+            : 'hevc'
+          : undefined;
+        const parsedDims = parseVideoDimensionsFromAnnexB(nextCfg, preferredKind);
+        const nextDimsKey = parsedDims ? `${parsedDims.width}x${parsedDims.height}` : '';
+        const cfgChanged = Boolean(configPayloadRef.current && !bytesEqual(configPayloadRef.current, nextCfg));
+        const dimsChanged = Boolean(nextDimsKey && nextDimsKey !== configuredDimsKey);
+        configPayloadRef.current = nextCfg;
+        if (parsedDims) {
+          spsDims = parsedDims;
+        }
+        // Jika SPS/PPS/VPS atau dimensi video berubah di tengah stream (mis. MDVR baru berpindah SD <-> HD),
+        // reset & reconfigure VideoDecoder dengan codedWidth/codedHeight aktual (wajib agar Edge tidak memotong 1080p ke 1280x720).
+        if ((cfgChanged || dimsChanged) && (configured || configuring)) {
+          void configureDecoderForCodec(activeCodecRaw || 'hev1.1.6.L123.B0', true);
+        }
         return;
       }
 
@@ -539,7 +661,8 @@ export function useLiveStreamPlayer({
       if (!isKey && dec.decodeQueueSize > maxQueue) return;
 
       let chunkData: Uint8Array = payload;
-      if (isKey && configPayloadRef.current) {
+      const isAvcCodec = /avc|264/i.test(activeCodecRaw);
+      if (isKey && configPayloadRef.current && !hasEmbeddedParameterSet(payload, isAvcCodec)) {
         const cfg = configPayloadRef.current;
         const combined = new Uint8Array(cfg.byteLength + payload.byteLength);
         combined.set(cfg, 0);
@@ -560,9 +683,17 @@ export function useLiveStreamPlayer({
       }
     };
 
-    const configureDecoderForCodec = async (rawCodec: string) => {
-      if (configured || configuring || cancelled) return;
+    const configureDecoderForCodec = async (rawCodec: string, forceReconfigure = false) => {
+      if (cancelled) return;
+      if (forceReconfigure) {
+        resetVideoDecoderForResolutionChange();
+      } else if (configured || configuring) {
+        return;
+      }
+      const myEpoch = configureEpoch;
       configuring = true;
+      configuringDimsKey = spsDims ? `${spsDims.width}x${spsDims.height}` : '';
+      activeCodecRaw = rawCodec;
       const candidates = buildCodecCandidates(rawCodec);
       let chosenCodec: string | null = null;
 
@@ -579,8 +710,8 @@ export function useLiveStreamPlayer({
         } catch {}
       }
 
+      if (cancelled || myEpoch !== configureEpoch) return;
       configuring = false;
-      if (cancelled) return;
 
       if (!chosenCodec) {
         switchToCompatFallback(
@@ -588,6 +719,9 @@ export function useLiveStreamPlayer({
         );
         return;
       }
+
+      const targetDims = spsDims;
+      const targetDimsKey = targetDims ? `${targetDims.width}x${targetDims.height}` : '';
 
       const tryConfigure = (hwMode: HardwareAcceleration) => {
         const dec = new VideoDecoder({
@@ -613,13 +747,21 @@ export function useLiveStreamPlayer({
             switchToCompatFallback('Beralih otomatis ke mode kompatibilitas browser...');
           },
         });
-        dec.configure({
+        const decConfig: VideoDecoderConfig = {
           codec: chosenCodec!,
           optimizeForLatency: true,
           hardwareAcceleration: hwMode,
-        });
+        };
+        if (targetDims) {
+          decConfig.codedWidth = targetDims.width;
+          decConfig.codedHeight = targetDims.height;
+          decConfig.displayAspectWidth = targetDims.width;
+          decConfig.displayAspectHeight = targetDims.height;
+        }
+        dec.configure(decConfig);
         decoderRef.current = dec;
         configured = true;
+        configuredDimsKey = targetDimsKey;
         for (const pkt of pendingPackets.splice(0)) {
           feedBinaryPacket(pkt);
         }
@@ -681,12 +823,21 @@ export function useLiveStreamPlayer({
             audioMimeRef.current = String(msg.data.data);
           } else if (msg?.type === 'VIDEO_MIME' && msg?.data?.data) {
             const c = String(msg.data.data);
+            const prevIsAvc = activeCodecRaw ? /avc|264/i.test(activeCodecRaw) : null;
+            const nextIsAvc = /avc|264/i.test(c);
+            activeCodecRaw = c;
             setCodecStr(c);
             if (typeof msg?.data?.bitrate === 'number') {
               setConfirmedBitrate(msg.data.bitrate);
-              gotFirstKeyRef.current = false;
             }
-            void configureDecoderForCodec(c);
+            // Jangan buru-buru mengonfigurasi VideoDecoder sebelum SPS (PACKET_TYPE_CONFIG 0x01) tiba,
+            // agar codedWidth/codedHeight aktual langsung dipakai (menghindari default 1280x720 di Edge).
+            // Jika keluarga codec berubah di tengah stream (H.264 <-> H.265), langsung reconfigure.
+            if ((configured || configuring) && prevIsAvc !== null && prevIsAvc !== nextIsAvc) {
+              void configureDecoderForCodec(c, true);
+            } else if (!configured && !configuring && spsDims) {
+              void configureDecoderForCodec(c, false);
+            }
           } else if (msg?.type === 'STREAM_STATUS' || msg?.type === 'VIEWER_COUNT') {
             if (typeof msg.viewers === 'number') setViewers(msg.viewers);
           } else if (msg?.type === 'STREAM_ERROR' || msg?.type === 'STREAM_CLOSED') {
@@ -706,13 +857,37 @@ export function useLiveStreamPlayer({
           return;
         }
         if (!configured) {
+          const preferredKind: 'hevc' | 'h264' | undefined = activeCodecRaw
+            ? /avc|264/i.test(activeCodecRaw)
+              ? 'h264'
+              : 'hevc'
+            : undefined;
           if (pktType === PACKET_TYPE_CONFIG) {
-            configPayloadRef.current = new Uint8Array(ev.data, HEADER_BYTES).slice();
-          } else if (pendingPackets.length < 30) {
+            const nextCfg = new Uint8Array(ev.data, HEADER_BYTES).slice();
+            configPayloadRef.current = nextCfg;
+            const parsedDims = parseVideoDimensionsFromAnnexB(nextCfg, preferredKind);
+            if (parsedDims) {
+              spsDims = parsedDims;
+            }
+            // Setelah 0x01 SPS tiba, segera konfigurasi decoder dengan dimensi SPS aktual
+            const activeDimKey = configuredDimsKey || configuringDimsKey;
+            if (!configuring) {
+              void configureDecoderForCodec(activeCodecRaw || 'hev1.1.6.L123.B0', false);
+            } else if (parsedDims && `${parsedDims.width}x${parsedDims.height}` !== activeDimKey) {
+              void configureDecoderForCodec(activeCodecRaw || 'hev1.1.6.L123.B0', true);
+            }
+            return;
+          }
+          if (pendingPackets.length < 30) {
             pendingPackets.push(ev.data);
           }
-          if (!configuring && !codecStr) {
-            void configureDecoderForCodec('hvc1.1.6.L93.B0');
+          if (!configuring) {
+            const payloadSlice = new Uint8Array(ev.data, HEADER_BYTES);
+            const parsedFromKey = parseVideoDimensionsFromAnnexB(payloadSlice, preferredKind);
+            if (parsedFromKey) {
+              spsDims = parsedFromKey;
+            }
+            void configureDecoderForCodec(activeCodecRaw || 'hev1.1.6.L123.B0', false);
           }
           return;
         }

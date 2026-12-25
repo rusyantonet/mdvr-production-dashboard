@@ -329,6 +329,7 @@ export function StreamTileCard({
         trackerName={trackerName}
         channel={slot.channel}
         quality={slot.quality}
+        streamResetKey={`${slot.imei}-${slot.channel}-${slot.quality}`}
         mode={player.mode}
         status={player.status}
         statusMessage={player.statusMessage}
@@ -388,6 +389,9 @@ export function StreamTileCard({
 
           {player.mode === 'raw' && (
             <>
+              {!compact && player.resolution && (
+                <span className="text-ink-muted">{player.resolution}</span>
+              )}
               <span>{player.fps}fps</span>
               <span>{player.kbps}kbps</span>
             </>

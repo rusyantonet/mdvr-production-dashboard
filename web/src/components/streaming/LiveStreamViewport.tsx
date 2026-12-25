@@ -7,6 +7,7 @@ interface LiveStreamViewportProps {
   trackerName: string;
   channel: number;
   quality: StreamQuality;
+  streamResetKey?: string;
   mode: PlayerMode;
   status: StreamStatus;
   statusMessage: string;
@@ -26,6 +27,7 @@ export function LiveStreamViewport({
   trackerName,
   channel,
   quality,
+  streamResetKey,
   mode,
   status,
   statusMessage,
@@ -40,10 +42,15 @@ export function LiveStreamViewport({
   onResume,
   onSwitchCompat,
 }: LiveStreamViewportProps) {
+  const canvasKey = streamResetKey || `${trackerName}-${channel}-${quality}`;
   return (
-    <div className="relative bg-black flex items-center justify-center aspect-video w-full overflow-hidden">
+    <div className="relative bg-black aspect-video w-full overflow-hidden">
       {mode === 'raw' && status !== 'paused' && (
-        <canvas ref={canvasRef} className="w-full h-full object-contain bg-black" />
+        <canvas
+          key={canvasKey}
+          ref={canvasRef}
+          className="absolute inset-0 w-full h-full object-contain block bg-black"
+        />
       )}
 
       {mode === 'compat' && status !== 'paused' && compatUrl && (
@@ -53,7 +60,7 @@ export function LiveStreamViewport({
           alt={`Live CH${channel} ${trackerName}`}
           onLoad={onCompatLoad}
           onError={onCompatError}
-          className="w-full h-full object-contain bg-black"
+          className="absolute inset-0 w-full h-full object-contain block bg-black"
         />
       )}
 

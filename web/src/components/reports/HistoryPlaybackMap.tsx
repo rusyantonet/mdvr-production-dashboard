@@ -46,6 +46,7 @@ const BASEMAPS: Record<BasemapId, BasemapConfig> = {
     options: {
       maxZoom: 19,
       crossOrigin: true,
+      referrerPolicy: 'strict-origin-when-cross-origin',
       attribution: '&copy; OpenStreetMap contributors',
     },
   },

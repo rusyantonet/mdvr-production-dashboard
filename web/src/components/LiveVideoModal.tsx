@@ -126,7 +126,7 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
         className="animate-modal-in relative z-10 w-full max-w-4xl rounded-modal bg-surface border border-line shadow-modal overflow-hidden flex flex-col max-h-[92vh]"
       >
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-critical-solid text-white">
@@ -176,7 +176,7 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
         </div>
 
         {/* Control Toolbar: Channel, Kualitas (SD / HD), Audio & Actions */}
-        <div className="px-4 sm:px-5 py-2.5 bg-surface-subtle border-b border-line flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-surface-subtle border-b border-line flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
             {/* Channel pills */}
             <div className="inline-flex items-center gap-1 rounded-control bg-surface p-0.5 border border-line">
@@ -331,6 +331,7 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
           trackerName={device.trackerName}
           channel={channel}
           quality={quality}
+          streamResetKey={`${device.imei}-${channel}-${quality}`}
           mode={player.mode}
           status={player.status}
           statusMessage={player.statusMessage}
@@ -346,7 +347,7 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
         />
 
         {/* Bottom Telemetry & Efficiency Footer */}
-        <div className="px-4 sm:px-5 py-2.5 bg-surface-subtle border-t border-line flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
+        <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-surface-subtle border-t border-line flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
           <div className="flex items-center gap-3 flex-wrap font-mono tabular-nums">
             <span className="inline-flex items-center gap-1 text-live font-semibold font-sans">
               <Radio className="w-3.5 h-3.5" aria-hidden="true" />
@@ -355,17 +356,15 @@ export function LiveVideoModal({ device, initialChannel = 1, onClose }: LiveVide
             {player.mode === 'raw' && (
               <>
                 <span>{formatCodecBadge(player.codecStr)}</span>
-                {player.confirmedBitrate !== null && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${
-                      player.confirmedBitrate === 0
-                        ? 'bg-warning-soft text-warning border border-warning-line'
-                        : 'bg-live-soft text-live border border-live-line'
-                    }`}
-                  >
-                    {player.confirmedBitrate === 0 ? 'HD' : 'SD'}
-                  </span>
-                )}
+                <span
+                  className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${
+                    quality === 'main'
+                      ? 'bg-warning-soft text-warning border border-warning-line'
+                      : 'bg-live-soft text-live border border-live-line'
+                  }`}
+                >
+                  {quality === 'main' ? 'HD' : 'SD'}
+                </span>
                 {player.resolution && <span>{player.resolution}</span>}
                 <span>{player.fps} fps</span>
                 <span>{player.kbps} kbps</span>

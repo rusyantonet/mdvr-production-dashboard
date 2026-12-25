@@ -12,6 +12,7 @@ const { Ms06Client } = require('../server/ms06Client');
 const { WorkflowDb } = require('../server/workflowDb');
 const { getClientIp, isTrustedProxyIp } = require('../server/loginRateLimiter');
 const { createStaticServer } = require('../server/staticServer');
+const { securityHeaders } = require('../server/httpUtils');
 const { buildAlarmsCsv, csvEscape } = require('../server/reportsEngine');
 const { pruneMediaCacheLru } = require('../server/mediaCachePruner');
 
@@ -157,6 +158,10 @@ test('SEC-01 & SEC-08 & SEC-09 & BEFE-04: CORS whitelist, security headers, no i
     assert.equal(hGet.headers['x-frame-options'], 'DENY');
     assert.equal(hGet.headers['referrer-policy'], 'no-referrer');
     assert.equal(hGet.headers['cache-control'], 'no-store');
+
+    // HTML SPA harus mengirim Referrer-Policy: strict-origin-when-cross-origin agar tile OpenStreetMap tidak memblokir (403 Access Blocked)
+    const htmlSecHeaders = securityHeaders(null, { isHtml: true });
+    assert.equal(htmlSecHeaders['Referrer-Policy'], 'strict-origin-when-cross-origin');
 
     const hHead = await httpRequest(port, 'HEAD', '/healthz');
     assert.equal(hHead.status, 200);

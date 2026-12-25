@@ -96,7 +96,8 @@ function securityHeaders(req = null, { isHtml = false, isWorker = false, extra =
   const headers = {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    'Referrer-Policy': 'no-referrer',
+    // SPA HTML wajib mengirim origin Referer (strict-origin-when-cross-origin) agar tile OpenStreetMap tidak memblokir (403 Access Blocked)
+    'Referrer-Policy': isHtml ? 'strict-origin-when-cross-origin' : 'no-referrer',
     'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
     'Content-Security-Policy': csp,
   };

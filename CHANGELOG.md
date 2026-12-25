@@ -4,6 +4,27 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.17.2] — 2026-12-25 (Fix OpenStreetMap `403 Access Blocked` & Live Video Streaming MDVR 300 1080p HD / Edge WebCodecs)
+### Fixed
+- **OpenStreetMap Tile `403 Access Blocked` (`server/httpUtils.js`, `web/index.html`, `web/src/components/FleetMap.tsx`, `web/src/components/reports/HistoryPlaybackMap.tsx`, `tests/securityHardeningP0.test.js`):**
+  - Mengubah header `Referrer-Policy` khusus respons HTML SPA (`isHtml: true`) menjadi `strict-origin-when-cross-origin` (tetap `no-referrer` untuk endpoint API/JSON) serta menambahkan `<meta name="referrer" content="strict-origin-when-cross-origin" />` dan opsi `referrerPolicy: 'strict-origin-when-cross-origin'` pada layer tile OSM di `FleetMap` dan `HistoryPlaybackMap` agar server `tile.openstreetmap.org` menerima origin `Referer` sesuai kebijakan tile usage.
+- **Live Video Streaming Terpotong pada MDVR 300 HD `1920×1080` & Zoom SD pada Microsoft Edge WebCodecs (`web/src/components/streaming/spsParser.ts`, `useLiveStreamPlayer.ts`, `LiveStreamViewport.tsx`, `StreamTileCard.tsx`, `web/src/components/LiveVideoModal.tsx`, `server/liveStreamManager.js`, `tests/liveStreamManager.test.js`):**
+  - Menambahkan parser SPS Annex-B ringan (`spsParser.ts`) untuk **HEVC (NAL 33)** dan **H.264 (NAL 7)** guna mengekstrak resolusi aktual (`352×240`, `1280×720`, `1920×1080`) dan meneruskan `codedWidth`, `codedHeight`, `displayAspectWidth`, `displayAspectHeight` secara eksplisit ke `VideoDecoder.configure()` — menghilangkan bug default `1280×720` Microsoft Edge / Windows D3D11 yang sebelumnya memotong MDVR 300 1080p HD ke pojok kiri-atas `1280×720`.
+  - Memfilter string codec invalid `.L0` dari MS06 (`hvc1.1.68080.L0`), memprioritaskan profil HEVC Level 4.1 (`hev1.1.6.L123.B0`, `hvc1.1.6.L123.B0`) sebelum `L93`, mempertahankan `ctx.drawImage(frame, 0, 0, w, h)` 5-argumen agar tidak salah skala antara `visibleRect` dan `displayWidth`, serta menambahkan *safety net* auto-reconfigure bila `codedWidth > displayWidth`.
+  - Memperbaiki sizing viewport `<canvas>` (`absolute inset-0 w-full h-full object-contain` + `key={streamResetKey}`), menambahkan `shrink-0` pada Header/Toolbar/Footer `LiveVideoModal.tsx` agar footer resolusi/FPS/bitrate selalu terlihat, serta menampilkan resolusi stream pada footer `StreamTileCard.tsx`.
+  - Di `server/liveStreamManager.js`, segera menutup sesi sibling SD/HD yang idle di *grace timer* saat beralih kualitas, mengosongkan cache GOP ketika paket config SPS/PPS/VPS berubah, dan hanya mengirim `SWITCH_BITRATE=0` saat memilih HD (aman terhadap *quirk* MDVR 300 yang selalu melaporkan `bitrate: 1` pada `VIDEO_MIME`).
+- **Automated Tests:** Seluruh **88 / 88** skenario uji (`19` berkas uji) lulus serta frontend `tsc --noEmit && vite build` 0 error.
+
+---
+
+## [2.17.1] — 2026-12-17 (TLS CA Pinning pada LiveStreamManager, Layout Horizontal Drawer & Template n8n → WAHA)
+### Added & Changed
+- Meneruskan `MS06_CA_CERT_PATH` ke `LiveStreamManager` dan menggabungkannya dengan `tls.rootCertificates` Node.js agar `MS06_STRICT_SSL=true` bekerja penuh pada kedua port (`37495` & `34011`).
+- Merapikan layout **Driver Name** dan **Pemilik** di `AlarmDetailDrawer.tsx` menjadi satu baris horizontal ringkas.
+- Menambahkan template workflow siap impor `deploy/n8n-minesafedrive-waha-workflow.json` dan memperbarui konfigurasi domain Nginx.
+
+---
+
 ## [2.17.0] — 2026-12-17 (Tiered `Driver Name` Enrichment pada Setiap Alarm, Fleet, Map, Toast, Webhook, & Export CSV)
 ### Added
 - **MS06 Tiered Driver Enrichment (`server/ms06Client.js`, `server/productionBridge.js`):**

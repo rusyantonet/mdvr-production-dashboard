@@ -483,3 +483,53 @@ test('liveStreamManager: loads MS06_CA_CERT_PATH and merges with Node root CAs f
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('liveStreamManager: SD <-> HD switch closes idle sibling immediately, sends SWITCH_BITRATE=0 only on HD (MDVR 300 safe), and resets GOP on config change', () => {
+  const upstreams = [];
+  const mgr = new LiveStreamManager({
+    dvrWsUrl: 'wss://example.invalid:34011',
+    graceCloseMs: 2000, // Keep realistic 2s grace window to verify immediate sibling eviction
+    createUpstreamWs: () => {
+      const ws = new FakeWs();
+      upstreams.push(ws);
+      return ws;
+    },
+  });
+
+  // 1. Open SD (streamType=1) -> fresh WS MS06 starts at SD, no redundant SWITCH_BITRATE needed
+  const vSd = new FakeWs();
+  mgr.attachRawViewer({ imei: '867934089103115', channel: 1, streamType: 1, clientWs: vSd, userId: 'u1' });
+  const upSd = upstreams[0];
+  upSd.emit('open');
+  const sdCmds = upSd.sent.map((s) => JSON.parse(String(s.data)));
+  assert.equal(sdCmds.some((c) => c.type === 'SWITCH_BITRATE'), false);
+
+  // Push SD config + keyframe, then changed config -> GOP cache must reset
+  const cfgSd = makeBinaryPacket(PACKET_TYPE_CONFIG, true, 0, [0x00, 0x00, 0x00, 0x01, 0x40, 0x01]);
+  const keySd = makeBinaryPacket(PACKET_TYPE_VIDEO, true, 1000, [0x00, 0x00, 0x00, 0x01, 0x26, 0xaa]);
+  const cfgHd = makeBinaryPacket(PACKET_TYPE_CONFIG, true, 0, [0x00, 0x00, 0x00, 0x01, 0x40, 0x02]);
+  upSd.emit('message', cfgSd, true);
+  upSd.emit('message', keySd, true);
+  assert.equal(mgr.streams.get('867934089103115:1:1').gopPackets.length, 1);
+  upSd.emit('message', cfgHd, true);
+  assert.equal(mgr.streams.get('867934089103115:1:1').gopPackets.length, 0);
+
+  // 2. Viewer closes SD and immediately switches to HD -> idle SD sibling in graceTimer MUST close immediately
+  vSd.emit('close', 1000);
+  assert.ok(mgr.streams.has('867934089103115:1:1'), 'SD session should enter 2s grace timer');
+  const vHd = new FakeWs();
+  mgr.attachRawViewer({ imei: '867934089103115', channel: 1, streamType: 0, clientWs: vHd, userId: 'u1' });
+  assert.equal(mgr.streams.has('867934089103115:1:1'), false, 'Idle SD sibling must be evicted immediately on HD switch');
+  assert.equal(upSd.closed || upSd.terminated, true);
+
+  // 3. Open HD -> sends SWITCH_BITRATE=0 once; MDVR 300 quirk sending VIDEO_MIME bitrate=1 must NOT spam extra SWITCH_BITRATE
+  const upHd = upstreams[1];
+  upHd.emit('open');
+  const hdOpenCmds = upHd.sent.map((s) => JSON.parse(String(s.data)));
+  assert.equal(hdOpenCmds.filter((c) => c.type === 'SWITCH_BITRATE' && c.data?.bitrate === 0).length, 1);
+  const beforeCount = upHd.sent.length;
+  upHd.emit('message', Buffer.from(JSON.stringify({ type: 'VIDEO_MIME', data: { data: 'hvc1.1.68080.L0', bitrate: 1 } })), false);
+  assert.equal(upHd.sent.length, beforeCount, 'MDVR 300 hardcoded bitrate=1 VIDEO_MIME must not trigger redundant SWITCH_BITRATE');
+
+  mgr.stopAll();
+});
