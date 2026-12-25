@@ -6,6 +6,9 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ## [2.18.0] — 2026-12-25 (Kesiapan Skala 100+ Unit — Anti Alert Fatigue, Lightweight `fleet_update`, & Background Non-Blocking Full Reconcile)
 ### Added & Improved
+- **Header Compact & Account Preferences Popover (`web/src/components/HeaderAccountMenu.tsx`, `web/src/App.tsx`):**
+  - Meringkas 7 kontrol di kanan header menjadi 3 elemen operasional lega (**Sync**, **Mute cepat** dengan titik warna indikator filter aktif, dan menu akun **`[👤 userId ▾]`**).
+  - Klik tombol akun membuka popover ringkas berisi nama akun, toggle suara & pemilih 3-mode filter popup (`Critical` / `Crit+High` / `Semua`), toggle Tema (`Gelap`/`Terang`), pintasan Outbound Webhook (dengan badge `Aktif`/`Off`), dan tombol `Keluar`.
 - **Anti *Alert Fatigue* Control Room (`web/src/App.tsx`, `web/src/components/AlarmToastStack.tsx`, `web/src/utils/sound.ts`):**
   - Menambahkan pemilih filter severity popup & suara persisten (`ms06_alert_scope`) tepat di samping tombol Speaker pada Header: **`Critical & High`** *(default)*, **`Hanya Critical`**, dan **`Semua Alarm`** (seluruh alarm tetap masuk Live Feed, KPI, & Reports).
   - Menerapkan **Priority Queue 3 slot** (`critical > high > medium > low`, lalu terbaru) pada `AlarmToastStack` sehingga alarm **`CRITICAL` tidak pernah tergeser** oleh burst alarm `medium`/`low`, ditambah indikator pill `+N alarm lainnya di feed` yang mengarah ke Live Operations.

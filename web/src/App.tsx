@@ -2,16 +2,11 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import {
   BarChart3,
   Bell,
-  LogOut,
-  Moon,
   RefreshCw,
-  Sun,
   Truck,
-  User,
   Video,
   Volume2,
   VolumeX,
-  Webhook,
   WifiOff,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
@@ -20,6 +15,11 @@ import { AlarmDetailDrawer } from './components/AlarmDetailDrawer';
 import { AlarmToastStack, type AlarmToastItem } from './components/AlarmToastStack';
 import { AppLoader, FullScreenLoader, InlineButtonLoader } from './components/AppLoader';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  ALERT_SCOPE_META,
+  HeaderAccountMenu,
+  type AlertScope,
+} from './components/HeaderAccountMenu';
 import { LiveOperationsView } from './components/LiveOperationsView';
 import { LiveVideoModal } from './components/LiveVideoModal';
 import { LoginPage } from './components/LoginPage';
@@ -51,31 +51,6 @@ import { ALARM_SEVERITY_RANK, playAlarmSound, previewAlarmSound } from './utils/
 import { broadcastAuthEvent, safeStorage, subscribeAuthEvents } from './utils/storage';
 
 type TabKey = 'live' | 'streaming' | 'reports' | 'fleet';
-type AlertScope = 'high_plus' | 'critical_only' | 'all';
-
-const ALERT_SCOPE_META: Record<
-  AlertScope,
-  { short: string; label: string; dotClass: string; desc: string }
-> = {
-  high_plus: {
-    short: 'Crit+High',
-    label: 'Critical & High',
-    dotClass: 'bg-high',
-    desc: 'Popup & suara aktif untuk alarm Critical dan High saja (Medium/Low tetap masuk feed)',
-  },
-  critical_only: {
-    short: 'Critical',
-    label: 'Hanya Critical',
-    dotClass: 'bg-critical',
-    desc: 'Popup & suara khusus alarm Critical (Fatigue L1/L2, Kamera Tertutup/IR)',
-  },
-  all: {
-    short: 'Semua',
-    label: 'Semua Alarm',
-    dotClass: 'bg-accent',
-    desc: 'Popup & suara aktif untuk semua tingkat severity (Critical, High, Medium, Low)',
-  },
-};
 
 function matchesAlertScope(severity: AlarmRecord['severity'], scope: AlertScope): boolean {
   if (scope === 'critical_only') return severity === 'critical';
@@ -1159,38 +1134,6 @@ export function App() {
               </span>
             </div>
 
-            <div
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-accent-soft border border-accent-line text-xs font-semibold text-accent"
-              title={`Login sebagai ${user.userId}`}
-            >
-              <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="max-w-[110px] truncate">{user.userId}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setWebhookModalOpen(true)}
-              aria-label="Pengaturan Outbound Webhook (WhatsApp / n8n)"
-              title={
-                webhookActive
-                  ? 'Outbound Webhook Aktif — klik untuk pengaturan & log'
-                  : 'Pengaturan Outbound Webhook (WhatsApp / n8n)'
-              }
-              className={`relative p-2 rounded-lg border transition-colors cursor-pointer flex items-center justify-center ${
-                webhookActive
-                  ? 'bg-live-soft border-live-line text-live'
-                  : 'bg-surface-subtle border-line text-ink-secondary hover:text-accent hover:border-accent-line'
-              }`}
-            >
-              <Webhook className="w-4 h-4" aria-hidden="true" />
-              {webhookActive && (
-                <span
-                  className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-live"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
             <button
               type="button"
               onClick={handleForceSync}
@@ -1207,94 +1150,76 @@ export function App() {
               )}
             </button>
 
-            <div className="inline-flex items-center rounded-lg border border-line bg-surface-subtle overflow-hidden">
-              <button
-                type="button"
-                onClick={() =>
-                  setSoundEnabled((v) => {
-                    const next = !v;
-                    if (next) {
-                      previewAlarmSound('critical');
-                      if (
-                        typeof window !== 'undefined' &&
-                        'Notification' in window &&
-                        Notification.permission === 'default'
-                      ) {
-                        Notification.requestPermission().catch(() => {});
-                      }
+            <button
+              type="button"
+              onClick={() =>
+                setSoundEnabled((v) => {
+                  const next = !v;
+                  if (next) {
+                    previewAlarmSound('critical');
+                    if (
+                      typeof window !== 'undefined' &&
+                      'Notification' in window &&
+                      Notification.permission === 'default'
+                    ) {
+                      Notification.requestPermission().catch(() => {});
                     }
-                    return next;
-                  })
-                }
-                aria-label={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
-                aria-pressed={soundEnabled}
-                className={`p-2 transition-colors cursor-pointer ${
-                  soundEnabled
-                    ? 'bg-accent-soft text-accent hover:brightness-110'
-                    : 'text-ink-secondary hover:text-ink'
-                }`}
-                title={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
-              >
-                {soundEnabled ? (
-                  <Volume2 className="w-4 h-4" aria-hidden="true" />
-                ) : (
-                  <VolumeX className="w-4 h-4" aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const order: AlertScope[] = ['high_plus', 'critical_only', 'all'];
-                  const next = order[(order.indexOf(alertScope) + 1) % order.length];
-                  setAlertScope(next);
-                  safeStorage.setItem('ms06_alert_scope', next);
-                  toast.info(`Filter Popup & Suara: ${ALERT_SCOPE_META[next].label}`, {
-                    description: ALERT_SCOPE_META[next].desc,
-                  });
-                }}
-                aria-label={`Filter popup dan suara alarm: ${ALERT_SCOPE_META[alertScope].label}. Klik untuk mengganti mode.`}
-                title={`${ALERT_SCOPE_META[alertScope].label} — ${ALERT_SCOPE_META[alertScope].desc} (klik untuk ganti)`}
-                className="inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-2 border-l border-line text-[10px] sm:text-[11px] font-bold text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-colors cursor-pointer"
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${ALERT_SCOPE_META[alertScope].dotClass}`}
-                  aria-hidden="true"
-                />
-                <span>{ALERT_SCOPE_META[alertScope].short}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setDarkMode((v) => !v)}
-              aria-label={darkMode ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
-              aria-pressed={darkMode}
-              className="p-2 rounded-lg bg-surface-subtle border border-line text-ink-secondary hover:text-ink hover:border-accent-line transition-colors cursor-pointer"
-              title="Ganti tema Gelap/Terang"
+                  }
+                  return next;
+                })
+              }
+              aria-label={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
+              aria-pressed={soundEnabled}
+              title={`${soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'} · Filter aktif: ${ALERT_SCOPE_META[alertScope].label} (ubah di menu akun)`}
+              className={`relative p-2 rounded-lg border transition-colors cursor-pointer ${
+                soundEnabled
+                  ? 'bg-accent-soft border-accent-line text-accent hover:brightness-110'
+                  : 'bg-surface-subtle border-line text-ink-secondary hover:text-ink hover:border-line-strong'
+              }`}
             >
-              {darkMode ? (
-                <Sun className="w-4 h-4" aria-hidden="true" />
+              {soundEnabled ? (
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
               ) : (
-                <Moon className="w-4 h-4" aria-hidden="true" />
+                <VolumeX className="w-4 h-4" aria-hidden="true" />
               )}
+              <span
+                className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${ALERT_SCOPE_META[alertScope].dotClass}`}
+                aria-hidden="true"
+              />
             </button>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={loggingOut}
-              aria-busy={loggingOut}
-              aria-label="Keluar dan ganti akun"
-              title="Keluar & ganti akun"
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-critical-soft hover:brightness-110 border border-critical-line text-xs font-semibold text-critical transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {loggingOut ? (
-                <InlineButtonLoader color="#fb7185" size="xs" />
-              ) : (
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">{loggingOut ? 'Keluar...' : 'Keluar'}</span>
-            </button>
+            <HeaderAccountMenu
+              userId={user.userId}
+              soundEnabled={soundEnabled}
+              alertScope={alertScope}
+              darkMode={darkMode}
+              webhookActive={webhookActive}
+              loggingOut={loggingOut}
+              onToggleSound={() =>
+                setSoundEnabled((v) => {
+                  const next = !v;
+                  if (next) {
+                    previewAlarmSound('critical');
+                    if (
+                      typeof window !== 'undefined' &&
+                      'Notification' in window &&
+                      Notification.permission === 'default'
+                    ) {
+                      Notification.requestPermission().catch(() => {});
+                    }
+                  }
+                  return next;
+                })
+              }
+              onChangeAlertScope={(next) => {
+                setAlertScope(next);
+                safeStorage.setItem('ms06_alert_scope', next);
+                toast.info(`Filter Popup & Suara: ${ALERT_SCOPE_META[next].label}`);
+              }}
+              onSetDarkMode={(dark) => setDarkMode(dark)}
+              onOpenWebhook={() => setWebhookModalOpen(true)}
+              onLogout={handleLogout}
+            />
           </div>
         </div>
       </header>
