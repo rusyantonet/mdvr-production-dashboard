@@ -13,8 +13,18 @@ let manifestFiles: SoundManifestEntry[] = [];
 let manifestFetchedAt = 0;
 let manifestPromise: Promise<SoundManifestEntry[]> | null = null;
 let activeAudio: HTMLAudioElement | null = null;
+let lastPlayedAt = 0;
+let lastPlayedRank = 0;
 
 const MANIFEST_TTL_MS = 15000;
+export const ALARM_SOUND_COOLDOWN_MS = 4000;
+
+export const ALARM_SEVERITY_RANK: Record<AlarmSeverity, number> = {
+  critical: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
 
 function getCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -120,8 +130,21 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', unlockAudio, { passive: true });
 }
 
-export function playAlarmSound(severity: AlarmSeverity): void {
+export function playAlarmSound(
+  severity: AlarmSeverity,
+  options?: { force?: boolean }
+): void {
   if (typeof window === 'undefined') return;
+
+  const now = Date.now();
+  const rank = ALARM_SEVERITY_RANK[severity] ?? 1;
+  // Anti-spam audio cooldown (4 detik): cegah bunyi terpotong saat burst alarm bersamaan,
+  // namun alarm ber-severity lebih tinggi (mis. critical) selalu boleh menyela severity lebih rendah.
+  if (!options?.force && now - lastPlayedAt < ALARM_SOUND_COOLDOWN_MS && rank <= lastPlayedRank) {
+    return;
+  }
+  lastPlayedAt = now;
+  lastPlayedRank = rank;
 
   const playEntry = (entry: SoundManifestEntry | null) => {
     if (!entry) {
@@ -167,5 +190,5 @@ export function playAlarmSound(severity: AlarmSeverity): void {
 
 export function previewAlarmSound(severity: AlarmSeverity = 'critical'): void {
   manifestFetchedAt = 0;
-  playAlarmSound(severity);
+  playAlarmSound(severity, { force: true });
 }

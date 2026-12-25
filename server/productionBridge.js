@@ -155,6 +155,7 @@ class ProductionBridge extends EventEmitter {
     // API-01: Rolling 24h buffer agar polling 15 detik bersifat incremental pasca initial sync
     this.rawAlarms24hMap = new Map(); // alarmKey -> normalizedAlarm
     this.lastFullAlarmSyncAt = 0;
+    this.fullReconcileInFlight = false;
     this.incrementalWindowMin =
       options.incrementalWindowMin ?? config.LIVE_INCREMENTAL_WINDOW_MIN;
     this.fullReconcileIntervalMs =
@@ -244,6 +245,7 @@ class ProductionBridge extends EventEmitter {
     this.polling = true;
     try {
       const nowMs = Date.now();
+      let membershipChanged = false;
       // 1. Fetch daftar tracker + pohon hierarki pemilik akun (refresh tiap 5 menit, saat pertama kali, atau saat forceFull)
       if (
         forceFull ||
@@ -276,7 +278,7 @@ class ProductionBridge extends EventEmitter {
         this.lastTrackersSyncAt = Date.now();
 
         // Bersihkan state lama untuk unit yang sudah dihapus / pindah ke ftpadmin-only
-        let membershipChanged = prevImeiSet.size !== this.trackerMap.size;
+        membershipChanged = prevImeiSet.size !== this.trackerMap.size;
         if (!membershipChanged) {
           for (const k of this.trackerMap.keys()) {
             if (!prevImeiSet.has(k)) {
@@ -319,6 +321,7 @@ class ProductionBridge extends EventEmitter {
           syncedAt: new Date(this.lastSyncAt).toISOString(),
           devices: [],
           alarms24h: 0,
+          alarmsChanged: true,
         });
         return;
       }
@@ -367,17 +370,18 @@ class ProductionBridge extends EventEmitter {
         }
       }
 
-      // 3. API-01: Incremental polling pasca initial sync 24 jam (tarik window 15 menit terakhir + full reconcile tiap 30 menit)
+      // 3. API-01: Incremental polling pasca initial sync 24 jam;
+      // Full reconcile 24 jam berkala dipindah ke background non-blocking agar polling 15 detik tidak pernah tertahan di skala 100+ unit
       const now = new Date();
       const cutoff24hMs = now.getTime() - 24 * 3600 * 1000;
       const begin24h = new Date(cutoff24hMs);
-      const shouldFullFetch =
-        forceFull ||
-        !this.initialPollDone ||
-        this.rawAlarms24hMap.size === 0 ||
+      const shouldBlockingFullFetch =
+        forceFull || !this.initialPollDone || this.rawAlarms24hMap.size === 0;
+      const shouldBackgroundFullReconcile =
+        !shouldBlockingFullFetch &&
         now.getTime() - this.lastFullAlarmSyncAt >= this.fullReconcileIntervalMs;
 
-      const fetchBegin = shouldFullFetch
+      const fetchBegin = shouldBlockingFullFetch
         ? begin24h
         : new Date(now.getTime() - this.incrementalWindowMin * 60 * 1000);
 
@@ -394,7 +398,7 @@ class ProductionBridge extends EventEmitter {
         .map((r) => normalizeAlarm(r, this.trackerMap))
         .filter((a) => isAllowedAlarmCategory(a.category) && this.trackerMap.has(a.imei));
 
-      if (shouldFullFetch) {
+      if (shouldBlockingFullFetch) {
         this.rawAlarms24hMap.clear();
         for (const a of fetchedNormalized) {
           this.rawAlarms24hMap.set(a.alarmKey, a);
@@ -410,6 +414,9 @@ class ProductionBridge extends EventEmitter {
           if (Number.isFinite(ts) && ts < cutoff24hMs) {
             this.rawAlarms24hMap.delete(k);
           }
+        }
+        if (shouldBackgroundFullReconcile) {
+          this._scheduleBackgroundFullReconcile({ imeis, alarmTypesParam });
         }
       }
 
@@ -543,6 +550,7 @@ class ProductionBridge extends EventEmitter {
         onlineCount: this.devices.filter((d) => d.online).length,
         totalDevices: this.devices.length,
         alarms24h: this.recentAlarms.length,
+        alarmsChanged: Boolean(forceFull || membershipChanged),
       });
 
       // Cek di background apakah foto alarm terbaru (< 5 menit) sudah selesai diupload ke MS06
@@ -699,10 +707,10 @@ class ProductionBridge extends EventEmitter {
             return enriched;
           });
           if (changed) {
-            this.emit('fleet_update', {
-              syncedAt: this.lastSyncAt ? new Date(this.lastSyncAt).toISOString() : new Date().toISOString(),
-              devices: this.devices,
-              alarms24h: this.recentAlarms.length,
+            this.emit('alarm_updated', {
+              bulk: true,
+              source: 'driver_sync',
+              matched,
             });
           }
         }
@@ -712,6 +720,113 @@ class ProductionBridge extends EventEmitter {
       })
       .finally(() => {
         this.driverSyncInFlight = false;
+      });
+  }
+
+  _scheduleBackgroundFullReconcile({ imeis, alarmTypesParam }) {
+    if (this.fullReconcileInFlight || !Array.isArray(imeis) || imeis.length === 0) return;
+    this.fullReconcileInFlight = true;
+    const startedAtMs = Date.now();
+    this.lastFullAlarmSyncAt = startedAtMs;
+    const beginDate = new Date(startedAtMs - 24 * 3600 * 1000);
+    const endDate = new Date(startedAtMs);
+
+    Promise.resolve()
+      .then(() =>
+        this.client.getHistoryAlarms({
+          imeis,
+          beginDate,
+          endDate,
+          alarmTypes: alarmTypesParam,
+          limit: 0,
+        })
+      )
+      .then((rawAlarms) => {
+        if (!Array.isArray(rawAlarms)) return;
+        const nowMs = Date.now();
+        const cutoff24hMs = nowMs - 24 * 3600 * 1000;
+        const fetched = rawAlarms
+          .map((r) => normalizeAlarm(r, this.trackerMap))
+          .filter((a) => isAllowedAlarmCategory(a.category) && this.trackerMap.has(a.imei));
+
+        const fetchedKeys = new Set();
+        let mapChanged = false;
+        for (const a of fetched) {
+          fetchedKeys.add(a.alarmKey);
+          const prev = this.rawAlarms24hMap.get(a.alarmKey);
+          if (
+            !prev ||
+            prev.media?.snapshotFile !== a.media?.snapshotFile ||
+            prev.media?.videoFile !== a.media?.videoFile
+          ) {
+            mapChanged = true;
+          }
+          this.rawAlarms24hMap.set(a.alarmKey, a);
+        }
+
+        // Pertahankan alarm ultra-baru yang tiba setelah beginDate background reconcile, pangkas yang > 24 jam atau terhapus di MS06
+        for (const [k, existing] of this.rawAlarms24hMap.entries()) {
+          const ts = new Date(existing.occurredAt).getTime();
+          if (Number.isFinite(ts) && ts < cutoff24hMs) {
+            this.rawAlarms24hMap.delete(k);
+            mapChanged = true;
+            continue;
+          }
+          if (
+            !fetchedKeys.has(k) &&
+            Number.isFinite(ts) &&
+            ts <= startedAtMs - 60 * 1000
+          ) {
+            this.rawAlarms24hMap.delete(k);
+            mapChanged = true;
+          }
+        }
+
+        if (!mapChanged) return;
+
+        const normalizedAlarms = Array.from(this.rawAlarms24hMap.values()).sort((a, b) =>
+          b.occurredAt.localeCompare(a.occurredAt)
+        );
+        const mergedAlarms = this.workflowDb
+          .mergeAlarms(normalizedAlarms)
+          .map((a) => this.attachDriverMeta(this.attachOwnerMeta(this.attachMediaReadyMeta(a))));
+
+        const openCountByImei = new Map();
+        const totalCountByImei = new Map();
+        const latestAlarmByImei = new Map();
+        for (const a of mergedAlarms) {
+          totalCountByImei.set(a.imei, (totalCountByImei.get(a.imei) || 0) + 1);
+          if (a.status === 'open') {
+            openCountByImei.set(a.imei, (openCountByImei.get(a.imei) || 0) + 1);
+          }
+          if (!latestAlarmByImei.has(a.imei)) {
+            latestAlarmByImei.set(a.imei, a);
+          }
+          if (!this.seenAlarmKeys.has(a.alarmKey)) {
+            this.seenAlarmKeys.add(a.alarmKey);
+            this.alarmMediaSig.set(a.alarmKey, this._buildAlarmSig(a));
+          }
+        }
+
+        this.recentAlarms = mergedAlarms;
+        this.devices = this.devices.map((d) => ({
+          ...d,
+          alarms24h: totalCountByImei.get(d.imei) || 0,
+          openAlarms24h: openCountByImei.get(d.imei) || 0,
+          latestAlarm: latestAlarmByImei.get(d.imei) || null,
+        }));
+        this._pruneMemoryMaps(mergedAlarms);
+        this.emit('alarm_updated', {
+          bulk: true,
+          source: 'full_reconcile',
+          total: mergedAlarms.length,
+        });
+      })
+      .catch((err) => {
+        this._log('warn', 'MS06 background full reconcile failed (non-fatal)', { err });
+      })
+      .finally(() => {
+        this.fullReconcileInFlight = false;
       });
   }
 

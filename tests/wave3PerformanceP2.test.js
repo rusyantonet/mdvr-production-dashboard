@@ -332,3 +332,99 @@ test('DB-01 & PERF-BE-01: SQLite alarm_workflow retention prune and async Custom
     fs.rmSync(tmpTiles, { recursive: true, force: true });
   }
 });
+
+test('SCALE-100: background non-blocking 24h full reconcile & lightweight fleet_update alarmsChanged flag', async () => {
+  const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const delayedIso = new Date(Date.now() - 2 * 3600 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+  let reconcileCalls = 0;
+
+  const mockClient = {
+    async getTrackers() {
+      return [{ sn_imei_id: '222', tracker_name: 'DT-100' }];
+    },
+    async getSimpleUserTree() {
+      return null;
+    },
+    async getLastLocations() {
+      return [{ sn_imei_id: '222', gsm_signal: 22 }];
+    },
+    async getAllWebLastLocations() {
+      return [{ tracker: { imei: '222', name: 'DT-100' }, lastLoc: { online: true, speed: 28 } }];
+    },
+    async getHistoryAlarms({ beginDate, endDate }) {
+      const spanMin = Math.round((endDate.getTime() - beginDate.getTime()) / 60000);
+      if (spanMin >= 23 * 60) {
+        reconcileCalls += 1;
+        if (reconcileCalls === 2) {
+          // Simulasikan query 24 jam lambat di background (50ms) yang menemukan alarm susulan blank spot
+          await sleep(50);
+          return [
+            {
+              meitrackeventid: 657,
+              tracker_location: { id: 1, sn_imei_id: '222', alarm_id: 657, gps_info: { l_datetime: nowIso, speed: 30 } },
+            },
+            {
+              meitrackeventid: 673,
+              tracker_location: { id: 2, sn_imei_id: '222', alarm_id: 673, gps_info: { l_datetime: delayedIso, speed: 25 } },
+            },
+          ];
+        }
+        return [
+          {
+            meitrackeventid: 657,
+            tracker_location: { id: 1, sn_imei_id: '222', alarm_id: 657, gps_info: { l_datetime: nowIso, speed: 30 } },
+          },
+        ];
+      }
+      // Incremental 15m selalu cepat (< 5ms)
+      return [
+        {
+          meitrackeventid: 657,
+          tracker_location: { id: 1, sn_imei_id: '222', alarm_id: 657, gps_info: { l_datetime: nowIso, speed: 30 } },
+        },
+      ];
+    },
+    async getValidatedAlarmsFromReport() {
+      return [];
+    },
+  };
+
+  const db = new WorkflowDb(':memory:');
+  try {
+    const bridge = new ProductionBridge(mockClient, db, {
+      incrementalWindowMin: 15,
+      fullReconcileIntervalMs: 60000,
+    });
+    const fleetUpdates = [];
+    const bulkUpdates = [];
+    bridge.on('fleet_update', (p) => fleetUpdates.push(p));
+    bridge.on('alarm_updated', (p) => {
+      if (p?.bulk) bulkUpdates.push(p);
+    });
+
+    // Tick 1: initial sync (blocking 24h)
+    await bridge.syncNow();
+    assert.equal(reconcileCalls, 1);
+    assert.equal(bridge.recentAlarms.length, 1);
+
+    // Paksa jatuh tempo full reconcile lalu jalankan tick 2 -> syncNow() harus selesai cepat (< 35ms) non-blocking
+    bridge.lastFullAlarmSyncAt = Date.now() - 120000;
+    const t0 = Date.now();
+    await bridge.syncNow();
+    const tickElapsed = Date.now() - t0;
+    assert.ok(tickElapsed < 40, `syncNow() must stay non-blocking during background reconcile (took ${tickElapsed}ms)`);
+    assert.equal(fleetUpdates[fleetUpdates.length - 1].alarmsChanged, false, 'routine tick emits alarmsChanged=false');
+
+    // Tunggu background reconcile selesai -> alarm susulan blank spot harus ter-merge & emit bulk alarm_updated
+    await sleep(90);
+    assert.equal(reconcileCalls, 2);
+    assert.equal(bridge.recentAlarms.length, 2);
+    assert.ok(bulkUpdates.some((u) => u.source === 'full_reconcile'));
+
+    // Manual forceFull harus menandai alarmsChanged=true
+    await bridge.syncNow({ forceFull: true });
+    assert.equal(fleetUpdates[fleetUpdates.length - 1].alarmsChanged, true);
+  } finally {
+    db.close();
+  }
+});

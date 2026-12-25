@@ -47,10 +47,47 @@ import type {
   MapClientConfig,
 } from './types';
 import { formatEventLabel, formatRelativeTime } from './utils/format';
-import { playAlarmSound, previewAlarmSound } from './utils/sound';
+import { ALARM_SEVERITY_RANK, playAlarmSound, previewAlarmSound } from './utils/sound';
 import { broadcastAuthEvent, safeStorage, subscribeAuthEvents } from './utils/storage';
 
 type TabKey = 'live' | 'streaming' | 'reports' | 'fleet';
+type AlertScope = 'high_plus' | 'critical_only' | 'all';
+
+const ALERT_SCOPE_META: Record<
+  AlertScope,
+  { short: string; label: string; dotClass: string; desc: string }
+> = {
+  high_plus: {
+    short: 'Crit+High',
+    label: 'Critical & High',
+    dotClass: 'bg-high',
+    desc: 'Popup & suara aktif untuk alarm Critical dan High saja (Medium/Low tetap masuk feed)',
+  },
+  critical_only: {
+    short: 'Critical',
+    label: 'Hanya Critical',
+    dotClass: 'bg-critical',
+    desc: 'Popup & suara khusus alarm Critical (Fatigue L1/L2, Kamera Tertutup/IR)',
+  },
+  all: {
+    short: 'Semua',
+    label: 'Semua Alarm',
+    dotClass: 'bg-accent',
+    desc: 'Popup & suara aktif untuk semua tingkat severity (Critical, High, Medium, Low)',
+  },
+};
+
+function matchesAlertScope(severity: AlarmRecord['severity'], scope: AlertScope): boolean {
+  if (scope === 'critical_only') return severity === 'critical';
+  if (scope === 'high_plus') return severity === 'critical' || severity === 'high';
+  return true;
+}
+
+function readStoredAlertScope(): AlertScope {
+  const raw = safeStorage.getItem('ms06_alert_scope');
+  if (raw === 'critical_only' || raw === 'all' || raw === 'high_plus') return raw;
+  return 'high_plus';
+}
 
 function computeLocalAlarmSummary(list: AlarmRecord[]) {
   let open = 0;
@@ -114,6 +151,7 @@ export function App() {
   const [tab, setTab] = useState<TabKey>('live');
   const [darkMode, setDarkMode] = useState(() => (safeStorage.getItem('ms06_theme') || 'dark') === 'dark');
   const [soundEnabled, setSoundEnabled] = useState(() => (safeStorage.getItem('ms06_sound') || 'true') === 'true');
+  const [alertScope, setAlertScope] = useState<AlertScope>(() => readStoredAlertScope());
   const [sseConnected, setSseConnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [initialDataLoading, setInitialDataLoading] = useState(false);
@@ -160,10 +198,15 @@ export function App() {
   const [inspectedAlarm, setInspectedAlarm] = useState<AlarmRecord | null>(null);
   const [inspectedQueue, setInspectedQueue] = useState<AlarmRecord[]>([]);
   const [toasts, setToasts] = useState<AlarmToastItem[]>([]);
+  const toastsRef = useRef<AlarmToastItem[]>([]);
+  toastsRef.current = toasts;
+  const [suppressedBurstCount, setSuppressedBurstCount] = useState(0);
   const [reportRefreshToken, setReportRefreshToken] = useState(0);
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const alertScopeRef = useRef<AlertScope>(alertScope);
+  alertScopeRef.current = alertScope;
   const userRef = useRef<AuthUser | null>(user);
   userRef.current = user;
   const knownAlarmKeysRef = useRef<Set<string>>(new Set());
@@ -171,6 +214,8 @@ export function App() {
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const refreshQueuedRef = useRef(false);
   const refreshDebounceTimerRef = useRef<number | null>(null);
+  const fleetRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const fleetRefreshDebounceTimerRef = useRef<number | null>(null);
   const [sseReconnectSeq, setSseReconnectSeq] = useState(0);
 
   useEffect(() => {
@@ -219,14 +264,6 @@ export function App() {
 
   const triggerAlarmAlert = useCallback(
     (alarm: AlarmRecord) => {
-      if (soundRef.current) playAlarmSound(alarm.severity);
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try {
-          if (alarm.severity === 'critical') navigator.vibrate([200, 80, 200]);
-          else if (alarm.severity === 'high') navigator.vibrate(140);
-        } catch (_) {}
-      }
-
       setRecentAlarmKeys((prev) => {
         const next = new Set(prev);
         next.add(alarm.alarmKey);
@@ -240,12 +277,37 @@ export function App() {
         });
       }, 2500);
 
-      setToasts((prev) =>
-        [
-          { key: alarm.alarmKey, alarm, addedAt: Date.now() },
-          ...prev.filter((t) => t.key !== alarm.alarmKey),
-        ].slice(0, 3)
-      );
+      // Anti Alert Fatigue (skala 100+ unit): filter severity popup/suara sesuai preferensi operator
+      if (!matchesAlertScope(alarm.severity, alertScopeRef.current)) {
+        return;
+      }
+
+      if (soundRef.current) playAlarmSound(alarm.severity);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          if (alarm.severity === 'critical') navigator.vibrate([200, 80, 200]);
+          else if (alarm.severity === 'high') navigator.vibrate(140);
+        } catch (_) {}
+      }
+
+      // Priority Queue 3 slot: urutkan critical > high > medium > low lalu terbaru agar CRITICAL tidak tergeser burst
+      const merged: AlarmToastItem[] = [
+        { key: alarm.alarmKey, alarm, addedAt: Date.now() },
+        ...toastsRef.current.filter((t) => t.key !== alarm.alarmKey),
+      ];
+      merged.sort((a, b) => {
+        const rankDiff =
+          (ALARM_SEVERITY_RANK[b.alarm.severity] ?? 1) -
+          (ALARM_SEVERITY_RANK[a.alarm.severity] ?? 1);
+        if (rankDiff !== 0) return rankDiff;
+        return b.addedAt - a.addedAt;
+      });
+      const nextToasts = merged.slice(0, 3);
+      toastsRef.current = nextToasts;
+      setToasts(nextToasts);
+      if (merged.length > 3) {
+        setSuppressedBurstCount((c) => c + (merged.length - 3));
+      }
       showSystemNotification(alarm);
     },
     [showSystemNotification]
@@ -257,6 +319,7 @@ export function App() {
     setInitialDataLoading(false);
     knownAlarmKeysRef.current.clear();
     hasInitializedAlarmsRef.current = false;
+    setSuppressedBurstCount(0);
     setHealth(null);
     setDevices([]);
     // BEFE-02: Pastikan seluruh state lintas akun (termasuk accountGroups & operator name) bersih total
@@ -534,6 +597,52 @@ export function App() {
     [executeRefreshData]
   );
 
+  // Refresh ringan khusus lokasi/status armada + health saat SSE fleet_update rutin
+  // (tanpa refetch /api/alarms?limit=5000 karena alarm baru sudah masuk secara incremental lewat SSE event: alarm)
+  const executeRefreshFleetOnly = useCallback(async () => {
+    const activeUser = userRef.current;
+    if (!activeUser || refreshInFlightRef.current || fleetRefreshInFlightRef.current) return;
+    const run = (async () => {
+      try {
+        const [hRes, fRes] = await Promise.all([api.getHealth(), api.getFleet()]);
+        if (
+          hRes.user?.userId &&
+          hRes.user.userId.toLowerCase() !== activeUser.userId.toLowerCase()
+        ) {
+          executeRefreshData();
+          return;
+        }
+        setServerUnreachable(false);
+        setHealth(hRes);
+        setDevices(fRes.data);
+        setAccountGroups(fRes.accountGroups || []);
+        setEscalations(fRes.escalations || []);
+      } catch (err) {
+        const status = (err as Error & { status?: number })?.status;
+        if (status !== 401) {
+          setServerUnreachable(true);
+        }
+      } finally {
+        fleetRefreshInFlightRef.current = null;
+      }
+    })();
+    fleetRefreshInFlightRef.current = run;
+    return run;
+  }, [executeRefreshData]);
+
+  const scheduleRefreshFleetOnly = useCallback(
+    (delayMs = 450) => {
+      if (fleetRefreshDebounceTimerRef.current !== null) {
+        window.clearTimeout(fleetRefreshDebounceTimerRef.current);
+      }
+      fleetRefreshDebounceTimerRef.current = window.setTimeout(() => {
+        fleetRefreshDebounceTimerRef.current = null;
+        executeRefreshFleetOnly();
+      }, delayMs);
+    },
+    [executeRefreshFleetOnly]
+  );
+
   const refreshData = executeRefreshData;
 
   useEffect(() => {
@@ -558,6 +667,10 @@ export function App() {
       if (refreshDebounceTimerRef.current !== null) {
         window.clearTimeout(refreshDebounceTimerRef.current);
         refreshDebounceTimerRef.current = null;
+      }
+      if (fleetRefreshDebounceTimerRef.current !== null) {
+        window.clearTimeout(fleetRefreshDebounceTimerRef.current);
+        fleetRefreshDebounceTimerRef.current = null;
       }
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('online', onWake);
@@ -587,8 +700,17 @@ export function App() {
       setServerUnreachable(false);
     });
 
-    es.addEventListener('fleet_update', () => {
-      scheduleRefreshData(450);
+    es.addEventListener('fleet_update', (ev) => {
+      let alarmsChanged = false;
+      try {
+        const payload = ev.data ? JSON.parse(ev.data) : null;
+        alarmsChanged = Boolean(payload?.alarmsChanged);
+      } catch {}
+      if (alarmsChanged) {
+        scheduleRefreshData(450);
+      } else {
+        scheduleRefreshFleetOnly(450);
+      }
     });
 
     es.addEventListener('alarm', (ev) => {
@@ -648,7 +770,7 @@ export function App() {
     });
 
     return () => es.close();
-  }, [user, scheduleRefreshData, triggerAlarmAlert, sseReconnectSeq]);
+  }, [user, scheduleRefreshData, scheduleRefreshFleetOnly, triggerAlarmAlert, sseReconnectSeq]);
 
   const handleLoginSuccess = (loggedInUser: AuthUser, mapConfig?: MapClientConfig) => {
     resetSessionData();
@@ -1085,35 +1207,62 @@ export function App() {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                setSoundEnabled((v) => {
-                  const next = !v;
-                  if (next) {
-                    previewAlarmSound('critical');
-                    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-                      Notification.requestPermission().catch(() => {});
+            <div className="inline-flex items-center rounded-lg border border-line bg-surface-subtle overflow-hidden">
+              <button
+                type="button"
+                onClick={() =>
+                  setSoundEnabled((v) => {
+                    const next = !v;
+                    if (next) {
+                      previewAlarmSound('critical');
+                      if (
+                        typeof window !== 'undefined' &&
+                        'Notification' in window &&
+                        Notification.permission === 'default'
+                      ) {
+                        Notification.requestPermission().catch(() => {});
+                      }
                     }
-                  }
-                  return next;
-                })
-              }
-              aria-label={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
-              aria-pressed={soundEnabled}
-              className={`p-2 rounded-lg border transition-colors cursor-pointer ${
-                soundEnabled
-                  ? 'bg-accent-soft border-accent-line text-accent hover:brightness-110'
-                  : 'bg-surface-subtle border-line text-ink-secondary hover:text-ink hover:border-line-strong'
-              }`}
-              title={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
-            >
-              {soundEnabled ? (
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <VolumeX className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
+                    return next;
+                  })
+                }
+                aria-label={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
+                aria-pressed={soundEnabled}
+                className={`p-2 transition-colors cursor-pointer ${
+                  soundEnabled
+                    ? 'bg-accent-soft text-accent hover:brightness-110'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+                title={soundEnabled ? 'Matikan suara alarm' : 'Aktifkan suara alarm'}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const order: AlertScope[] = ['high_plus', 'critical_only', 'all'];
+                  const next = order[(order.indexOf(alertScope) + 1) % order.length];
+                  setAlertScope(next);
+                  safeStorage.setItem('ms06_alert_scope', next);
+                  toast.info(`Filter Popup & Suara: ${ALERT_SCOPE_META[next].label}`, {
+                    description: ALERT_SCOPE_META[next].desc,
+                  });
+                }}
+                aria-label={`Filter popup dan suara alarm: ${ALERT_SCOPE_META[alertScope].label}. Klik untuk mengganti mode.`}
+                title={`${ALERT_SCOPE_META[alertScope].label} — ${ALERT_SCOPE_META[alertScope].desc} (klik untuk ganti)`}
+                className="inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-2 border-l border-line text-[10px] sm:text-[11px] font-bold text-ink-secondary hover:text-ink hover:bg-surface-elevated transition-colors cursor-pointer"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${ALERT_SCOPE_META[alertScope].dotClass}`}
+                  aria-hidden="true"
+                />
+                <span>{ALERT_SCOPE_META[alertScope].short}</span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -1372,8 +1521,22 @@ export function App() {
       <AlarmToastStack
         toasts={toasts}
         drawerOpen={Boolean(inspectedAlarm)}
-        onDismiss={(key) => setToasts((prev) => prev.filter((t) => t.key !== key))}
-        onDismissAll={() => setToasts([])}
+        overflowCount={suppressedBurstCount}
+        onDismiss={(key) =>
+          setToasts((prev) => {
+            const next = prev.filter((t) => t.key !== key);
+            if (next.length === 0) setSuppressedBurstCount(0);
+            return next;
+          })
+        }
+        onDismissAll={() => {
+          setToasts([]);
+          setSuppressedBurstCount(0);
+        }}
+        onViewFeed={() => {
+          setTab('live');
+          setSuppressedBurstCount(0);
+        }}
         onInspect={(alarm) => handleInspectAlarm(alarm, alarms)}
         onQuickAck={handleQuickStatus}
       />

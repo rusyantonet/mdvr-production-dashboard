@@ -4,6 +4,20 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.18.0] — 2026-12-25 (Kesiapan Skala 100+ Unit — Anti Alert Fatigue, Lightweight `fleet_update`, & Background Non-Blocking Full Reconcile)
+### Added & Improved
+- **Anti *Alert Fatigue* Control Room (`web/src/App.tsx`, `web/src/components/AlarmToastStack.tsx`, `web/src/utils/sound.ts`):**
+  - Menambahkan pemilih filter severity popup & suara persisten (`ms06_alert_scope`) tepat di samping tombol Speaker pada Header: **`Critical & High`** *(default)*, **`Hanya Critical`**, dan **`Semua Alarm`** (seluruh alarm tetap masuk Live Feed, KPI, & Reports).
+  - Menerapkan **Priority Queue 3 slot** (`critical > high > medium > low`, lalu terbaru) pada `AlarmToastStack` sehingga alarm **`CRITICAL` tidak pernah tergeser** oleh burst alarm `medium`/`low`, ditambah indikator pill `+N alarm lainnya di feed` yang mengarah ke Live Operations.
+  - Menambahkan **Audio Cooldown 4 detik** (`ALARM_SOUND_COOLDOWN_MS=4000`) dengan *severity priority override* agar suara alarm tidak terpotong-potong saat terjadi burst bersamaan, sementara alarm ber-severity lebih tinggi tetap dapat langsung menyela.
+- **Efisiensi Bandwidth Browser pada `fleet_update` (`web/src/App.tsx`, `server/productionBridge.js`):**
+  - Event SSE `fleet_update` rutin (update GPS/ACC/kecepatan tiap 15 detik dengan `alarmsChanged: false`) kini hanya memuat ulang `/api/fleet` + `/api/health` (~10 KB, hemat > 80% bandwidth browser), sementara alarm baru masuk secara incremental via SSE `event: alarm`, perubahan massal (driver/validasi/reconcile) lewat `alarm_updated { bulk: true }`, dan fallback penuh tetap berjalan tiap 60 detik / `visibilitychange` / `online`.
+- **Background Non-Blocking Full Reconcile 24 Jam (`server/productionBridge.js`, `tests/wave3PerformanceP2.test.js`):**
+  - Memindahkan full reconcile 24 jam berkala (`LIVE_FULL_RECONCILE_INTERVAL_MS`) ke `_scheduleBackgroundFullReconcile()` single-flight non-blocking agar siklus polling 15 detik tidak pernah tersendat di skala 100+ unit (initial login & Sync manual tetap blocking).
+- **Automated Tests:** Seluruh **89 / 89** skenario uji (`19` berkas uji) lulus serta frontend `tsc --noEmit && vite build` 0 error.
+
+---
+
 ## [2.17.2] — 2026-12-25 (Fix OpenStreetMap `403 Access Blocked` & Live Video Streaming MDVR 300 1080p HD / Edge WebCodecs)
 ### Changed
 - **Penyesuaian Severity Alarm ADAS (`server/ms06/eventCatalog.js`, `tests/ms06Client.test.js`):** Memindahkan `#648` (`FORWARD_COLLISION`), `#650` (`PEDESTRIAN_COLLISION`), dan `#653` (`TOO_CLOSE_VEHICLE_AHEAD`) dari severity `high` menjadi `medium` (kini `high` = 6 event: `#19`, `#655`, `#663`, `#670`, `#671`, `#672`; `medium` = 8 event).

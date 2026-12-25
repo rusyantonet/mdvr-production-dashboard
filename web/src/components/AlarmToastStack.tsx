@@ -21,8 +21,11 @@ interface AlarmToastStackProps {
   toasts: AlarmToastItem[];
   /** Saat AlarmDetailDrawer terbuka di sisi kanan, geser stack popup desktop ke kiri bawah agar tidak menutupi drawer */
   drawerOpen?: boolean;
+  /** Jumlah alarm tambahan yang tergeser dari antrean 3 slot saat terjadi burst */
+  overflowCount?: number;
   onDismiss: (key: string) => void;
   onDismissAll?: () => void;
+  onViewFeed?: () => void;
   onInspect: (alarm: AlarmRecord) => void;
   onQuickAck: (alarm: AlarmRecord, status: AlarmStatus) => void;
 }
@@ -32,8 +35,10 @@ interface AlarmToastStackProps {
 export function AlarmToastStack({
   toasts,
   drawerOpen = false,
+  overflowCount = 0,
   onDismiss,
   onDismissAll,
+  onViewFeed,
   onInspect,
   onQuickAck,
 }: AlarmToastStackProps) {
@@ -103,16 +108,28 @@ export function AlarmToastStack({
     <div
       className={`no-print fixed top-18 inset-x-3 ${desktopPositionClass} z-[60] flex flex-col gap-2.5 max-h-[75vh] overflow-y-auto`}
     >
-      {toasts.length >= 2 && onDismissAll && (
-        <div className={`flex ${drawerOpen ? 'justify-start' : 'justify-end'}`}>
-          <button
-            type="button"
-            onClick={onDismissAll}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface-elevated/95 backdrop-blur-md border border-line text-ink-secondary hover:text-ink hover:border-line-strong shadow-card transition-colors cursor-pointer"
-          >
-            <X className="w-3 h-3" aria-hidden="true" />
-            Tutup Semua ({toasts.length})
-          </button>
+      {(toasts.length >= 2 || overflowCount > 0) && (
+        <div className={`flex items-center gap-2 flex-wrap ${drawerOpen ? 'justify-start' : 'justify-end'}`}>
+          {overflowCount > 0 && (
+            <button
+              type="button"
+              onClick={onViewFeed}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-accent-soft border border-accent-line text-accent hover:brightness-110 shadow-card transition-colors cursor-pointer"
+              title="Lihat seluruh alarm terbaru di Live Operations Feed"
+            >
+              +{overflowCount} alarm lainnya di feed
+            </button>
+          )}
+          {toasts.length >= 2 && onDismissAll && (
+            <button
+              type="button"
+              onClick={onDismissAll}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface-elevated/95 backdrop-blur-md border border-line text-ink-secondary hover:text-ink hover:border-line-strong shadow-card transition-colors cursor-pointer"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+              Tutup Semua ({toasts.length})
+            </button>
+          )}
         </div>
       )}
       {toasts.map(({ key, alarm }) => {
