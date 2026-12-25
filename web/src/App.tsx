@@ -1371,7 +1371,9 @@ export function App() {
       {/* PERF-FE-02: Popup Alarm Toast terisolasi agar timer 1 detik tidak me-render ulang seluruh App */}
       <AlarmToastStack
         toasts={toasts}
+        drawerOpen={Boolean(inspectedAlarm)}
         onDismiss={(key) => setToasts((prev) => prev.filter((t) => t.key !== key))}
+        onDismissAll={() => setToasts([])}
         onInspect={(alarm) => handleInspectAlarm(alarm, alarms)}
         onQuickAck={handleQuickStatus}
       />

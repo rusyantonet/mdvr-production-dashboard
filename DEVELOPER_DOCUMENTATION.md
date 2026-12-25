@@ -1,6 +1,6 @@
 # MineSafeDrive — Fleet Safety & Fatigue Monitoring (Developer Handover Documentation)
 
-> **Versi Dokumen:** 2.17 (QA Gelombang 1–3 P0–P2 Selesai 38/38 + Penyembunyian Penuh Unit `ftpadmin`-Only + PWA Offline/CSP Hardening + Tiered **`Driver Name` Enrichment** di Setiap Alarm, Fleet, Tooltip Peta, Toast, Drawer, Reports, Webhook & CSV)  
+> **Versi Dokumen:** 2.17.2 (QA Gelombang 1–3 P0–P2 Selesai 38/38 + Penyembunyian Penuh Unit `ftpadmin`-Only + PWA Offline/CSP Hardening + Tiered **`Driver Name` Enrichment** + Fix OSM `Referrer-Policy` & Live Video MDVR 300 1080p HD / Edge WebCodecs SPS Parser + Matriks Polling & Sync Lengkap)  
 > **Brand / Aplikasi:** **MineSafeDrive** *(terhubung ke Meitrack MS06 Production)*  
 > **Direktori Proyek:** `mdvr-production-dashboard`  
 > **Repository Git:** `https://github.com/rusyantonet/mdvr-production-dashboard` (branch `main`, format hash `SHA-1`)  
@@ -274,10 +274,10 @@ mdvr-production-dashboard/
   3. **`BSD`** (Blind Spot Detection — kode `669–672`, dievaluasi **sebelum** rentang DMS `655–673` di `getAlarmCategory()`)
   4. **`OVERSPEED`** (Pelanggaran batas kecepatan — kode `19`)
 - Event non-safety / device event (ACC On/Off, Heartbeat, Low Battery, dll.) otomatis disaring di `syncNow()` dan `fetchAlarmsForRange()`.
-- **Pemetaan Severity Alarm (`getAlarmSeverity()` di `server/ms06Client.js`):**
+- **Pemetaan Severity Alarm (`getAlarmSeverity()` di `server/ms06/eventCatalog.js`):**
   - **`critical`:** `#657` (Fatigue L1), `#661` (Kamera Tertutup), `#662` (IR Terhalang), `#673` (Fatigue L2).
-  - **`high`:** `#19` (Overspeed), `#648` (FCW), `#650` (PCW), `#653` (HMW), `#655` (Telepon), `#663` (Sabuk Pengaman), `#670` (BSD Belakang), `#671` (BSD Kiri), `#672` (BSD Kanan).
-  - **`medium`:** `#651` (LDW Kiri), `#652` (LDW Kanan), `#658` (Menguap), `#659` (Distraksi), `#660` (Pengemudi Tidak di Posisi).
+  - **`high`:** `#19` (Overspeed), `#655` (Telepon), `#663` (Sabuk Pengaman), `#670` (BSD Belakang), `#671` (BSD Kiri), `#672` (BSD Kanan).
+  - **`medium`:** `#648` (FCW / Forward Collision), `#650` (PCW / Pedestrian Collision), `#651` (LDW Kiri), `#652` (LDW Kanan), `#653` (HMW / Too Close Vehicle Ahead), `#658` (Menguap), `#659` (Distraksi), `#660` (Pengemudi Tidak di Posisi).
   - **`low`:** `#647` (Face ID), `#656` (Merokok), `#669` (BSD Depan), serta kode fallback lainnya.
 - Penamaan event sudah dinormalisasi penuh termasuk koreksi `HARSH_BRAKING`, `FATIGUE_DRIVING`, `SPEED_RECOVERY`, dan `TOO_CLOSE_VEHICLE_AHEAD`.
 - **6 Kartu KPI Live Operations (`LiveOperationsView.tsx`) & Invarian Konsistensi:**
@@ -298,7 +298,7 @@ mdvr-production-dashboard/
   - **Validasi Massal (Bulk Validate):** `POST /api/alarms/bulk-validate` menggunakan concurrency pool 8 worker untuk memvalidasi banyak alarm sekaligus ke MS06.
 - **Sticky Validation Footer, Review Mode & Keyboard Shortcuts:** Di `AlarmDetailDrawer.tsx`, footer validasi selalu menempel di bawah layar saat meninjau foto/video; mendukung shortcut **`T`** (True Alarm), **`F`** (False Alarm), **`Alt + ←/→`** (pindah alarm), toggle **Auto-Next**, dan **`Esc`** untuk menutup, sambil mempertahankan nama operator yang sedang aktif.
 - **Alarm Popup Toast 60 Detik (Desktop & Mobile Resilient):**
-  - Pada **Desktop**, popup tampil di sudut kanan bawah (`md:bottom-5 md:right-5 md:w-96`) dengan countdown 60 detik yang **otomatis jeda (`PAUSE`)** saat kursor diarahkan ke atas toast.
+  - Pada **Desktop**, popup tampil di sudut kanan bawah (`md:bottom-5 md:right-5 md:w-96`) dengan countdown 60 detik (dihitung secara sinkron via `remainingMapRef` & `toastsRef` agar auto-dismiss tepat di `0s` tahan React 19 automatic batching) yang **otomatis jeda (`PAUSE`)** saat kursor diarahkan ke atas toast, serta **otomatis bergeser ke sudut kiri bawah (`md:bottom-5 md:left-5`)** saat `AlarmDetailDrawer` terbuka (`drawerOpen={Boolean(inspectedAlarm)}`) agar tidak pernah menutupi detail alarm maupun tombol validasi `True/False Alarm`, dilengkapi tombol cepat **Tutup Semua** saat muncul ≥ 2 popup.
   - Pada **Mobile**, popup tampil sebagai **banner penuh di bagian atas (`top-18 inset-x-3 z-[60]`)** tepat di bawah header (bebas tabrakan dengan bottom nav/address bar), disertai haptic vibration (`navigator.vibrate`) dan dukungan notifikasi sistem OS (`ServiceWorkerRegistration.showNotification` bila izin diberikan).
   - **Fallback Polling & Auto-Reconnect SSE:** Karena browser mobile/4G sering men-suspend koneksi `EventSource`, `refreshData()` (setiap 15 detik + instan saat event `visibilitychange` & `online`) mendeteksi alarm `open` baru (`<= 5 menit`) yang belum tercatat di `knownAlarmKeysRef` dan tetap memicu popup + suara secara deduplikatif, sekaligus me-reconnect SSE. Di sisi server (`server/index.js`), `/api/stream` mengirim `flushHeaders()`, padding awal 2 KB anti-buffering proxy/Cloudflare, dan heartbeat 10 detik.
 
@@ -508,6 +508,65 @@ flowchart LR
     N --> O["Bilinear Resample 256x256 RGBA\nEncode PNG + Simpan Cache Atomik"]
     O --> J
 ```
+
+### 5.5 Matriks Lengkap Polling Data, On-Demand Fetch & Jadwal Berkala
+
+Untuk menjaga beban server upstream MS06 tetap rendah sekaligus memastikan tampilan *Control Room* tetap realtime, MineSafeDrive membagi penarikan data menjadi **4 lapisan**: (1) Polling Backend BFF → MS06, (2) Query *On-Demand* untuk data historis/live video, (3) Stream & Fallback Refresh Browser → BFF, serta (4) Jadwal Maintenance Internal Server.
+
+#### A. Polling Backend BFF → Upstream MS06 (`server/productionBridge.js`)
+*Berjalan **1× per akun unik** yang sedang login (shared reference-counted `ProductionBridge` di `SessionManager`: 1 akun dibuka di 5 browser tetap hanya menjalankan 1 loop polling). Polling otomatis berhenti saat sesi terakhir akun tersebut logout/expired.*
+
+| No | Data yang Ditarik | Endpoint Upstream MS06 | Interval Default | Mode Eksekusi | Variabel `.env` / Lokasi Kode |
+|---|---|---|---|---|---|
+| **1** | **Status Online/Offline, Lokasi GPS, Kecepatan, ACC (`0x0200`), Jaringan/Sinyal, & Live Driver** | `POST /Location/GetAllLastLocations` *(Web API)* | **15 detik** | Blocking dalam siklus `syncNow()` | `POLL_INTERVAL_MS=15000` (`min: 5s, max: 5m`) · `server/productionBridge.js` |
+| **2** | **Alarm Safety Baru (Incremental)** *(DMS, ADAS, BSD, Overspeed — jendela mundur 15 menit terakhir)* | `GET /openapi/api/HistoryAlarm` *(OpenAPI + filter `AlarmTypes` koma literal)* | **15 detik** | Blocking dalam siklus `syncNow()` | `POLL_INTERVAL_MS=15000` + `LIVE_INCREMENTAL_WINDOW_MIN=15` (`5–120m`) |
+| **3** | **Prefetch Snapshot Foto Alarm Baru (< 5 menit)** *(mendeteksi upload FTP MDVR tertunda)* | `GET /openapi/api/Download?f=<imei>,<file>` | **15 detik** *(hanya bila ada alarm < 5m yang fotonya belum siap)* | Non-blocking background (`prefetchRecentSnapshots()`) | Dipicu di akhir `syncNow()` · `server/productionBridge.js` |
+| **4** | **Sinkronisasi Validasi 2 Arah (True/False dari MS06)** | `GET /Report/Alarm/Total` *(Web API, batch 30 IMEI + pagination)* | **60 detik** *(blocking saat login awal / Sync manual)* | Non-blocking background single-flight (`_scheduleBackgroundValidationSync`) | Hardcoded `60000 ms` · batch via `MS06_VALIDATION_IMEI_BATCH_SIZE=30` |
+| **5** | **Enrichment Driver Name Per-Alarm** *(akurat lintas Shift Siang/Malam)* | `GET /Alarm/GetAlarmListByImeis` → fallback `GET /Statistics/GetAlarms` | **60 detik** *(blocking saat login awal / Sync manual)* | Non-blocking background single-flight (`_scheduleBackgroundDriverSync`) | Hardcoded `60000 ms` · `server/productionBridge.js` |
+| **6** | **Pelengkap Data OpenAPI `LastLocation`** *(OBD stream / jumlah channel kamera)* | `GET /openapi/api/LastLocation` *(OpenAPI, paralel)* | **2 menit** *(atau instan bila Web API kosong)* | Paralel dalam `syncNow()` | `OPENAPI_LAST_LOC_INTERVAL_MS=120000` (`15s–10m`) |
+| **7** | **Daftar Unit (Tracker) & Hierarki Akun Pemilik** *(deteksi unit baru/terhapus/`ftpadmin`-only)* | `GET /openapi/api/Tracker` + `GET /User/GetSimpleUser` | **5 menit** *(atau instan saat klik Sync manual)* | Blocking saat jadwal jatuh tempo / `forceFull` | Hardcoded `300000 ms` · `MS06_IGNORED_OWNER_ACCOUNTS=ftpadmin` |
+| **8** | **Full Reconcile Alarm 24 Jam Penuh** *(menangkap alarm susulan blank spot > 15m atau revisi 24 jam)* | `GET /openapi/api/HistoryAlarm` *(window 24 jam penuh)* | **30 menit** *(atau instan saat login awal / Sync manual)* | Blocking dalam siklus `syncNow()` | `LIVE_FULL_RECONCILE_INTERVAL_MS=1800000` (`1m–6j`) |
+
+#### B. Data On-Demand (Tidak Di-Polling) & Perilaku Perubahan Data Lama (`> 24 Jam`) di MS06
+Data di bawah **tidak pernah ditarik berkala di background** — hanya dipanggil saat operator membuka menu/rentang tanggal terkait:
+
+| Modul / Endpoint | Cache yang Dipakai | Dampak Jika Data Lama (`> 24 Jam`) Diubah di MS06 |
+|---|---|---|
+| **Reports — Safety & Alarm Report** (`fetchAlarmsForRange`) | Cache RAM `queryCache` TTL **2 menit** (`QUERY_CACHE_TTL_MS=120000`) | **Otomatis ter-update (on-demand)** maksimal setelah 2 menit (menarik ulang `getHistoryAlarms`, validasi, dan `driverName` untuk rentang tanggal yang dibuka). |
+| **Reports — GeoFence Report** (`fetchGeofenceReportForRange`) | Cache RAM `geofenceQueryCache` TTL **2 menit** | **Otomatis ter-update (on-demand)** maksimal setelah 2 menit. |
+| **Reports — Tracking History** (`fetchHistoryTrack`) | Cache RAM `historyTrackCache` TTL **2 menit** | **Otomatis ter-update (on-demand)** setiap klik **Tampilkan Tracking** (maks. delay 2 menit). |
+| **Reports — Trip Report** (`fetchTripReportForRange`) | Cache RAM 2 menit + **Completed-Day SQLite Cache (`trip_daily_cache`, retensi 45 hari)** | **Pengecualian:** hari berjalan & hari lampau yang *belum pernah dibuka* menarik live dari MS06, namun hari lampau yang sudah selesai `> 15 menit` lewat `23:59:59` lokal dan **sudah tersimpan di `trip_daily_cache`** tidak menarik ulang dari MS06 kecuali baris tanggal terkait dihapus dari SQLite. |
+| **Live Video & Audio Streaming** (`WS /api/live-stream/ws`) | Shared upstream WS selama ada viewer (+ `LIVE_STREAM_GRACE_CLOSE_MS=2s`) | Murni *on-demand*; stream langsung ditutup ketika tidak ada viewer atau `ACC OFF`. |
+| **Media Foto / Video Alarm** (`/api/media/download`) | Cache disk lokal `cache/media/` (dikelola LRU pruner) | File yang sudah terunduh dilayani dari disk lokal hingga ter-evict oleh LRU pruner. |
+
+#### C. Polling & Stream Frontend (Browser) → Backend BFF (`web/src/`)
+*Seluruh mekanisme di browser hanya menghubungi BFF MineSafeDrive dan **tidak** memicu request langsung ke MS06.*
+
+| Mekanisme | Endpoint BFF | Interval / Pemicu | Lokasi Kode |
+|---|---|---|---|
+| **Realtime Push SSE** *(event `alarm`, `alarm_updated`, `fleet_update`)* | `GET /api/stream` | **Realtime (event-driven)** + heartbeat server **10 detik** | `web/src/App.tsx`, `server/routes/streamRoutes.js` |
+| **Fallback Refresh Dashboard** *(`/api/health`, `/api/fleet`, `/api/alarms`)* | REST BFF | **60 detik** saat SSE terhubung · **15 detik** saat SSE terputus | `web/src/App.tsx` |
+| **Wake-up Sync Mobile/Tab** | REST BFF + reconnect SSE | Event `visibilitychange` (tab/layar aktif) & `online` | `web/src/App.tsx` |
+| **Keepalive Live Video WS** *(saat kamera sedang ditonton)* | `WS /api/live-stream/ws` (`PING`) | **15 detik** | `web/src/components/streaming/useLiveStreamPlayer.ts` |
+
+#### D. Jadwal Maintenance Internal Server (Lokal — Tanpa Request ke MS06)
+| Tugas Internal | Interval | Variabel `.env` / Lokasi |
+|---|---|---|
+| **Session Cleanup** *(eviksi sesi expired/idle & hentikan bridge 0-ref)* | Berkala (`SessionManager.startCleanup()`) | `SESSION_TTL_MS=12j`, `SESSION_IDLE_TTL_MS=4j` · `server/sessionManager.js` |
+| **Login Shield Map Pruning** *(anti-OOM rate limiter)* | **60 detik** | `server/loginRateLimiter.js` |
+| **Pending Upload Cleanup** *(file chunk GeoTIFF menggantung)* | **5 menit** (TTL **30 menit**) | `CUSTOM_MAP_PENDING_TTL_MS=1800000` · `server/routes/customMapRoutes.js` |
+| **LRU Media Cache Pruner** *(pangkas `cache/media/` ke 90% kuota)* | **30 menit** | `MEDIA_CACHE_PRUNE_INTERVAL_MS=1800000`, `MEDIA_CACHE_MAX_MB=1024`, `MEDIA_CACHE_MAX_FILES=10000` |
+| **LRU GeoTIFF Tile Cache Pruner** *(pangkas `cache/map-tiles/`)* | **30 menit** | `CUSTOM_MAP_TILE_CACHE_MAX_MB=1024`, `CUSTOM_MAP_TILE_CACHE_MAX_FILES=25000` |
+| **SQLite Retention & WAL Checkpoint** *(prune `alarm_workflow` > 180h, `trip_daily_cache` > 45h, `PRAGMA wal_checkpoint(TRUNCATE)`)* | **Harian** | `WORKFLOW_RETENTION_DAYS=180`, `TRIP_DAILY_CACHE_RETENTION_DAYS=45` · `server/workflowDb.js` |
+
+#### E. Panduan Tuning Interval Polling di `.env`
+- **Ingin alarm susulan blank spot masuk lebih cepat (armada ≤ 50 unit):** naikkan window incremental ke 30 menit dan perkecil full reconcile ke 10 menit:
+  ```env
+  LIVE_INCREMENTAL_WINDOW_MIN=30
+  LIVE_FULL_RECONCILE_INTERVAL_MS=600000
+  ```
+- **Ingin mengurangi beban query MS06 pada armada besar (100+ unit):** pertahankan `LIVE_INCREMENTAL_WINDOW_MIN=15` dan perpanjang `LIVE_FULL_RECONCILE_INTERVAL_MS=3600000` (60 menit) serta `POLL_INTERVAL_MS=20000` atau `30000`.
+- Setiap perubahan `.env` diaktifkan dengan restart server lokal (`node server/index.js`) atau di Linux: `pm2 restart minesafedrive --update-env`.
 
 ---
 

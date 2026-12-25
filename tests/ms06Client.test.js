@@ -39,10 +39,10 @@ test('ms06Client: getAlarmSeverity maps all active safety alarms accurately', ()
   for (const code of [657, 661, 662, 673]) {
     assert.equal(getAlarmSeverity(code), 'critical', `code #${code} must be critical`);
   }
-  for (const code of [19, 648, 650, 653, 655, 663, 670, 671, 672]) {
+  for (const code of [19, 655, 663, 670, 671, 672]) {
     assert.equal(getAlarmSeverity(code), 'high', `code #${code} must be high`);
   }
-  for (const code of [651, 652, 658, 659, 660]) {
+  for (const code of [648, 650, 651, 652, 653, 658, 659, 660]) {
     assert.equal(getAlarmSeverity(code), 'medium', `code #${code} must be medium`);
   }
   for (const code of [647, 656, 669]) {

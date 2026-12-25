@@ -19,7 +19,10 @@ export interface AlarmToastItem {
 
 interface AlarmToastStackProps {
   toasts: AlarmToastItem[];
+  /** Saat AlarmDetailDrawer terbuka di sisi kanan, geser stack popup desktop ke kiri bawah agar tidak menutupi drawer */
+  drawerOpen?: boolean;
   onDismiss: (key: string) => void;
+  onDismissAll?: () => void;
   onInspect: (alarm: AlarmRecord) => void;
   onQuickAck: (alarm: AlarmRecord, status: AlarmStatus) => void;
 }
@@ -28,61 +31,90 @@ interface AlarmToastStackProps {
 // sehingga countdown popup alarm tidak pernah memicu re-render root App / ReportsView / Recharts.
 export function AlarmToastStack({
   toasts,
+  drawerOpen = false,
   onDismiss,
+  onDismissAll,
   onInspect,
   onQuickAck,
 }: AlarmToastStackProps) {
   const [remainingMap, setRemainingMap] = useState<Record<string, number>>({});
+  const remainingMapRef = useRef<Record<string, number>>({});
+  const toastsRef = useRef<AlarmToastItem[]>(toasts);
+  toastsRef.current = toasts;
   const [pausedKey, setPausedKey] = useState<string | null>(null);
   const pausedKeyRef = useRef<string | null>(null);
   pausedKeyRef.current = pausedKey;
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
-  // Sinkronkan entri baru / hapus entri yang sudah ditutup
+  // Sinkronkan entri baru / hapus entri yang sudah ditutup secara deterministik di ref & state
   useEffect(() => {
-    setRemainingMap((prev) => {
-      const next: Record<string, number> = {};
-      for (const t of toasts) {
-        next[t.key] = prev[t.key] !== undefined ? prev[t.key] : TOAST_TTL_MS;
-      }
-      return next;
-    });
+    const prev = remainingMapRef.current;
+    const next: Record<string, number> = {};
+    for (const t of toasts) {
+      next[t.key] = prev[t.key] !== undefined ? prev[t.key] : TOAST_TTL_MS;
+    }
+    remainingMapRef.current = next;
+    setRemainingMap(next);
   }, [toasts]);
 
-  // Timer 1 detik HANYA aktif bila ada toast tampil
+  // Timer 1 detik HANYA aktif bila ada toast tampil.
+  // Hitung countdown & daftar expired secara sinkron di luar React state updater
+  // agar React 19 automatic batching tidak pernah melewatkan onDismiss().
+  const hasToasts = toasts.length > 0;
   useEffect(() => {
-    if (toasts.length === 0) return;
+    if (!hasToasts) return;
     const timer = window.setInterval(() => {
+      const prev = remainingMapRef.current;
+      const next: Record<string, number> = {};
       const expired: string[] = [];
-      setRemainingMap((prev) => {
-        const next: Record<string, number> = {};
-        const paused = pausedKeyRef.current;
-        for (const key of Object.keys(prev)) {
-          if (key === paused) {
-            next[key] = prev[key];
+      const paused = pausedKeyRef.current;
+
+      for (const t of toastsRef.current) {
+        const cur = prev[t.key] !== undefined ? prev[t.key] : TOAST_TTL_MS;
+        if (t.key === paused) {
+          next[t.key] = cur;
+        } else {
+          const rem = cur - 1000;
+          if (rem <= 0) {
+            expired.push(t.key);
           } else {
-            const rem = prev[key] - 1000;
-            if (rem <= 0) {
-              expired.push(key);
-            } else {
-              next[key] = rem;
-            }
+            next[t.key] = rem;
           }
         }
-        return next;
-      });
+      }
+
+      remainingMapRef.current = next;
+      setRemainingMap(next);
       for (const k of expired) {
         onDismissRef.current(k);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [toasts.length]);
+  }, [hasToasts]);
 
   if (toasts.length === 0) return null;
 
+  const desktopPositionClass = drawerOpen
+    ? 'md:top-auto md:bottom-5 md:left-5 md:right-auto md:w-80 lg:w-96'
+    : 'md:top-auto md:left-auto md:bottom-5 md:right-5 md:w-96';
+
   return (
-    <div className="no-print fixed top-18 inset-x-3 md:top-auto md:left-auto md:bottom-5 md:right-5 z-[60] flex flex-col gap-2.5 md:w-96 max-h-[75vh] overflow-y-auto">
+    <div
+      className={`no-print fixed top-18 inset-x-3 ${desktopPositionClass} z-[60] flex flex-col gap-2.5 max-h-[75vh] overflow-y-auto`}
+    >
+      {toasts.length >= 2 && onDismissAll && (
+        <div className={`flex ${drawerOpen ? 'justify-start' : 'justify-end'}`}>
+          <button
+            type="button"
+            onClick={onDismissAll}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface-elevated/95 backdrop-blur-md border border-line text-ink-secondary hover:text-ink hover:border-line-strong shadow-card transition-colors cursor-pointer"
+          >
+            <X className="w-3 h-3" aria-hidden="true" />
+            Tutup Semua ({toasts.length})
+          </button>
+        </div>
+      )}
       {toasts.map(({ key, alarm }) => {
         const remainingMs = remainingMap[key] ?? TOAST_TTL_MS;
         const remainSec = Math.ceil(Math.max(0, remainingMs) / 1000);

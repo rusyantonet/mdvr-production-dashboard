@@ -61,8 +61,8 @@ Semua nilai di bawah berlaku seragam di seluruh halaman (**Live Operations**, **
 | Severity | Kode Event |
 |---|---|
 | **`critical`** (4) | `657` (Fatigue L1), `673` (Fatigue L2), `661` (Camera Covered), `662` (IR Block) |
-| **`high`** (9) | `19` (Speeding), `648` (FCW), `650` (PCW), `653` (HMW), `655` (Phone Call), `663` (Seatbelt), `670` (BSD Behind), `671` (BSD Left), `672` (BSD Right) |
-| **`medium`** (5) | `651` (LDW Left), `652` (LDW Right), `658` (Yawning), `659` (Distracted Driving), `660` (Driver Off Position) |
+| **`high`** (6) | `19` (Speeding), `655` (Phone Call), `663` (Seatbelt), `670` (BSD Behind), `671` (BSD Left), `672` (BSD Right) |
+| **`medium`** (8) | `648` (FCW / Forward Collision), `650` (PCW / Pedestrian Collision), `651` (LDW Left), `652` (LDW Right), `653` (HMW / Too Close Vehicle Ahead), `658` (Yawning), `659` (Distracted Driving), `660` (Driver Off Position) |
 | **`low`** (3 + fallback) | `647` (Face ID), `656` (Smoking), `669` (BSD Front), serta kode fallback lain dalam kategori aktif |
 
 ### 2.3 Status Online, Status ACC, Jaringan & Kekuatan Sinyal

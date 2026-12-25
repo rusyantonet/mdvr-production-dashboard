@@ -5,6 +5,9 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 ---
 
 ## [2.17.2] — 2026-12-25 (Fix OpenStreetMap `403 Access Blocked` & Live Video Streaming MDVR 300 1080p HD / Edge WebCodecs)
+### Changed
+- **Penyesuaian Severity Alarm ADAS (`server/ms06/eventCatalog.js`, `tests/ms06Client.test.js`):** Memindahkan `#648` (`FORWARD_COLLISION`), `#650` (`PEDESTRIAN_COLLISION`), dan `#653` (`TOO_CLOSE_VEHICLE_AHEAD`) dari severity `high` menjadi `medium` (kini `high` = 6 event: `#19`, `#655`, `#663`, `#670`, `#671`, `#672`; `medium` = 8 event).
+
 ### Fixed
 - **OpenStreetMap Tile `403 Access Blocked` (`server/httpUtils.js`, `web/index.html`, `web/src/components/FleetMap.tsx`, `web/src/components/reports/HistoryPlaybackMap.tsx`, `tests/securityHardeningP0.test.js`):**
   - Mengubah header `Referrer-Policy` khusus respons HTML SPA (`isHtml: true`) menjadi `strict-origin-when-cross-origin` (tetap `no-referrer` untuk endpoint API/JSON) serta menambahkan `<meta name="referrer" content="strict-origin-when-cross-origin" />` dan opsi `referrerPolicy: 'strict-origin-when-cross-origin'` pada layer tile OSM di `FleetMap` dan `HistoryPlaybackMap` agar server `tile.openstreetmap.org` menerima origin `Referer` sesuai kebijakan tile usage.
@@ -13,6 +16,9 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
   - Memfilter string codec invalid `.L0` dari MS06 (`hvc1.1.68080.L0`), memprioritaskan profil HEVC Level 4.1 (`hev1.1.6.L123.B0`, `hvc1.1.6.L123.B0`) sebelum `L93`, mempertahankan `ctx.drawImage(frame, 0, 0, w, h)` 5-argumen agar tidak salah skala antara `visibleRect` dan `displayWidth`, serta menambahkan *safety net* auto-reconfigure bila `codedWidth > displayWidth`.
   - Memperbaiki sizing viewport `<canvas>` (`absolute inset-0 w-full h-full object-contain` + `key={streamResetKey}`), menambahkan `shrink-0` pada Header/Toolbar/Footer `LiveVideoModal.tsx` agar footer resolusi/FPS/bitrate selalu terlihat, serta menampilkan resolusi stream pada footer `StreamTileCard.tsx`.
   - Di `server/liveStreamManager.js`, segera menutup sesi sibling SD/HD yang idle di *grace timer* saat beralih kualitas, mengosongkan cache GOP ketika paket config SPS/PPS/VPS berubah, dan hanya mengirim `SWITCH_BITRATE=0` saat memilih HD (aman terhadap *quirk* MDVR 300 yang selalu melaporkan `bitrate: 1` pada `VIDEO_MIME`).
+- **Popup Notifikasi Alarm Tidak Menutupi `AlarmDetailDrawer` & Fix Auto-Dismiss Timer (`web/src/components/AlarmToastStack.tsx`, `web/src/App.tsx`):**
+  - Saat `AlarmDetailDrawer` sedang terbuka di sisi kanan layar desktop, `AlarmToastStack` otomatis bergeser ke sudut kiri bawah (`md:bottom-5 md:left-5`) sehingga tidak pernah menimpa detail alarm maupun tombol validasi `True/False Alarm` (banner mobile `top-18 inset-x-3 z-[60]` tetap terjaga), ditambah tombol cepat **Tutup Semua** saat ≥ 2 notifikasi tampil bersamaan.
+  - Memperbaiki bug React 19 automatic batching pada `AlarmToastStack` yang sebelumnya mengumpulkan `expired` di dalam callback `setRemainingMap(prev => ...)` sehingga `onDismiss()` tidak pernah terpanggil saat countdown habis (0 detik) dan popup macet di `60s`. Kini countdown & `expired` dihitung secara sinkron memakai `remainingMapRef` & `toastsRef` di luar state updater.
 - **Automated Tests:** Seluruh **88 / 88** skenario uji (`19` berkas uji) lulus serta frontend `tsc --noEmit && vite build` 0 error.
 
 ---

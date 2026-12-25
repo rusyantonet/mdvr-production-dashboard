@@ -65,8 +65,8 @@ Seluruh implementasi wajib menegakkan aturan berikut tanpa pengecualian:
    - Setiap sesi login terisolasi penuh untuk daftar unit, alarm, media MDVR (`403` jika IMEI bukan milik sesi aktif), dan custom GeoTIFF (`user_id = session.userId`).
 10. **Pemetaan Resmi Severity Alarm (`getAlarmSeverity()` — 21 Alarm Aktif):**
    - **`critical` (4):** `#657` (`FATIGUE_LEVEL1`), `#661` (`CAMERA_COVERED`), `#662` (`IR_BLOCK`), `#673` (`FATIGUE_LEVEL2`).
-   - **`high` (9):** `#19` (`SPEEDING`), `#648` (`FORWARD_COLLISION`), `#650` (`PEDESTRIAN_COLLISION`), `#653` (`TOO_CLOSE_VEHICLE_AHEAD`), `#655` (`PHONE_CALL`), `#663` (`SEATBELT_NOT_BUCKLED`), `#670` (`BSD_BEHIND`), `#671` (`BSD_LEFT`), `#672` (`BSD_RIGHT`).
-   - **`medium` (5):** `#651` (`LANE_DEPARTURE_LEFT`), `#652` (`LANE_DEPARTURE_RIGHT`), `#658` (`YAWNING`), `#659` (`DISTRACTED_DRIVING`), `#660` (`DRIVER_OFF_POSITION`).
+   - **`high` (6):** `#19` (`SPEEDING`), `#655` (`PHONE_CALL`), `#663` (`SEATBELT_NOT_BUCKLED`), `#670` (`BSD_BEHIND`), `#671` (`BSD_LEFT`), `#672` (`BSD_RIGHT`).
+   - **`medium` (8):** `#648` (`FORWARD_COLLISION`), `#650` (`PEDESTRIAN_COLLISION`), `#651` (`LANE_DEPARTURE_LEFT`), `#652` (`LANE_DEPARTURE_RIGHT`), `#653` (`TOO_CLOSE_VEHICLE_AHEAD`), `#658` (`YAWNING`), `#659` (`DISTRACTED_DRIVING`), `#660` (`DRIVER_OFF_POSITION`).
    - **`low` (3 + fallback):** `#647` (`FACE_ID_ALARM`), `#656` (`SMOKING`), `#669` (`BSD_FRONT`), serta kode fallback lain di rentang kategori aktif.
 
 ---
