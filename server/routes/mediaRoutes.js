@@ -27,9 +27,33 @@ function isWithinDirectory(targetPath, rootDir) {
   return resolvedTarget.startsWith(resolvedRoot + path.sep);
 }
 
-function createMediaRoutes({ mediaCacheDir, mediaTranscoder, sessionActionRateLimiter = null, logger }) {
+function createMediaRoutes({
+  mediaCacheDir,
+  mediaTranscoder,
+  sessionActionRateLimiter = null,
+  maxConcurrentUpstreamDownloads = 4,
+  logger,
+}) {
   // PERF-BE-02: Single-flight lock Map per "imei:file" mencegah download paralel ganda & file korup
   const inFlightDownloads = new Map();
+  // QA-04: Batasi unduhan upstream paralel ke MS06 (mencegah burst 24 thumbnail HTTP/2 memicu ETIMEDOUT)
+  const maxUpstreamConcurrent = Math.max(1, Number(maxConcurrentUpstreamDownloads) || 4);
+  let activeUpstreamDownloads = 0;
+  const upstreamWaitQueue = [];
+
+  async function withUpstreamDownloadSlot(fn) {
+    if (activeUpstreamDownloads >= maxUpstreamConcurrent) {
+      await new Promise((resolve) => upstreamWaitQueue.push(resolve));
+    }
+    activeUpstreamDownloads += 1;
+    try {
+      return await fn();
+    } finally {
+      activeUpstreamDownloads -= 1;
+      const next = upstreamWaitQueue.shift();
+      if (next) next();
+    }
+  }
 
   async function ensureMediaCached({ bridge, imei, file, ext, isImage, deviceCacheDir, cachedRawPath }) {
     const cacheKey = `${imei}:${file}`;
@@ -37,7 +61,7 @@ function createMediaRoutes({ mediaCacheDir, mediaTranscoder, sessionActionRateLi
       return inFlightDownloads.get(cacheKey);
     }
 
-    const job = (async () => {
+    const job = withUpstreamDownloadSlot(async () => {
       await fsp.mkdir(deviceCacheDir, { recursive: true });
       const tmpPath = path.resolve(
         deviceCacheDir,
@@ -89,9 +113,10 @@ function createMediaRoutes({ mediaCacheDir, mediaTranscoder, sessionActionRateLi
         } catch {}
         throw err;
       }
-    })().finally(() => {
-      inFlightDownloads.delete(cacheKey);
-    });
+    })
+      .finally(() => {
+        inFlightDownloads.delete(cacheKey);
+      });
 
     inFlightDownloads.set(cacheKey, job);
     return job;

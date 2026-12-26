@@ -252,9 +252,6 @@ export function WebhookSettingsModal({
               <h3 className="text-sm font-bold text-ink truncate">
                 Outbound Webhook Alert · Akun <span className="text-accent">{userId}</span>
               </h3>
-              <p className="text-[11px] text-ink-secondary">
-                Kirim JSON alarm real-time ke n8n / Make / Webhook Custom (lalu teruskan ke WAHA / WhatsApp)
-              </p>
             </div>
           </div>
           <button
@@ -342,9 +339,6 @@ export function WebhookSettingsModal({
                   <div className="text-xs font-bold text-ink">
                     Aktifkan Pengiriman Outbound Webhook
                   </div>
-                  <div className="text-[11px] text-ink-secondary mt-0.5">
-                    Otomatis mengirim HTTP POST JSON ke URL tujuan setiap alarm baru yang lolos filter di bawah ini.
-                  </div>
                 </div>
                 <input
                   type="checkbox"
@@ -371,7 +365,7 @@ export function WebhookSettingsModal({
                   className="w-full px-3 py-2 rounded-control text-xs font-mono bg-surface-subtle border border-line text-ink placeholder:text-ink-muted focus:border-accent-line"
                 />
                 <p className="text-[11px] text-ink-muted">
-                  Mendukung HTTPS publik maupun URL n8n lokal (mis. <code className="font-mono">http://127.0.0.1:5678/webhook/...</code>).
+                  Mendukung HTTPS publik maupun URL lokal (mis. <code className="font-mono">http://127.0.0.1:5678/webhook/...</code>).
                 </p>
               </div>
 
@@ -390,7 +384,7 @@ export function WebhookSettingsModal({
                     />
                     <div>
                       <div className="text-xs font-bold text-critical">Critical Alarm</div>
-                      <div className="text-[10px] text-ink-muted">Fatigue, microsleep, collision, dsb.</div>
+                      <div className="text-[10px] text-ink-muted">Fatigue, Cam Covered, IR Block.</div>
                     </div>
                   </label>
 
@@ -402,8 +396,8 @@ export function WebhookSettingsModal({
                       className="mt-0.5 rounded accent-sky-600 cursor-pointer"
                     />
                     <div>
-                      <div className="text-xs font-bold text-accent">Overspeed (#19)</div>
-                      <div className="text-[10px] text-ink-muted">Semua pelanggaran batas kecepatan</div>
+                      <div className="text-xs font-bold text-accent">Overspeed</div>
+                      <div className="text-[10px] text-ink-muted">Semua event Overspeed</div>
                     </div>
                   </label>
 
@@ -416,7 +410,7 @@ export function WebhookSettingsModal({
                     />
                     <div>
                       <div className="text-xs font-bold text-warning">Fatigue Escalation</div>
-                      <div className="text-[10px] text-ink-muted">#657/#673 ≥ 2x dalam 30 menit</div>
+                      <div className="text-[10px] text-ink-muted">Fatigue ≥ 2x dalam 30 menit</div>
                     </div>
                   </label>
                 </div>
@@ -434,7 +428,7 @@ export function WebhookSettingsModal({
                   <div>
                     <div className="text-xs font-bold text-ink">Sertakan Foto Snapshot (Base64)</div>
                     <div className="text-[10px] text-ink-muted mt-0.5">
-                      Menunggu maks. 8 detik agar foto siap, lalu melampirkan <code className="font-mono">media.snapshotBase64</code> siap pakai untuk WAHA <code className="font-mono">/api/sendImage</code>.
+                      Menunggu maks. 8 detik agar foto siap, lalu melampirkan <code className="font-mono">media.snapshotBase64</code> siap pakai untuk WhatsApp <code className="font-mono">/api/sendImage</code>.
                     </div>
                   </div>
                 </label>
@@ -516,7 +510,7 @@ export function WebhookSettingsModal({
                       Custom HTTP Headers (Opsional)
                     </div>
                     <div className="text-[10px] text-ink-muted">
-                      Cocok untuk Header Auth di n8n / Make (mis. <code className="font-mono">X-Webhook-Token</code> atau <code className="font-mono">Authorization</code>).
+                      Header Auth di n8n / Make (mis. <code className="font-mono">X-Webhook-Token</code> atau <code className="font-mono">Authorization</code>).
                     </div>
                   </div>
                   <button
@@ -576,7 +570,7 @@ export function WebhookSettingsModal({
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <Code2 className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                    Lihat Contoh Payload JSON (n8n → WAHA)
+                    Lihat Payload JSON (n8n → WAHA)
                   </span>
                   <span className="text-[11px] text-accent">
                     {showSample ? 'Sembunyikan' : 'Tampilkan'}

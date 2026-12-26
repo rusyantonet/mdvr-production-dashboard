@@ -2,6 +2,7 @@ export type RangePreset = 'today' | '24h' | 'custom';
 
 export const MAX_REPORT_RANGE_DAYS = 31;
 export const MAX_HISTORY_TRACK_HOURS = 24;
+export const MAX_MULTIMEDIA_HOURS = 24;
 const MAX_REPORT_RANGE_MS = MAX_REPORT_RANGE_DAYS * 24 * 3600 * 1000 + 60 * 1000;
 
 export interface ChartTheme {

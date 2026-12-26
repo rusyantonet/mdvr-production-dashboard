@@ -3089,6 +3089,408 @@ class Ms06Client {
       truncated,
     };
   }
+
+  // Ambil daftar file DVR Multimedia (Video streamType=0 & Image streamType=4) dari MS06 Web API (POST /Movie/GetMovieList)
+  async getDvrFiles({
+    trackerSssid,
+    beginDate,
+    endDate,
+    channels = [1, 2, 3, 4],
+    timeoutMs = 45000,
+    maxRetries = 2,
+  }) {
+    const cleanSssid = String(trackerSssid || '').trim();
+    if (!cleanSssid) {
+      throw new Error('MS06_DVR_FILES_MISSING_SSSID');
+    }
+    const safeChannels =
+      Array.isArray(channels) && channels.length > 0
+        ? channels.map((c) => Number(c)).filter((c) => Number.isInteger(c) && c >= 1 && c <= 16)
+        : [1, 2, 3, 4];
+    const safeMaxRetries = Math.max(0, Math.min(4, Number(maxRetries) ?? 2));
+    const startTimeStr = formatMs06LocalPlus8Space(beginDate);
+    const endTimeStr = formatMs06LocalPlus8Space(endDate);
+
+    // Pecah rentang lintas tengah malam (mis. preset "24 Jam") menjadi maksimal 2 jendela satu-hari lokal (+8)
+    // karena folder FTP MS06 terindeks per tanggal kalender (YYYY-MM-DD)
+    const startDay = startTimeStr.slice(0, 10);
+    const endDay = endTimeStr.slice(0, 10);
+    const dayWindows =
+      startDay === endDay
+        ? [{ startStr: startTimeStr, endStr: endTimeStr }]
+        : [
+            { startStr: startTimeStr, endStr: `${startDay} 23:59:59` },
+            { startStr: `${endDay} 00:00:00`, endStr: endTimeStr },
+          ];
+
+    const fetchWindowStream = async (win, streamType) => {
+      const fields = [
+        ['sssid', cleanSssid],
+        ['isFtp', 'true'],
+        ['startTime', win.startStr],
+        ['endTime', win.endStr],
+        ...safeChannels.map((ch) => ['ch', String(ch)]),
+        ['beginIndex', '0'],
+        ['pageSize', '-1'],
+        ['streamType', String(streamType)],
+        ['bitStream', '0'],
+        ['recordType', '0'],
+        ['getPageCount', 'true'],
+        ['waittime', '60'],
+      ];
+      const form = buildMultipartFormData(fields);
+
+      let lastErr = null;
+      for (let attempt = 0; attempt <= safeMaxRetries; attempt += 1) {
+        try {
+          const result = await this._authedWebRequest(
+            () => ({
+              url: `${this.baseUrl}/Movie/GetMovieList`,
+              method: 'POST',
+              headers: {
+                'X-Sssid': cleanSssid,
+                'Content-Type': form.contentType,
+                'Content-Length': String(form.body.length),
+              },
+              body: form.body,
+              timeoutMs,
+            }),
+            { nonJsonTag: 'MS06_DVR_FILES_NON_JSON' }
+          );
+          if (result.status !== 200) {
+            const detail =
+              result.json?.errorMessage ||
+              result.json?.message ||
+              result.json?.title ||
+              (result.json?.errors ? JSON.stringify(result.json.errors) : '');
+            const httpErr = new Error(
+              `MS06_DVR_FILES_FAILED (HTTP ${result.status}, streamType=${streamType}${detail ? `: ${detail}` : ''})`
+            );
+            if (result.status === 429 || result.status >= 500) {
+              httpErr.code = 'ETIMEDOUT';
+            }
+            throw httpErr;
+          }
+          // Pada HTTP 200 dengan state:false & value kosong/null (tidak ada file pada tanggal tsb), kembalikan []
+          return Array.isArray(result.json?.value) ? result.json.value : [];
+        } catch (err) {
+          lastErr = err;
+          if (attempt < safeMaxRetries && isTransientTransportError(err)) {
+            const delayMs = 400 * (attempt + 1) + Math.floor(Math.random() * 150);
+            await new Promise((r) => setTimeout(r, delayMs));
+            continue;
+          }
+          break;
+        }
+      }
+
+      if (isTransientTransportError(lastErr)) {
+        const gwErr = new Error(
+          'Koneksi ke server data multimedia sedang timeout (ETIMEDOUT). Silakan coba muat ulang beberapa saat lagi.'
+        );
+        gwErr.statusCode = 504;
+        gwErr.code = lastErr?.code || 'UPSTREAM_TIMEOUT';
+        gwErr.cause = lastErr;
+        throw gwErr;
+      }
+      throw lastErr;
+    };
+
+    const tasks = [];
+    for (const win of dayWindows) {
+      tasks.push({ win, streamType: 0 });
+      tasks.push({ win, streamType: 4 });
+    }
+    const results = await runWithConcurrency(tasks, 2, (t) =>
+      fetchWindowStream(t.win, t.streamType).then((items) => ({
+        streamType: t.streamType,
+        items,
+      }))
+    );
+
+    const videoItems = [];
+    const imageItems = [];
+    for (const r of results) {
+      if (r.streamType === 0) videoItems.push(...r.items);
+      else imageItems.push(...r.items);
+    }
+
+    return { videoItems, imageItems };
+  }
+}
+
+function parseFileSizeToBytes(sizeStr, fileLen = 0) {
+  const numericLen = Number(fileLen);
+  if (Number.isFinite(numericLen) && numericLen > 0) {
+    return Math.round(numericLen);
+  }
+  const raw = String(sizeStr || '').trim();
+  if (!raw) return 0;
+  const m = raw.match(/^([\d.,]+)\s*(B|KB|K|MB|M|GB|G)?$/i);
+  if (!m) return 0;
+  const val = parseFloat(m[1].replace(/,/g, ''));
+  if (!Number.isFinite(val) || val < 0) return 0;
+  const unit = (m[2] || 'B').toUpperCase();
+  if (unit === 'GB' || unit === 'G') return Math.round(val * 1024 * 1024 * 1024);
+  if (unit === 'MB' || unit === 'M') return Math.round(val * 1024 * 1024);
+  if (unit === 'KB' || unit === 'K') return Math.round(val * 1024);
+  return Math.round(val);
+}
+
+function formatBytesLabel(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${Math.max(0, Math.round(n))} B`;
+}
+
+function extractDvrFileName(rawPath) {
+  const s = String(rawPath || '').trim();
+  if (!s) return '';
+  // Tangani path Windows (D:\MS06\Upload\...) maupun POSIX (/)
+  const parts = s.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : '';
+}
+
+function normalizeDvrEvent(alarmId, alarmType, fileName = '', color = '') {
+  const rawType = String(alarmType || '').trim();
+  let code = Number(alarmId);
+  if (!Number.isFinite(code) || code <= 0) {
+    code = null;
+    const eMatch = rawType.match(/^E(\d+)$/i);
+    if (eMatch) {
+      code = Number(eMatch[1]);
+    } else {
+      const fMatch =
+        String(fileName).match(/_E(\d+)[_.-]/i) ||
+        String(fileName).match(/_(\d+)_\d+_\d+_\d+_ALARM\./i);
+      if (fMatch) {
+        const parsed = Number(fMatch[1]);
+        if (Number.isFinite(parsed) && parsed > 0) code = parsed;
+      }
+    }
+  }
+
+  const isFaceFile =
+    code === 647 || /^face/i.test(rawType) || /_face[_.-]/i.test(String(fileName));
+
+  let category = 'OTHER';
+  let isSafetyAlarm = false;
+  if (isFaceFile) {
+    category = 'FACE';
+  } else if (code !== null) {
+    const safetyCat = getAlarmCategory(code);
+    if (isAllowedAlarmCategory(safetyCat)) {
+      category = safetyCat;
+      isSafetyAlarm = true;
+    }
+  }
+
+  let eventLabel = '';
+  if (code === 647) {
+    eventLabel = 'Face Recognition';
+  } else if (code !== null && EVENT_NAMES[code]) {
+    eventLabel = EVENT_NAMES[code]
+      .replace(/_/g, ' ')
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  } else if (/^face$/i.test(rawType) || /_face_error\./i.test(String(fileName))) {
+    eventLabel = /_face_error\./i.test(String(fileName))
+      ? 'Face Check (Unmatched)'
+      : 'Face Recognition';
+  } else if (rawType && !/^(-1|0|normal|e\d+)$/i.test(rawType)) {
+    eventLabel = rawType;
+  } else if (code !== null) {
+    eventLabel = `Event #${code}`;
+  } else {
+    eventLabel = 'Normal Recording';
+  }
+
+  const isAlarm =
+    code !== null ||
+    isFaceFile ||
+    /_ALARM\./i.test(String(fileName)) ||
+    String(color || '').toLowerCase() === 'red' ||
+    (rawType !== '' && !/^(-1|0|normal)$/i.test(rawType));
+
+  if (!isAlarm && category === 'OTHER') {
+    category = 'NORMAL';
+  }
+
+  return {
+    eventCode: code,
+    eventLabel,
+    category,
+    isSafetyAlarm,
+    recordType: isAlarm ? 'alarm' : 'normal',
+  };
+}
+
+function parseDvrFilesPayload(videoItems = [], imageItems = [], { imei = '', trackerName = '' } = {}) {
+  const seen = new Set();
+  const files = [];
+
+  const pushItem = (raw, forcedMediaType) => {
+    if (!raw || typeof raw !== 'object') return;
+    const fileName = extractDvrFileName(raw.file_path || raw.fileName || raw.movieName || '');
+    if (!fileName) return;
+    const dedupKey = fileName.toLowerCase();
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+
+    const dotIdx = fileName.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? fileName.slice(dotIdx).toLowerCase() : '';
+    const isImage =
+      forcedMediaType === 'image' ||
+      Number(raw.stream_type) === 4 ||
+      ext === '.jpg' ||
+      ext === '.jpeg' ||
+      ext === '.png';
+    const mediaType = isImage ? 'image' : 'video';
+
+    const itemImei = String(raw.imei || imei || '').trim();
+    const itemName = String(raw.tracker_name || trackerName || '').trim() || `MDVR-${itemImei.slice(-4)}`;
+    let channel = Number(raw.ch);
+    if (!Number.isFinite(channel) || channel <= 0) {
+      const chMatch =
+        String(raw.channel || '').match(/(\d+)/) || fileName.match(/(?:^|_)CH(\d+)/i);
+      channel = chMatch ? Number(chMatch[1]) : 1;
+    }
+    const channelLabel = String(raw.channel || `CH${channel}`).trim() || `CH${channel}`;
+    const startTime = String(raw.start_time || '').trim();
+    const endTime = String(raw.end_time || startTime).trim();
+    const occurredMs = parseMs06Plus8ToMs(startTime);
+    const occurredAt = occurredMs ? new Date(occurredMs).toISOString() : '';
+    const duration = isImage ? '00:00:00' : String(raw.duration || '00:00:00').trim() || '00:00:00';
+    const durationSec = isImage ? 0 : parseHmsToSeconds(duration);
+    const fileSizeBytes = parseFileSizeToBytes(raw.file_size, raw.file_len);
+    const fileSizeLabel = String(raw.file_size || '').trim() || formatBytesLabel(fileSizeBytes);
+    const ev = normalizeDvrEvent(raw.alarm_id, raw.alarm_type, fileName, raw.color);
+
+    const latNum = raw.latitude !== null && raw.latitude !== undefined ? Number(raw.latitude) : null;
+    const lngNum = raw.longitude !== null && raw.longitude !== undefined ? Number(raw.longitude) : null;
+    const hasCoords =
+      latNum !== null &&
+      lngNum !== null &&
+      Number.isFinite(latNum) &&
+      Number.isFinite(lngNum) &&
+      (Math.abs(latNum) > 0.0001 || Math.abs(lngNum) > 0.0001);
+
+    const encImei = encodeURIComponent(itemImei);
+    const encFile = encodeURIComponent(fileName);
+    const mediaUrl = `/api/media/download?imei=${encImei}&file=${encFile}`;
+    const playableUrl = isImage ? mediaUrl : `${mediaUrl}&playable=1`;
+    const downloadUrl = `${mediaUrl}&download=1`;
+
+    files.push({
+      id: `${mediaType}_${fileName}`,
+      imei: itemImei,
+      trackerName: itemName,
+      mediaType,
+      fileName,
+      channel,
+      channelLabel,
+      startTime,
+      endTime,
+      occurredAt,
+      duration,
+      durationSec,
+      fileSizeBytes,
+      fileSizeLabel,
+      eventCode: ev.eventCode,
+      eventLabel: ev.eventLabel,
+      category: ev.category,
+      isSafetyAlarm: ev.isSafetyAlarm,
+      recordType: ev.recordType,
+      bitStream: Number(raw.bit_stream ?? 0),
+      latitude: hasCoords ? latNum : null,
+      longitude: hasCoords ? lngNum : null,
+      mediaUrl,
+      playableUrl,
+      downloadUrl,
+    });
+  };
+
+  for (const item of Array.isArray(videoItems) ? videoItems : []) {
+    pushItem(item, 'video');
+  }
+  for (const item of Array.isArray(imageItems) ? imageItems : []) {
+    pushItem(item, 'image');
+  }
+
+  files.sort((a, b) => {
+    const cmp = b.startTime.localeCompare(a.startTime);
+    if (cmp !== 0) return cmp;
+    if (a.mediaType !== b.mediaType) return a.mediaType === 'video' ? -1 : 1;
+    return a.fileName.localeCompare(b.fileName);
+  });
+
+  let videoCount = 0;
+  let imageCount = 0;
+  let alarmCount = 0;
+  let normalCount = 0;
+  let safetyAlarmCount = 0;
+  let totalSizeBytes = 0;
+  let videoSizeBytes = 0;
+  let imageSizeBytes = 0;
+  let totalVideoDurationSec = 0;
+  const channelMap = new Map();
+
+  for (const f of files) {
+    totalSizeBytes += f.fileSizeBytes;
+    if (f.mediaType === 'video') {
+      videoCount += 1;
+      videoSizeBytes += f.fileSizeBytes;
+      totalVideoDurationSec += f.durationSec;
+    } else {
+      imageCount += 1;
+      imageSizeBytes += f.fileSizeBytes;
+    }
+    if (f.recordType === 'alarm') alarmCount += 1;
+    else normalCount += 1;
+    if (f.isSafetyAlarm) safetyAlarmCount += 1;
+
+    let chStat = channelMap.get(f.channel);
+    if (!chStat) {
+      chStat = {
+        channel: f.channel,
+        channelLabel: f.channelLabel,
+        total: 0,
+        videoCount: 0,
+        imageCount: 0,
+        sizeBytes: 0,
+      };
+      channelMap.set(f.channel, chStat);
+    }
+    chStat.total += 1;
+    if (f.mediaType === 'video') chStat.videoCount += 1;
+    else chStat.imageCount += 1;
+    chStat.sizeBytes += f.fileSizeBytes;
+  }
+
+  const channels = Array.from(channelMap.values()).sort((a, b) => a.channel - b.channel);
+
+  return {
+    summary: {
+      totalFiles: files.length,
+      videoCount,
+      imageCount,
+      alarmCount,
+      normalCount,
+      safetyAlarmCount,
+      totalSizeBytes,
+      totalSizeLabel: formatBytesLabel(totalSizeBytes),
+      videoSizeBytes,
+      videoSizeLabel: formatBytesLabel(videoSizeBytes),
+      imageSizeBytes,
+      imageSizeLabel: formatBytesLabel(imageSizeBytes),
+      totalVideoDurationSec,
+      totalVideoDuration: formatSecondsToHms(totalVideoDurationSec),
+      channels,
+    },
+    files,
+  };
 }
 
 module.exports = {
@@ -3119,6 +3521,11 @@ module.exports = {
   buildMultipartFormData,
   simplifyHistoryTrackPoints,
   parseHistoryTrackPayload,
+  parseFileSizeToBytes,
+  formatBytesLabel,
+  extractDvrFileName,
+  normalizeDvrEvent,
+  parseDvrFilesPayload,
   normalizeDriverName,
   extractDriverMeta,
   parseAlarmDriverRecord,

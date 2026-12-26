@@ -3,6 +3,7 @@ import {
   Bell,
   ChevronDown,
   ChevronRight,
+  Clock,
   LogOut,
   Moon,
   Sun,
@@ -11,7 +12,9 @@ import {
   VolumeX,
   Webhook,
 } from 'lucide-react';
+import type { ShiftSettings } from '../types';
 import { InlineButtonLoader } from './AppLoader';
+import { formatTimezoneShort } from './ShiftSettingsModal';
 
 export type AlertScope = 'high_plus' | 'critical_only' | 'all';
 
@@ -47,10 +50,12 @@ interface HeaderAccountMenuProps {
   alertScope: AlertScope;
   darkMode: boolean;
   webhookActive: boolean;
+  shiftSettings: ShiftSettings | null;
   loggingOut: boolean;
   onToggleSound: () => void;
   onChangeAlertScope: (scope: AlertScope) => void;
   onSetDarkMode: (dark: boolean) => void;
+  onOpenShiftSettings: () => void;
   onOpenWebhook: () => void;
   onLogout: () => void;
 }
@@ -61,13 +66,18 @@ export function HeaderAccountMenu({
   alertScope,
   darkMode,
   webhookActive,
+  shiftSettings,
   loggingOut,
   onToggleSound,
   onChangeAlertScope,
   onSetDarkMode,
+  onOpenShiftSettings,
   onOpenWebhook,
   onLogout,
 }: HeaderAccountMenuProps) {
+  const shiftBadgeLabel = shiftSettings
+    ? `${String(shiftSettings.shiftDayStartHour).padStart(2, '0')}–${String(shiftSettings.shiftNightStartHour).padStart(2, '0')} ${formatTimezoneShort(shiftSettings.timezoneOffsetHours)}`
+    : '06–18 WITA';
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -225,8 +235,43 @@ export function HeaderAccountMenu({
               </div>
             </div>
 
-            {/* Bagian 3: Outbound Webhook */}
-            <div className="pt-3 border-t border-line">
+            {/* Bagian 3: Pengaturan Akun (Shift & Outbound Webhook) */}
+            <div className="pt-3 border-t border-line space-y-2">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenShiftSettings();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-control bg-surface-subtle hover:bg-surface border border-line hover:border-accent-line transition-colors cursor-pointer text-left"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                      shiftSettings?.isCustom
+                        ? 'bg-accent-soft border-accent-line text-accent'
+                        : 'bg-surface border-line text-ink-secondary'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  </div>
+                  <div className="text-xs font-bold text-ink truncate">Konfigurasi Shift</div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tabular-nums border ${
+                      shiftSettings?.isCustom
+                        ? 'bg-accent-soft border-accent-line text-accent'
+                        : 'bg-surface border-line text-ink-muted'
+                    }`}
+                  >
+                    {shiftBadgeLabel}
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                </div>
+              </button>
+
               <button
                 type="button"
                 role="menuitem"

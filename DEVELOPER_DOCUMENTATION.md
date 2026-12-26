@@ -132,14 +132,14 @@ mdvr-production-dashboard/
 │   ├── sessionManager.js         # Manajemen sesi multi-account (cookie ms06_sid, shared ref-counted ProductionBridge per userId)
 │   ├── loginRateLimiter.js       # Multi-layer Anti-DDoS & Anti-Brute-Force Shield khusus POST /api/auth/login
 │   ├── liveStreamManager.js      # Zero-transcode WebSocket Live Streaming proxy, single-flight stream sharing, GOP replay, auto-stop & compat MJPEG fallback
-│   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow, custom_maps, & trip_daily_cache
+│   ├── workflowDb.js             # Wrapper SQLite untuk tabel alarm_workflow, custom_maps, trip_daily_cache, account_webhooks, webhook_delivery_logs, & account_shift_settings
 │   ├── customMapEngine.js        # Parser GeoTIFF, reproyeksi UTM/WGS84, YCbCr->RGB, 1-bit mask, PNG encoder & LRU Tile Cache Pruner
 │   ├── mediaCachePruner.js       # Production Async LRU Media Cache Pruner (fs.promises, max MB/file watermark 90%, menggantikan [DEV ONLY] cleanup)
 │   └── routes/
 │       ├── authRoutes.js         # /api/auth/me, /api/auth/login (with LoginRateLimiter), /api/auth/logout
 │       ├── alarmRoutes.js        # /api/health (+ diagnostics), /api/sync, /api/fleet, /api/alarms*, bulk ACK & bulk/single validate
-│       ├── reportRoutes.js       # /api/reports/summary, /export.csv, /trips*, /geofence* (In/Out Area + CSV)
-│       ├── mediaRoutes.js        # /api/media/download (proxy cache + MediaTranscoder + Range streaming)
+│       ├── reportRoutes.js       # /api/reports/summary, /export.csv, /trips*, /geofence*, /history-track*, /multimedia* (DVR Files Video & Image + CSV), & /api/settings/shift (GET/PUT/DELETE per akun)
+│       ├── mediaRoutes.js        # /api/media/download (proxy cache + MediaTranscoder + Range streaming + semaphore maks. 4 unduhan upstream paralel)
 │       ├── customMapRoutes.js    # /api/custom-maps* (CRUD, 8 MB chunked upload, XYZ PNG tiles)
 │       ├── streamRoutes.js       # /api/stream (SSE realtime + flushHeaders + 2 KB padding + 10s heartbeat)
 │       └── liveStreamRoutes.js   # /api/live-stream/ws (WS upgrade + auth/403/ACC ON 409), /api/live-stream/mjpeg (compat fallback), /api/live-stream/status
@@ -149,7 +149,9 @@ mdvr-production-dashboard/
 │   ├── reportsEngine.test.js     # Unit test fatigue escalation, shift/daily/speed analytics, & white-label CSV export
 │   ├── loginRateLimiter.test.js  # Unit test Real-IP, burst 429, concurrency cap, & progressive lockout (IP + account)
 │   ├── sessionManager.test.js    # Unit test shared ref-counted bridge per akun & security invariant verifikasi password
+│   ├── shiftSettings.test.js     # Unit & HTTP integration test konfigurasi shift per akun (SQLite isolasi multi-akun, wrap-around, /api/settings/shift & /api/reports/summary)
 │   ├── mediaTranscoder.test.js   # Unit test maxConcurrent ceiling & single-flight deduplication
+│   ├── multimediaReport.test.js  # Unit & HTTP integration test Multimedia Report (DVR Files Video & Image, strip path Windows, max 1 hari/24 jam, & CSV)
 │   ├── customMapEngine.test.js   # Unit test LRU Tile Cache Pruner
 │   ├── logger.test.js            # Unit test redaksi field sensitif, X-Request-Id, & format JSON/level filter
 │   ├── historyRangeGuardrails.test.js # Unit test auto-chunking <= 6 hari, max 31 hari, in-flight dedup, & cap RAM queryCache
@@ -183,7 +185,8 @@ mdvr-production-dashboard/
         │   └── vehicleMarkerIcon.ts # Shared SVG marker mobil tampak atas (top-down car berotasi 360° mengikuti heading) untuk FleetMap & HistoryPlaybackMap
         └── components/
             ├── ErrorBoundary.tsx         # React Error Boundary (root & per-tab fallback UI MineSafeDrive anti white-screen)
-            ├── HeaderAccountMenu.tsx     # Popover menu akun & preferensi compact pada Header (nama akun, filter popup & suara 3-mode, tema gelap/terang, Outbound Webhook, & Keluar)
+            ├── HeaderAccountMenu.tsx     # Popover menu akun & preferensi compact pada Header (nama akun, filter popup & suara 3-mode, tema gelap/terang, Konfigurasi Shift, Outbound Webhook, & Keluar)
+            ├── ShiftSettingsModal.tsx    # Modal konfigurasi Zona Waktu (WIB/WITA/WIT) & Jam Shift Siang/Malam per akun + pratinjau visual 24 jam & tombol Reset Default (portal SelectDropdown dinaikkan ke z-[120])
             ├── AppLoader.tsx             # Reusable loader (AppLoader, InlineButtonLoader, FullScreenLoader via Portal tanpa kotak pembatas)
             ├── BrandPendulumLoader.tsx   # Animasi HTML5 Canvas 3-DOF Triple Pendulum berlogo MineSafeDrive (740x740 1:1 HiDPI)
             ├── LoginPage.tsx             # Split-screen terpisah & proporsional (lg:items-stretch) dengan logo MineSafeDrive (tanpa mengekspos URL server upstream) + tombol Install PWA
@@ -225,6 +228,7 @@ mdvr-production-dashboard/
             │   ├── GeofenceReportCard.tsx       # Sub-tab GeoFence Report (4 KPI, BarChart aktivitas per area, tabel Unit x Area sortable, riwayat Masuk/Keluar + Google Maps, Export CSV)
             │   ├── HistoryPlaybackMap.tsx       # Peta Leaflet Route Playback (multi-layer Custom GeoTIFF, polyline zona kecepatan/solid, marker Start/End/Stop/Alarm, kendaraan terotasi)
             │   ├── TrackingHistoryCard.tsx      # Sub-tab Tracking History (explicit load via tombol "Tampilkan Tracking", maks. 24 jam: 5 KPI rute, kontrol playback 1x-16x + scrubber, telemetri ACC ON/OFF, grafik profil kecepatan sinkron, daftar Stop & Alarm Safety)
+            │   ├── MultimediaReportCard.tsx     # Sub-tab Multimedia (DVR Files Video & Image, explicit load via tombol "Tampilkan Multimedia", maks. 1 hari / 24 jam per unit: 4 KPI, filter Tipe/Channel/Kategori/pencarian, Galeri Grid ↔ Tabel Daftar, Lightbox + Video Player auto-transcode, & Export CSV)
             │   └── AlarmDetailTableCard.tsx     # Tabel detail alarm terpaginasi + link Google Maps + tombol Unduh CSV
             └── FleetView.tsx             # Tabel status detail seluruh armada dengan SignalBars & Jaringan / Signal resmi MS06
 ```
@@ -333,7 +337,7 @@ mdvr-production-dashboard/
 - **Filter Multi-Dimensi Tersinkron Penuh:** Filter Unit (`imei`), Kategori, Jenis Event (`eventCode`), Severity, Status Validasi, dan Status Lokal (`status`) seluruhnya ikut diteruskan ke `/api/reports/summary`, `/api/alarms`, dan `/api/reports/export.csv`.
 - **Isolasi Blocking Load vs Silent SSE Refresh:** `ReportsView.tsx` memisahkan `activeBlockingCount` (aksi eksplisit user seperti preset, filter, **Terapkan**, **Refresh**) dan `activeSilentCount` (refresh latar belakang dari SSE popup alarm) plus `requestSeqRef` anti-race-condition, sehingga popup alarm tidak pernah memicu loading screen ataupun mengganggu/menggagalkan aksi klik user.
 - **KPI Validasi & AI Accuracy:** Total Alarm, Open/Handled Rate (`handledRatePct: null` saat 0 alarm agar tidak menyesatkan), True vs False Alarm, Akurasi AI (`True / (True + False)`).
-- **Analitik Jam Rawan DMS & Shift Siang vs Malam:** Menggunakan zona waktu operasional WITA (`UTC+8`, `TIMEZONE_OFFSET_HOURS=8`), Shift Siang `06:00–18:00`, Shift Malam `18:00–06:00` *(catatan terminologi: bagian ini menggunakan istilah **DMS**, tidak mencampur istilah "Fatigue/Kantuk" dengan "DMS")*.
+- **Analitik Jam Rawan DMS & Shift Siang vs Malam (Konfigurasi Per Akun):** Default menggunakan zona waktu operasional WITA (`UTC+8`, `TIMEZONE_OFFSET_HOURS=8`), Shift Siang `06:00–18:00`, Shift Malam `18:00–06:00`. Setiap akun login dapat mengkustomisasi **Zona Waktu (`WIB`/`WITA`/`WIT`)** dan **Jam Mulai Shift Siang / Shift Malam** secara mandiri melalui menu akun **`[👤 userId ▾]` → Konfigurasi Shift** (`ShiftSettingsModal.tsx` → `PUT/DELETE /api/settings/shift`, tersimpan terisolasi di tabel SQLite `account_shift_settings`). Perubahan langsung memperbarui grafik **Analitik Jam Rawan DMS & Perbandingan Shift** serta shortcut tombol *Shift Siang* / *Shift Malam* di `DateTimeRangePicker.tsx` *(catatan terminologi: bagian ini menggunakan istilah **DMS**, tidak mencampur istilah "Fatigue/Kantuk" dengan "DMS")*.
 - **Tren Agregat Alarm Harian** (Recharts `LineChart` — catatan teknis Recharts v2: `<Line>` harus menjadi direct child dari `<LineChart>`, jangan dibungkus React Fragment `<>...</>`).
 - **Average Speed Armada & Deteksi Overspeed** (Recharts `ComposedChart` mode *Tren Harian* sebagai tampilan default & *Per Unit* dengan highlight unit/hari yang mengalami overspeed; periode historis tanpa data kecepatan mengembalikan `maxSpeedKmh: 0`). Seluruh grafik Recharts (`ChartTheme` di `reportUtils.ts`) menggunakan explicit `fill` pada `<Bar>` ber-`<Cell>`, `fillOpacity`, `labelStyle`, `legendStyle`, dan `cursorFill` dark-mode-aware agar label Tooltip & Legend selalu terbaca jelas di mode gelap maupun terang.
 - **Safety Scorecard Armada** per unit (ditempatkan tepat setelah *Average Speed Armada & Deteksi Overspeed*, sehingga di tampilan web maupun hasil Export PDF seluruh grafik berada di atas dan daftar lengkap unit Safety Scorecard berada di bagian akhir laporan).
@@ -662,7 +666,10 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `POST` | `/api/alarms/item/:alarmKey/validate` | Validasi 2 arah True/False Alarm ke MS06 + update lokal |
 | `POST` | `/api/alarms/bulk-acknowledge` | Acknowledge massal alarm berstatus `open` |
 | `POST` | `/api/alarms/bulk-validate` | Validasi massal True/False Alarm ke MS06 (8-worker pool) |
-| `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (mendukung filter `from`, `to`, `owner`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` & maks. 31 hari → `400`) |
+| `GET` | `/api/reports/summary` | Ringkasan analitik lengkap (otomatis memakai jadwal shift & zona waktu per akun dari `account_shift_settings` dengan fallback `.env`; mendukung filter `from`, `to`, `owner`, `imei`, `category`, `eventCode`, `severity`, `validation`, `status`; validasi `from > to` & maks. 31 hari → `400`) |
+| `GET` | `/api/settings/shift` | Ambil konfigurasi Zona Waktu (`timezoneOffsetHours`) & jam mulai Shift Siang / Shift Malam milik akun aktif (fallback ke default `.env` dengan `isCustom: false`) |
+| `PUT` | `/api/settings/shift` | Simpan konfigurasi Zona Waktu (`-12..14`) & jam mulai Shift Siang / Shift Malam (`0..23`, tidak boleh sama) secara terisolasi per akun di `account_shift_settings` (dilindungi CSRF) |
+| `DELETE` | `/api/settings/shift` | Hapus override shift kustom akun aktif dan kembalikan ke default server (`.env`) |
 | `GET` | `/api/reports/export.csv` | Unduh laporan alarm terfilter dalam format CSV (termasuk kolom `Akun Pemilik` & `Jaringan / Signal` resmi MS06) |
 | `GET` | `/api/reports/trips` | Trip Report resmi armada (`summary` & `byDevice`, termasuk **Parking Time** = `Durasi Periode − Driving Duration`, **Utilisasi %**, & penyertaan unit 0-trip yang `Online` atau `lastSeenAt` dalam periode) dengan filter `from`, `to`, `owner`, `imei`, IMEI batching, SQLite Completed-Day cache, auto-chunking (maks. 31 hari), & cache terbatas |
 | `GET` | `/api/reports/trips/export.csv` | Unduh Trip Report per unit (termasuk kolom `Parking Time` & `Utilization (%)`) dalam format CSV white-label (`minesafedrive-trip-report-*.csv`) |
@@ -670,6 +677,8 @@ Semua endpoint selain `/api/auth/*` wajib menyertakan cookie sesi `ms06_sid` (ji
 | `GET` | `/api/reports/geofence/export.csv` | Unduh riwayat masuk/keluar GeoFence terfilter dalam format CSV white-label (`minesafedrive-geofence-report-*.csv`) |
 | `GET` | `/api/reports/history-track` | Tracking History (GPS Route Playback) per unit (`?imei=&from=&to=`, batas rentang ketat **maks. 24 jam**, kepemilikan IMEI `403`, pagination `endIndex + 1`, pin alarm safety ketat 4 kategori, & cache terbatas) |
 | `GET` | `/api/reports/history-track/export.csv` | Unduh titik Tracking History unit dalam format CSV white-label (`minesafedrive-tracking-history-<unit>-<date>.csv`) |
+| `GET` | `/api/reports/multimedia` | Multimedia Report (DVR Files Video & Image dari `POST /Movie/GetMovieList` header `X-Sssid` + `streamType=0` & `4`, auto-split lintas tengah malam per tanggal kalender) per unit (`?imei=&from=&to=`, batas rentang ketat **maks. 1 hari / 24 jam**, kepemilikan IMEI `403`, pemotongan path internal Windows, & cache terbatas) |
+| `GET` | `/api/reports/multimedia/export.csv` | Unduh daftar metadata file DVR Multimedia terfilter dalam format CSV white-label (`minesafedrive-multimedia-<unit>-<date>.csv`) |
 | `GET` | `/api/media/download` | Proxy & cache foto/video MDVR (`?imei=...&file=...&playable=1&download=1`), proteksi `403` lintas akun |
 | `GET` | `/api/custom-maps` | Daftar seluruh layer GeoTIFF milik akun aktif |
 | `POST` | `/api/custom-maps/upload/init` | Inisiasi chunked upload GeoTIFF (mengembalikan `uploadId` & `chunkSize`) |
@@ -853,7 +862,7 @@ cloudflared tunnel --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:4
 # Jalankan seluruh unit & integration test backend (tanpa dependency eksternal)
 npm test
 ```
-Suite di folder `tests/` mencakup **19 berkas uji (91 skenario PASS)**: klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, status ACC (`0x0200`), & login transport retry (`ms06Client.test.js`), Fatigue Escalation, analitik laporan & CSV formula neutralization (`reportsEngine.test.js`), Anti-DDoS Login Shield & `TRUSTED_PROXIES` (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), zero-transcode Live Video/Audio proxy, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429, guard `ACC ON` `409 Conflict`, multi-channel 16-stream/akun, CA pinning port `34011`, immediate sibling eviction SD↔HD & `/api/live-stream/status` (`liveStreamManager.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun, deduplikasi, & pengecualian akun teknis `ftpadmin` (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/Parking Time/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), Tracking History route playback paralel 24 jam (`historyTracking.test.js`), Generic Outbound Webhook HMAC/SSRF/retry (`webhookNotifier.test.js`), QA Wave 1 P0 Security Hardening & HTML `Referrer-Policy` (`securityHardeningP0.test.js`), QA Wave 2 P1 Auth/Session/Architecture/SW (`wave2ReliabilityP1.test.js`), QA Wave 3 P2 Performance/API/SQLite/Catalog (`wave3PerformanceP2.test.js`), serta HTTP `X-Request-Id`, `/healthz` & scoped `/api/health` diagnostics (`httpIntegration.test.js`).
+Suite di folder `tests/` mencakup **21 berkas uji (100 skenario PASS)**: klasifikasi 4 kategori, BSD/DMS precedence, severity mapping, status ACC (`0x0200`), & login transport retry (`ms06Client.test.js`), Fatigue Escalation, analitik laporan & CSV formula neutralization (`reportsEngine.test.js`), Anti-DDoS Login Shield & `TRUSTED_PROXIES` (`loginRateLimiter.test.js`), shared ref-counted `SessionManager` & password security invariant (`sessionManager.test.js`), konfigurasi shift operasional per akun (`shiftSettings.test.js`), concurrency & single-flight `MediaTranscoder` (`mediaTranscoder.test.js`), Multimedia Report DVR Files Video & Image serta limiter concurrency unduhan media upstream (`multimediaReport.test.js`), zero-transcode Live Video/Audio proxy, `SWITCH_BITRATE`/`SWITCH_AUDIO`, single-flight sharing, GOP replay, guardrail 429, guard `ACC ON` `409 Conflict`, multi-channel 16-stream/akun, CA pinning port `34011`, immediate sibling eviction SD↔HD & `/api/live-stream/status` (`liveStreamManager.test.js`), LRU tile cache pruner (`customMapEngine.test.js`), redaksi `Logger` (`logger.test.js`), auto-chunking > 7 hari & guardrail 31 hari (`historyRangeGuardrails.test.js`), hierarki pemilik akun, deduplikasi, & pengecualian akun teknis `ftpadmin` (`accountHierarchy.test.js`), Trip Report parser/multi-chunk/Parking Time/SQLite cache/CSV (`tripReport.test.js`), GeoFence In/Out Area parser/multi-chunk/areaName filter/CSV (`geofenceReport.test.js`), Tracking History route playback paralel 24 jam (`historyTracking.test.js`), Generic Outbound Webhook HMAC/SSRF/retry (`webhookNotifier.test.js`), QA Wave 1 P0 Security Hardening & HTML `Referrer-Policy` (`securityHardeningP0.test.js`), QA Wave 2 P1 Auth/Session/Architecture/SW (`wave2ReliabilityP1.test.js`), QA Wave 3 P2 Performance/API/SQLite/Catalog (`wave3PerformanceP2.test.js`), serta HTTP `X-Request-Id`, `/healthz` & scoped `/api/health` diagnostics (`httpIntegration.test.js`).
 
 ---
 

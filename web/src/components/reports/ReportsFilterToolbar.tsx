@@ -3,6 +3,7 @@ import {
   Building2,
   Calendar,
   FileSpreadsheet,
+  Film,
   Filter,
   MapPinned,
   Navigation,
@@ -30,6 +31,7 @@ import { DateTimeRangePicker } from '../DateTimeRangePicker';
 import { SelectDropdown, type SelectOption } from '../SelectDropdown';
 import {
   MAX_HISTORY_TRACK_HOURS,
+  MAX_MULTIMEDIA_HOURS,
   MAX_REPORT_RANGE_DAYS,
   type RangePreset,
 } from './reportUtils';
@@ -72,7 +74,7 @@ const STATUS_OPTIONS: SelectOption[] = [
   { value: 'resolved', label: 'RESOLVED', dotClass: 'bg-emerald-500' },
 ];
 
-export type ReportSubTab = 'safety' | 'trip' | 'geofence' | 'history';
+export type ReportSubTab = 'safety' | 'trip' | 'geofence' | 'history' | 'multimedia';
 
 interface ReportsFilterToolbarProps {
   reportTab: ReportSubTab;
@@ -99,10 +101,15 @@ interface ReportsFilterToolbarProps {
   exportUrl: string;
   historyHasLoaded?: boolean;
   historyNeedsLoad?: boolean;
+  multimediaHasLoaded?: boolean;
+  multimediaNeedsLoad?: boolean;
+  shiftDayStartHour?: number;
+  shiftNightStartHour?: number;
   onSelectPreset: (next: RangePreset) => void;
   onApplyCustomRange: (nextFrom: string, nextTo: string) => void;
   onRefresh: () => void;
   onLoadHistoryTrack?: () => void;
+  onLoadMultimedia?: () => void;
   onOwnerChange: (next: string) => void;
   onImeiChange: (next: string) => void;
   onAreaNameChange: (next: string) => void;
@@ -139,10 +146,15 @@ export function ReportsFilterToolbar({
   exportUrl,
   historyHasLoaded = false,
   historyNeedsLoad = false,
+  multimediaHasLoaded = false,
+  multimediaNeedsLoad = false,
+  shiftDayStartHour = 6,
+  shiftNightStartHour = 18,
   onSelectPreset,
   onApplyCustomRange,
   onRefresh,
   onLoadHistoryTrack,
+  onLoadMultimedia,
   onOwnerChange,
   onImeiChange,
   onAreaNameChange,
@@ -190,7 +202,7 @@ export function ReportsFilterToolbar({
       {
         value: '',
         label:
-          reportTab === 'history'
+          reportTab === 'history' || reportTab === 'multimedia'
             ? `Pilih Unit (${devices.length})`
             : `Semua Unit (${devices.length})`,
       },
@@ -298,6 +310,20 @@ export function ReportsFilterToolbar({
             <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
             Tracking History
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={reportTab === 'multimedia'}
+            onClick={() => onReportTabChange('multimedia')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+              reportTab === 'multimedia'
+                ? 'bg-surface-elevated text-amber-600 dark:text-amber-400 shadow-card border border-line/70'
+                : 'text-ink-secondary hover:text-ink border border-transparent'
+            }`}
+          >
+            <Film className="w-3.5 h-3.5" aria-hidden="true" />
+            Multimedia
+          </button>
         </div>
 
         <div className="text-[11px] text-ink-secondary">
@@ -307,7 +333,9 @@ export function ReportsFilterToolbar({
               ? 'Ringkasan perjalanan armada: trip count, mileage (km), durasi & kecepatan'
               : reportTab === 'geofence'
                 ? 'Riwayat armada masuk & keluar area GeoFence beserta durasi tinggal (dwell time)'
-                : `Pemutaran ulang rute GPS unit (playback), titik berhenti & alarm safety (maks. ${MAX_HISTORY_TRACK_HOURS} jam)`}
+                : reportTab === 'multimedia'
+                  ? `Galeri & laporan DVR Files (Video & Image) per unit (maks. 1 hari / ${MAX_MULTIMEDIA_HOURS} jam)`
+                  : `Pemutaran ulang rute GPS unit (playback), titik berhenti & alarm safety (maks. ${MAX_HISTORY_TRACK_HOURS} jam)`}
         </div>
       </div>
 
@@ -359,6 +387,28 @@ export function ReportsFilterToolbar({
               )}
               {!historyHasLoaded || historyNeedsLoad ? 'Tampilkan Tracking' : 'Muat Ulang Tracking'}
             </button>
+          ) : reportTab === 'multimedia' ? (
+            <button
+              type="button"
+              onClick={onLoadMultimedia}
+              disabled={!imei || blockingLoading}
+              aria-busy={blockingLoading}
+              title={!imei ? 'Pilih satu unit terlebih dahulu' : 'Muat daftar DVR Video & Image'}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                !multimediaHasLoaded || multimediaNeedsLoad
+                  ? 'bg-accent-solid hover:bg-accent-hover text-white shadow-card'
+                  : 'bg-surface-subtle hover:border-line-strong text-ink border border-line'
+              }`}
+            >
+              {blockingLoading ? (
+                <AppLoader variant="orbit" size="xs" color="#ffffff" />
+              ) : (
+                <Film className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {!multimediaHasLoaded || multimediaNeedsLoad
+                ? 'Tampilkan Multimedia'
+                : 'Muat Ulang Multimedia'}
+            </button>
           ) : (
             <button
               type="button"
@@ -375,11 +425,16 @@ export function ReportsFilterToolbar({
               Refresh
             </button>
           )}
-          {reportTab === 'history' && !historyHasLoaded ? (
+          {(reportTab === 'history' && !historyHasLoaded) ||
+          (reportTab === 'multimedia' && !multimediaHasLoaded) ? (
             <button
               type="button"
               disabled
-              title="Muat Tracking History terlebih dahulu untuk mengekspor CSV"
+              title={
+                reportTab === 'multimedia'
+                  ? 'Muat Multimedia terlebih dahulu untuk mengekspor CSV'
+                  : 'Muat Tracking History terlebih dahulu untuk mengekspor CSV'
+              }
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/40 text-white/80 cursor-not-allowed"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
@@ -523,7 +578,9 @@ export function ReportsFilterToolbar({
               (maks.{' '}
               {reportTab === 'history'
                 ? `${MAX_HISTORY_TRACK_HOURS} jam`
-                : `${MAX_REPORT_RANGE_DAYS} hari`}
+                : reportTab === 'multimedia'
+                  ? `1 hari / ${MAX_MULTIMEDIA_HOURS} jam`
+                  : `${MAX_REPORT_RANGE_DAYS} hari`}
               )
             </span>
             :
@@ -533,7 +590,15 @@ export function ReportsFilterToolbar({
             toValue={customTo}
             defaultOpen
             maxRangeDays={MAX_REPORT_RANGE_DAYS}
-            maxRangeHours={reportTab === 'history' ? MAX_HISTORY_TRACK_HOURS : undefined}
+            maxRangeHours={
+              reportTab === 'history'
+                ? MAX_HISTORY_TRACK_HOURS
+                : reportTab === 'multimedia'
+                  ? MAX_MULTIMEDIA_HOURS
+                  : undefined
+            }
+            shiftDayStartHour={shiftDayStartHour}
+            shiftNightStartHour={shiftNightStartHour}
             onApply={onApplyCustomRange}
           />
           {rangeError && <span className="text-xs font-medium text-critical">{rangeError}</span>}
@@ -590,6 +655,24 @@ export function ReportsFilterToolbar({
             ['#sec-history-map', 'Peta Playback'],
             ['#sec-history-speed', 'Profil Kecepatan'],
             ['#sec-history-events', 'Stop & Alarm Safety'],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="px-2.5 py-1 rounded-lg bg-surface-subtle border border-line hover:bg-accent-soft hover:text-accent hover:border-accent-line text-ink-secondary font-medium whitespace-nowrap transition-colors"
+            >
+              {label}
+            </a>
+          ))}
+        </div>
+      )}
+
+      {reportTab === 'multimedia' && multimediaHasLoaded && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-line text-[11px]">
+          <span className="text-ink-muted font-semibold shrink-0 mr-1">Lompat ke:</span>
+          {[
+            ['#sec-media-kpi', 'Ringkasan DVR'],
+            ['#sec-media-gallery', 'Galeri & Daftar File'],
           ].map(([href, label]) => (
             <a
               key={href}

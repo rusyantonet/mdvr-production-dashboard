@@ -30,13 +30,14 @@ Seluruh tampilan pada **MineSafeDrive** berasal dari 4 sumber utama yang digabun
 | **S1 — MS06 OpenAPI** | Server produksi Meitrack MS06 | `/openapi/api/Tracker`, `/LastLocation`, `/HistoryAlarm`, `/Download` | Polling tiap `15 detik` (daftar tracker tiap `5 menit`) | **UTC** (dikonversi ke ISO-8601 UTC lalu ditampilkan lokal WITA) |
 | **S2 — MS06 Web API** | Server produksi Meitrack MS06 (JWT + `x-account`) | `/Location/GetAllLastLocations`, `/Location/GetHistories`, `/User/GetSimpleUser`, `/Report/Alarm/Total`, `/Report/Base/Trip`, `/Report/Geofence/InOutArea`, `/Alarm/AddAndUpdateAlarmHandlerModle` | Realtime `15 detik` (lokasi), `60 detik` (validasi), `5 menit` (hierarki akun), & *on-demand* (reports/playback) | **UTC+8 (WITA)** |
 | **S3 — MS06 DVR WS** | DVR Media Server (`wss://<host>:34011`) | `/2/<imei>/<ch>/0/1/0/1/0/2/0` | *On-demand* saat operator membuka live stream | Realtime stream |
-| **S4 — SQLite Lokal** | Database BFF (`data/workflow.db`, WAL mode) | `alarm_workflow`, `custom_maps`, `trip_daily_cache`, `webhook_settings`, `webhook_logs` | Persisten lokal (disinkronkan 2 arah dengan S2 untuk validasi) | ISO-8601 UTC |
+| **S4 — SQLite Lokal** | Database BFF (`data/workflow.db`, WAL mode) | `alarm_workflow`, `custom_maps`, `trip_daily_cache`, `account_webhooks`, `webhook_delivery_logs`, `account_shift_settings` | Persisten lokal (disinkronkan 2 arah dengan S2 untuk validasi) | ISO-8601 UTC |
 
 ### Konvensi Zona Waktu & Shift Operasional
-- **Zona Waktu Operasional:** Default **WITA (`UTC+8`)** (`TIMEZONE_OFFSET_HOURS=8`).
-- **Shift Siang:** `06:00` – `17:59` WITA (`SHIFT_DAY_START_HOUR=6` s.d. `< SHIFT_NIGHT_START_HOUR=18`).
-- **Shift Malam:** `18:00` – `05:59` WITA (`hour < 6 || hour >= 18`).
-- **Jendela Dini Hari Rawan Kantuk:** `00:00` – `05:59` WITA (`localHour >= 0 && localHour <= 5`).
+- **Sumber Konfigurasi:** Setiap akun login dapat mengatur zona waktu & jam pergantian 2-shift secara independen melalui menu akun **`[👤 userId ▾]` → Konfigurasi Shift** (`GET/PUT/DELETE /api/settings/shift`, tersimpan di tabel SQLite `account_shift_settings`). Bila belum dikustomisasi, sistem otomatis menggunakan default `.env` server.
+- **Zona Waktu Operasional:** Default **WITA (`UTC+8`)** (`TIMEZONE_OFFSET_HOURS=8`), dapat diubah per akun ke `WIB (UTC+7)`, `WITA (UTC+8)`, atau `WIT (UTC+9)`.
+- **Shift Siang:** Default `06:00` – `17:59` (`SHIFT_DAY_START_HOUR=6` s.d. `< SHIFT_NIGHT_START_HOUR=18`, mendukung wrap-around bila `dayStart > nightStart`).
+- **Shift Malam:** Default `18:00` – `05:59` (jam di luar rentang Shift Siang).
+- **Jendela Dini Hari DMS:** `00:00` – `05:59` waktu lokal operasional akun (`localHour >= 0 && localHour <= 5`).
 
 ---
 
@@ -153,7 +154,8 @@ Seluruh sub-tab **Safety**, **Trip**, dan **GeoFence** mendukung rentang hingga 
 
 #### B. Analitik Jam Rawan DMS & Perbandingan Shift (Siang vs Malam)
 - **Definisi DMS di Analitik:** `a.category === 'DMS'` (seluruh kode DMS, konsisten memakai istilah **DMS**).
-- **Jam Lokal (`0..23`):** `getLocalHour(a.occurredAt, 8)` (WITA).
+- **Jam Lokal (`0..23`):** `getLocalHour(a.occurredAt, tzOffset)` menggunakan `timezoneOffsetHours` milik akun aktif (`account_shift_settings`, default `8` / WITA).
+- **Klasifikasi Shift (`getShiftForHour`):** Menggunakan `shiftDayStartHour` & `shiftNightStartHour` milik akun aktif (default `06:00` & `18:00`, mendukung wrap-around bila `dayStart > nightStart`).
 - **Shift Siang vs Malam:**
   - `day.percentage = totalAlarms > 0 ? round((day.total / totalAlarms) × 100, 1) : 0`
   - `night.percentage = totalAlarms > 0 ? round((night.total / totalAlarms) × 100, 1) : 0`
@@ -256,6 +258,20 @@ Semua KPI, Stop, dan Alarm Safety dihitung dari **100% titik GPS valid asli** (s
 #### B. Visualisasi Peta, Telemetri Live & *Smart Simplification*
 - **Smart Simplification (`HISTORY_TRACK_MAX_RENDER_POINTS=3000`):** Jika titik valid > 3.000, backend meringkas titik lurus ke maks. 3.000 sambil **wajib menyimpan 100%** titik Awal, Akhir, semua Stop, semua Alarm Safety, perubahan ACC, belokan `>= 18°`, perubahan zona kecepatan, dan lonjakan kecepatan `>= 10 km/h`, lalu me-remap `stops[].pointIndex` & `alarmPins[].pointIndex`.
 - **Warna Polyline Zona Kecepatan:** `<= 35 km/h` = Hijau (`#10b981`), `35–50 km/h` = Biru (`#0ea5e9`), `> 50 km/h` = Merah (`#f43f5e`).
+
+---
+
+### 5.5 Multimedia Report (DVR Files — Video & Images, Maks. 1 Hari / 24 Jam per Unit)
+
+**Sumber Data:** `GET /api/reports/multimedia` & `GET /api/reports/multimedia/export.csv` — dari **S2** `POST /Movie/GetMovieList` (`multipart/form-data`, `isFtp=true`, `pageSize=-1`, paralel untuk `streamType=0` Video & `streamType=4` Image), dengan preview/playback/unduh melalui `/api/media/download` (**S1** `/openapi/api/Download?f=<imei>,<file>` + auto-transcode H.265 → H.264 MP4).  
+**Modul acuan:** `parseDvrFilesPayload()`, `parseFileSizeToBytes()`, `extractDvrFileName()`, `normalizeDvrEvent()` di [server/ms06Client.js](file:///C:/Users/rusya/develop/mdvr-production-dashboard/server/ms06Client.js), `fetchDvrFiles()` di [server/productionBridge.js](file:///C:/Users/rusya/develop/mdvr-production-dashboard/server/productionBridge.js), & [web/src/components/reports/MultimediaReportCard.tsx](file:///C:/Users/rusya/develop/mdvr-production-dashboard/web/src/components/reports/MultimediaReportCard.tsx).
+
+| Metrik / Field | Sumber Field Mentah | Rumus / Aturan |
+|---|---|---|
+| **Cakupan & Batas Rentang** | 1 unit (`imei`) + rentang `[from..to]` | Menampilkan **seluruh file DVR** (Video `.mp4` + Images `.jpg`: Safety Alarm, Face Recognition, Face Check, & Normal Recording; tidak masuk ke Alarm Feed / KPI Safety). Batas ketat **maks. 1 hari (24 jam) per unit**. |
+| **Nama File Aman (`fileName`)** | **S2** `file_path` | Memotong seluruh path Windows server (`D:\MS06\Upload\...`) menjadi basename file saja sebelum dikirim ke frontend & diteruskan ke `/api/media/download`. |
+| **Ukuran File (`fileSizeBytes` & `totalSizeLabel`)** | **S2** `file_size` (`"4.180MB"`, `"0.055MB"`) / fallback `file_len` | Mem-parse string ukuran (`B`/`KB`/`MB`/`GB` basis 1024) karena MS06 sering mengirim `file_len: 0`, lalu dijumlahkan per Video, Image, Channel, dan Total. |
+| **Normalisasi Event (`eventLabel` & `category`)** | **S2** `alarm_id`, `alarm_type`, `file_path` | Mengekstrak kode numerik dari `alarm_id`, `E<kode>` (mis. `"E647"` → `Face Recognition`), atau pola nama file; mengelompokkan ke `DMS`, `ADAS`, `BSD`, `OVERSPEED`, `FACE`, `NORMAL`, atau `OTHER`. |
 - **Arah Kompas 8 Mata Angin (`headingToCompass`):** `dirs = ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL']`, indeks `round(((deg % 360) + 360) % 360 / 45) % 8`.
 - **Grafik Profil Kecepatan:** Di-downsample merata hingga maks. `280` sampel agar ringan di Recharts; klik titik langsung melompat ke `pointIndex` asli di peta.
 

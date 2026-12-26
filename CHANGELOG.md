@@ -4,6 +4,27 @@ Seluruh perubahan penting pada proyek **MineSafeDrive** (*Fleet Safety & Fatigue
 
 ---
 
+## [2.19.0] — 2026-12-26 (Konfigurasi Shift Operasional Per Akun & Multimedia Report DVR Files)
+### Added & Improved
+- **Multimedia Report / DVR Files — Video & Images (`server/ms06Client.js`, `server/productionBridge.js`, `server/routes/reportRoutes.js`, `server/reportsEngine.js`, `web/src/components/reports/MultimediaReportCard.tsx`, `ReportsView.tsx`, `ReportsFilterToolbar.tsx`, `tests/multimediaReport.test.js`):**
+  - Menambahkan sub-tab ke-5 **`Multimedia`** di halaman **Reports & Analytics** untuk menampilkan seluruh rekaman DVR (**Video** `streamType=0` & **Images** `streamType=4`) dari `POST /Movie/GetMovieList` (`isFtp=true`) dengan batas ketat **maks. 1 hari (24 jam) per unit**, *on-demand fetch* (tombol **Tampilkan Multimedia**), in-flight deduplication, cache RAM terbatas, serta auto-retry transien `ETIMEDOUT`.
+  - Memotong path internal Windows server (`D:\MS06\Upload\...`) di BFF, mem-parse ukuran string `file_size` (`MB`/`KB`/`GB`), menormalisasi label event (`E647` → `Face Recognition`, `face_error` → `Face Check (Unmatched)`, alarm safety & normal), serta memutar/menampilkan media secara aman via `/api/media/download` (termasuk auto-transcode video H.265 → H.264 MP4 + Range seeking).
+  - Dilengkapi 4 kartu KPI, filter instan client-side (Tipe `Video`/`Image`, Channel `CH1..CH4`, Event `Safety Alarm`/`Face`/`Normal`, pencarian), toggle **Galeri Grid ↔ Tabel Daftar** berpaginasi, **Media Lightbox / Video Player Modal** (navigasi keyboard `←/→/Esc` + tombol **Unduh**), serta **Export CSV** metadata white-label (`/api/reports/multimedia/export.csv`).
+- **Penyimpanan & API Konfigurasi Shift Per Akun (`server/workflowDb.js`, `server/routes/reportRoutes.js`, `server/reportsEngine.js`, `tests/shiftSettings.test.js`):**
+  - Menambahkan tabel SQLite `account_shift_settings` (terisolasi per `user_id` via `WorkflowDb.forUser`) untuk menyimpan `timezone_offset_hours`, `shift_day_start_hour`, dan `shift_night_start_hour` masing-masing akun dengan fallback otomatis ke default `.env` (`UTC+8`, `06:00–18:00`).
+  - Menambahkan endpoint `GET /api/settings/shift`, `PUT /api/settings/shift` (CSRF-protected + validasi jam tidak boleh sama & rentang integer), dan `DELETE /api/settings/shift` (reset ke default).
+  - Mengintegrasikan pembacaan shift per akun langsung di `GET /api/reports/summary`, menyempurnakan `getShiftForHour()` agar mendukung jadwal *wrap-around* (`dayStart > nightStart`), dan memformat `timezoneLabel` menjadi `WIB · UTC+7` / `WITA · UTC+8` / `WIT · UTC+9`.
+- **UI Pengaturan Shift di Menu Akun & Sinkronisasi Shortcut DatePicker (`web/src/components/ShiftSettingsModal.tsx`, `HeaderAccountMenu.tsx`, `SelectDropdown.tsx`, `DateTimeRangePicker.tsx`, `ReportsView.tsx`, `App.tsx`):**
+  - Menambahkan baris **Konfigurasi Shift** bergaya ringkas (dengan badge pill jadwal aktif mis. `06–18 WITA`) di dalam popover menu akun **`[👤 userId ▾]`** tepat di atas **Outbound Webhook**.
+  - Membangun modal `ShiftSettingsModal` lengkap dengan pemilih cepat **WIB / WITA / WIT**, dropdown jam mulai Shift Siang & Shift Malam (`00:00`–`23:00`), pratinjau visual pembagian 24 jam, tombol **Reset Default**, serta refresh otomatis laporan Reports & Analytics saat disimpan; menaikkan `z-index` portal `SelectDropdown` dari `z-[55]` → `z-[120]` agar daftar dropdown selalu tampil di depan modal portal (`z-[70]`).
+  - Menyinkronkan tombol shortcut **Shift Siang** dan **Shift Malam** pada `DateTimeRangePicker` (Custom Date Range) agar otomatis mengikuti jam shift tersimpan milik akun aktif.
+- **Pre-Production QA Hardening (`QA-01..QA-05` — `server/routes/mediaRoutes.js`, `deploy/.env.production.example`, `deploy/nginx-minesafedrive.conf`, `.gitignore`, `tests/multimediaReport.test.js`):**
+  - Menambahkan semaphore batas concurrency unduhan media upstream (maks. `4` paralel) di `/api/media/download` agar burst thumbnail Galeri Multimedia di HTTP/2 tidak memicu `ETIMEDOUT` pada MS06 `:37495`.
+  - Menyelaraskan template produksi `deploy/.env.production.example` (`MS06_HISTORY_TRACK_CONCURRENCY=2`, `WEBHOOK_ALLOW_PRIVATE_URLS=false` untuk n8n HTTPS publik), menghapus header keamanan duplikat/bentrok (`X-Frame-Options: SAMEORIGIN`) di `deploy/nginx-minesafedrive.conf`, serta mengecualikan aset dokumentasi/demo non-produksi (`documentation/`, `video/`, `*.pdf`) di `.gitignore`.
+- **Automated Tests:** Seluruh **100 / 100** skenario uji (`21` berkas uji) lulus serta frontend `tsc --noEmit && vite build` 0 error.
+
+---
+
 ## [2.18.0] — 2026-12-25 (Kesiapan Skala 100+ Unit — Anti Alert Fatigue, Lightweight `fleet_update`, & Background Non-Blocking Full Reconcile)
 ### Added & Improved
 - **Resiliensi Sync Awal Pasca-Login & Auto-Retry Transien (`server/ms06Client.js`, `server/productionBridge.js`, `web/src/App.tsx`, `tests/ms06Client.test.js`):**

@@ -40,10 +40,14 @@ cookies.txt
 coverage/
 .nyc_output/
 
-# --- File Kerja Lokal / Audit ---
+# --- File Kerja Lokal / Audit & Aset Dokumentasi Non-Produksi ---
 *.xlsx
 *.xls
 ms06_swagger.json
+DATA_DICTIONARY_AND_FORMULAS.pdf
+MineSafeDrive_Operational_User_Guide.pdf
+documentation/
+video/
 
 # --- OS & Editor ---
 .DS_Store

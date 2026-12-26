@@ -12,6 +12,7 @@ const {
   formatSecondsToHms,
   mergeTripReportChunks,
   parseHistoryTrackPayload,
+  parseDvrFilesPayload,
   extractDriverMeta,
   buildAlarmDriverIndex,
   matchAlarmDriver,
@@ -135,6 +136,9 @@ class ProductionBridge extends EventEmitter {
       options.historyTrackMaxRenderPoints ?? config.HISTORY_TRACK_MAX_RENDER_POINTS;
     this.historyTrackCacheMaxEntries =
       options.historyTrackCacheMaxEntries ?? config.HISTORY_TRACK_CACHE_MAX_ENTRIES;
+    this.dvrFilesMaxRangeHours = options.dvrFilesMaxRangeHours ?? 24;
+    this.dvrFilesTimeoutMs = options.dvrFilesTimeoutMs ?? config.MS06_HISTORY_TRACK_TIMEOUT_MS;
+    this.dvrFilesCacheMaxEntries = options.dvrFilesCacheMaxEntries ?? 15;
     this.timezoneOffsetHours = options.timezoneOffsetHours ?? config.TIMEZONE_OFFSET_HOURS;
     this.lastTripDailyPruneAt = 0;
     this.queryCacheTtlMs = options.queryCacheTtlMs ?? config.QUERY_CACHE_TTL_MS;
@@ -195,6 +199,8 @@ class ProductionBridge extends EventEmitter {
     this.inFlightGeofenceQueries = new Map(); // cacheKey -> Promise<GeofenceReport>
     this.historyTrackCache = new Map(); // key -> { ts, data }
     this.inFlightHistoryTrackQueries = new Map(); // cacheKey -> Promise<HistoryTrackData>
+    this.dvrFilesCache = new Map(); // key -> { ts, data }
+    this.inFlightDvrFilesQueries = new Map(); // cacheKey -> Promise<MultimediaReportData>
     this.pollTimer = null;
     this.polling = false;
   }
@@ -1558,6 +1564,20 @@ class ProductionBridge extends EventEmitter {
     }
   }
 
+  _pruneDvrFilesCache() {
+    const now = Date.now();
+    for (const [k, v] of this.dvrFilesCache.entries()) {
+      if (now - v.ts > this.queryCacheTtlMs) {
+        this.dvrFilesCache.delete(k);
+      }
+    }
+    while (this.dvrFilesCache.size > this.dvrFilesCacheMaxEntries) {
+      const oldestKey = this.dvrFilesCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.dvrFilesCache.delete(oldestKey);
+    }
+  }
+
   async resolveTrackerSssid(imei) {
     const cleanImei = String(imei || '').trim();
     if (!cleanImei) return '';
@@ -1696,6 +1716,121 @@ class ProductionBridge extends EventEmitter {
         this.inFlightHistoryTrackQueries.delete(cacheKey);
       });
       this.inFlightHistoryTrackQueries.set(cacheKey, inflight);
+    }
+
+    return inflight;
+  }
+
+  async fetchDvrFiles({ imei, from, to } = {}) {
+    const cleanImei = String(imei || '').trim();
+    if (!cleanImei) {
+      const err = new Error('Pilih satu unit terlebih dahulu untuk memuat Multimedia Report.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (this.trackerMap.size > 0 && !this.trackerMap.has(cleanImei)) {
+      const err = new Error('Unit tidak terdaftar pada akun Anda.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const fromDate = from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000);
+    const toDate = to ? new Date(to) : new Date();
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      const err = new Error('Format parameter tanggal from/to tidak valid.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (fromDate.getTime() > toDate.getTime()) {
+      const err = new Error('Waktu mulai (from) tidak boleh lebih besar dari waktu selesai (to).');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const maxRangeMs = this.dvrFilesMaxRangeHours * 3600 * 1000 + 60 * 1000;
+    if (toDate.getTime() - fromDate.getTime() > maxRangeMs) {
+      const err = new Error(
+        `Rentang Multimedia Report maksimal adalah 1 hari (${this.dvrFilesMaxRangeHours} jam) per unit. Silakan perkecil rentang waktu.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const cacheKey = `${cleanImei}|${fromDate.toISOString().slice(0, 16)}|${toDate.toISOString().slice(0, 16)}`;
+    const cached = this.dvrFilesCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < this.queryCacheTtlMs) {
+      return cached.data;
+    }
+
+    let inflight = this.inFlightDvrFilesQueries.get(cacheKey);
+    if (!inflight) {
+      inflight = (async () => {
+        const startedAt = Date.now();
+        const trackerSssid = await this.resolveTrackerSssid(cleanImei);
+        if (!trackerSssid) {
+          const err = new Error(
+            'Identifier unit untuk DVR Files belum tersedia di server. Coba sinkronkan ulang data armada.'
+          );
+          err.statusCode = 404;
+          throw err;
+        }
+
+        const dev = this.devices.find((d) => d.imei === cleanImei) || null;
+        const tracker = this.trackerMap.get(cleanImei) || null;
+        const ownerMeta = this.ownerByImei.get(cleanImei) || null;
+        const trackerName =
+          dev?.trackerName || tracker?.tracker_name || `MDVR-${cleanImei.slice(-4)}`;
+        const chCount = Math.max(4, Math.min(8, Number(dev?.videoChannelCount) || 4));
+        const channels = Array.from({ length: chCount }, (_, i) => i + 1);
+
+        const raw = await this.client.getDvrFiles({
+          trackerSssid,
+          beginDate: fromDate,
+          endDate: toDate,
+          channels,
+          timeoutMs: this.dvrFilesTimeoutMs,
+        });
+
+        const parsed = parseDvrFilesPayload(raw.videoItems, raw.imageItems, {
+          imei: cleanImei,
+          trackerName,
+        });
+
+        const built = {
+          range: {
+            from: fromDate.toISOString(),
+            to: toDate.toISOString(),
+            maxRangeHours: this.dvrFilesMaxRangeHours,
+          },
+          device: {
+            imei: cleanImei,
+            trackerName,
+            trackerType: dev?.trackerType || tracker?.tracker_type_name || 'MD600',
+            online: Boolean(dev?.online),
+            ownerAccounts: dev?.ownerAccounts || (ownerMeta ? ownerMeta.ownerAccounts : []),
+            primaryOwner: dev?.primaryOwner || (ownerMeta ? ownerMeta.primaryOwner : ''),
+          },
+          summary: parsed.summary,
+          files: parsed.files,
+        };
+
+        this._log('info', 'DVR multimedia files fetched', {
+          durationMs: Date.now() - startedAt,
+          imei: cleanImei,
+          trackerName,
+          totalFiles: built.summary.totalFiles,
+          videoCount: built.summary.videoCount,
+          imageCount: built.summary.imageCount,
+        });
+
+        this.dvrFilesCache.delete(cacheKey);
+        this.dvrFilesCache.set(cacheKey, { ts: Date.now(), data: built });
+        this._pruneDvrFilesCache();
+        return built;
+      })().finally(() => {
+        this.inFlightDvrFilesQueries.delete(cacheKey);
+      });
+      this.inFlightDvrFilesQueries.set(cacheKey, inflight);
     }
 
     return inflight;

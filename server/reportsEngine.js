@@ -281,6 +281,66 @@ function buildHistoryTrackCsv(trackData) {
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 
+function buildMultimediaReportCsv(report, filters = {}) {
+  const header = [
+    'Unit',
+    'IMEI',
+    'Akun Pemilik',
+    'Waktu Mulai (WITA)',
+    'Waktu Selesai (WITA)',
+    'Tipe Media',
+    'Channel',
+    'Jenis Rekaman',
+    'Kategori',
+    'Event',
+    'Durasi',
+    'Ukuran File',
+    'Nama File',
+  ];
+  const dev = report?.device || {};
+  const ownerLabel =
+    Array.isArray(dev.ownerAccounts) && dev.ownerAccounts.length > 0
+      ? dev.ownerAccounts.join('; ')
+      : dev.primaryOwner || '';
+  let files = Array.isArray(report?.files) ? report.files : [];
+  if (filters.mediaType === 'video' || filters.mediaType === 'image') {
+    files = files.filter((f) => f.mediaType === filters.mediaType);
+  }
+  if (filters.channel) {
+    const chNum = Number(filters.channel);
+    if (Number.isFinite(chNum) && chNum > 0) {
+      files = files.filter((f) => f.channel === chNum);
+    }
+  }
+  if (filters.recordType === 'alarm' || filters.recordType === 'normal') {
+    files = files.filter((f) => f.recordType === filters.recordType);
+  }
+
+  const lines = [header.map(csvEscape).join(',')];
+  for (const f of files) {
+    lines.push(
+      [
+        dev.trackerName || f.trackerName || '',
+        dev.imei || f.imei || '',
+        ownerLabel,
+        f.startTime || '',
+        f.endTime || '',
+        f.mediaType === 'video' ? 'VIDEO' : 'IMAGE',
+        f.channelLabel || `CH${f.channel}`,
+        f.recordType === 'alarm' ? 'ALARM' : 'NORMAL',
+        f.category || '',
+        f.eventLabel || '',
+        f.duration || '00:00:00',
+        f.fileSizeLabel || '',
+        f.fileName || '',
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+  }
+  return '\uFEFF' + lines.join('\r\n') + '\r\n';
+}
+
 function getLocalHour(isoStr, offsetHours = config.TIMEZONE_OFFSET_HOURS) {
   if (!isoStr) return null;
   const ms = new Date(isoStr).getTime();
@@ -305,7 +365,17 @@ function getShiftForHour(
   dayStart = config.SHIFT_DAY_START_HOUR,
   nightStart = config.SHIFT_NIGHT_START_HOUR
 ) {
-  return hour >= dayStart && hour < nightStart ? 'day' : 'night';
+  if (dayStart < nightStart) {
+    return hour >= dayStart && hour < nightStart ? 'day' : 'night';
+  }
+  return hour >= dayStart || hour < nightStart ? 'day' : 'night';
+}
+
+function formatTimezoneLabel(offsetHours) {
+  if (offsetHours === 7) return 'WIB · UTC+7';
+  if (offsetHours === 8) return 'WITA · UTC+8';
+  if (offsetHours === 9) return 'WIT · UTC+9';
+  return offsetHours >= 0 ? `UTC+${offsetHours}` : `UTC${offsetHours}`;
 }
 
 function padHourLabel(h) {
@@ -833,7 +903,7 @@ function buildReportSummary(alarms, devices, { from, to, imei } = {}, opts = {})
     },
     shiftAnalytics: {
       timezoneOffsetHours: tzOffset,
-      timezoneLabel: `UTC+${tzOffset}`,
+      timezoneLabel: formatTimezoneLabel(tzOffset),
       dayShiftLabel: `Shift Siang (${padHourLabel(shiftDayStart)}–${padHourLabel(shiftNightStart)})`,
       nightShiftLabel: `Shift Malam (${padHourLabel(shiftNightStart)}–${padHourLabel(shiftDayStart)})`,
       day: { ...shiftStats.day, percentage: dayPct },
@@ -876,6 +946,7 @@ module.exports = {
   buildTripReportCsv,
   buildGeofenceReportCsv,
   buildHistoryTrackCsv,
+  buildMultimediaReportCsv,
   getLocalHour,
   getLocalDateKey,
   getShiftForHour,

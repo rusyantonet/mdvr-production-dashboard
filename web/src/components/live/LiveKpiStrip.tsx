@@ -138,7 +138,7 @@ export function LiveKpiStrip({
         <div className="mt-1 text-[11px] text-ink-secondary tabular-nums">
           {criticalCount > 0
             ? `${criticalOpenCount} open · ${Math.max(0, criticalCount - criticalOpenCount)} ditangani`
-            : 'Tidak ada pelanggaran'}
+            : 'Tidak ada event'}
         </div>
       </button>
 
@@ -167,7 +167,7 @@ export function LiveKpiStrip({
         <div className="mt-1 text-[11px] text-ink-secondary tabular-nums">
           {overspeedCount > 0
             ? `${overspeedOpenCount} open · maks ${overspeedMaxKmh} km/h`
-            : 'Tidak ada pelanggaran'}
+            : 'Tidak ada event'}
         </div>
       </button>
 

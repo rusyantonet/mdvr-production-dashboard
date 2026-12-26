@@ -339,7 +339,7 @@ export function SelectDropdown({
               left: coords.left,
               width: coords.width,
             }}
-            className="z-[55] rounded-control bg-surface-elevated/95 backdrop-blur-md border border-line-strong shadow-elevated overflow-hidden animate-dropdown-in"
+            className="z-[120] rounded-control bg-surface-elevated/95 backdrop-blur-md border border-line-strong shadow-elevated overflow-hidden animate-dropdown-in"
           >
             {showSearch && (
               <div className="p-2 border-b border-line bg-surface-subtle">

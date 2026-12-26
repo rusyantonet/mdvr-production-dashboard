@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
+const { config } = require('./config');
 
 class WorkflowDb {
   constructor(dbPath) {
@@ -105,6 +106,14 @@ class WorkflowDb {
 
       CREATE INDEX IF NOT EXISTS idx_webhook_logs_user_created ON webhook_logs (user_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_webhook_logs_user_alarm ON webhook_logs (user_id, alarm_key);
+
+      CREATE TABLE IF NOT EXISTS account_shift_settings (
+        user_id TEXT PRIMARY KEY,
+        timezone_offset_hours INTEGER NOT NULL,
+        shift_day_start_hour INTEGER NOT NULL,
+        shift_night_start_hour INTEGER NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
 
     // Migrasi aman kolom validasi MS06 (True/False Alarm) untuk DB yang sudah ada
@@ -806,6 +815,121 @@ class WorkflowDb {
     return Number(res?.changes || 0);
   }
 
+  // --- Per-Account Operational Shift Configuration (Opsi 1: Shift Siang, Shift Malam & Zona Waktu) ---
+  getShiftSettings(userId, defaults = {}) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    const defTz = Number.isInteger(defaults.timezoneOffsetHours)
+      ? defaults.timezoneOffsetHours
+      : config.TIMEZONE_OFFSET_HOURS;
+    const defDay = Number.isInteger(defaults.shiftDayStartHour)
+      ? defaults.shiftDayStartHour
+      : config.SHIFT_DAY_START_HOUR;
+    const defNight = Number.isInteger(defaults.shiftNightStartHour)
+      ? defaults.shiftNightStartHour
+      : config.SHIFT_NIGHT_START_HOUR;
+
+    const fallback = {
+      userId: cleanUser,
+      timezoneOffsetHours: defTz,
+      shiftDayStartHour: defDay,
+      shiftNightStartHour: defNight,
+      isCustom: false,
+      updatedAt: null,
+    };
+    if (!cleanUser) return fallback;
+
+    const row = this.db
+      .prepare(
+        `SELECT user_id, timezone_offset_hours, shift_day_start_hour, shift_night_start_hour, updated_at
+         FROM account_shift_settings WHERE user_id = ?`
+      )
+      .get(cleanUser);
+    if (!row) return fallback;
+    return {
+      userId: row.user_id,
+      timezoneOffsetHours: Number(row.timezone_offset_hours),
+      shiftDayStartHour: Number(row.shift_day_start_hour),
+      shiftNightStartHour: Number(row.shift_night_start_hour),
+      isCustom: true,
+      updatedAt: row.updated_at || null,
+    };
+  }
+
+  upsertShiftSettings(userId, patch = {}) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (!cleanUser) {
+      const err = new Error('Akun tidak valid untuk menyimpan konfigurasi shift.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const current = this.getShiftSettings(cleanUser);
+    const tz =
+      patch.timezoneOffsetHours !== undefined
+        ? Number(patch.timezoneOffsetHours)
+        : current.timezoneOffsetHours;
+    const dayStart =
+      patch.shiftDayStartHour !== undefined
+        ? Number(patch.shiftDayStartHour)
+        : current.shiftDayStartHour;
+    const nightStart =
+      patch.shiftNightStartHour !== undefined
+        ? Number(patch.shiftNightStartHour)
+        : current.shiftNightStartHour;
+
+    if (!Number.isInteger(tz) || tz < -12 || tz > 14) {
+      const err = new Error('Zona waktu harus berupa bilangan bulat antara UTC-12 hingga UTC+14.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!Number.isInteger(dayStart) || dayStart < 0 || dayStart > 23) {
+      const err = new Error('Jam mulai Shift Siang harus antara 00:00 hingga 23:00.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!Number.isInteger(nightStart) || nightStart < 0 || nightStart > 23) {
+      const err = new Error('Jam mulai Shift Malam harus antara 00:00 hingga 23:00.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (dayStart === nightStart) {
+      const err = new Error('Jam mulai Shift Siang dan Shift Malam tidak boleh sama.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO account_shift_settings (
+           user_id, timezone_offset_hours, shift_day_start_hour, shift_night_start_hour, updated_at
+         ) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           timezone_offset_hours = excluded.timezone_offset_hours,
+           shift_day_start_hour = excluded.shift_day_start_hour,
+           shift_night_start_hour = excluded.shift_night_start_hour,
+           updated_at = excluded.updated_at`
+      )
+      .run(cleanUser, tz, dayStart, nightStart, nowIso);
+
+    return {
+      userId: cleanUser,
+      timezoneOffsetHours: tz,
+      shiftDayStartHour: dayStart,
+      shiftNightStartHour: nightStart,
+      isCustom: true,
+      updatedAt: nowIso,
+    };
+  }
+
+  resetShiftSettings(userId, defaults = {}) {
+    const cleanUser = String(userId || '').trim().toLowerCase();
+    if (cleanUser) {
+      this.db.prepare(`DELETE FROM account_shift_settings WHERE user_id = ?`).run(cleanUser);
+    }
+    return this.getShiftSettings(cleanUser, defaults);
+  }
+
   // ARCH-01: Scoped Repository terikat penuh pada (userId, allowedImeis) agar isolasi tenant ditegakkan di layer data
   forUser(userId, allowedImeis = null) {
     const scopedUser = String(userId || '').trim().toLowerCase();
@@ -837,6 +961,9 @@ class WorkflowDb {
       upsertWebhookSettings: (patch) => this.upsertWebhookSettings(scopedUser, patch),
       listWebhookLogs: (limit) => this.listWebhookLogs(scopedUser, limit),
       clearWebhookLogs: () => this.clearWebhookLogs(scopedUser),
+      getShiftSettings: (defaults) => this.getShiftSettings(scopedUser, defaults),
+      upsertShiftSettings: (patch) => this.upsertShiftSettings(scopedUser, patch),
+      resetShiftSettings: (defaults) => this.resetShiftSettings(scopedUser, defaults),
     });
   }
 

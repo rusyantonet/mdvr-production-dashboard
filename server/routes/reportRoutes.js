@@ -1,17 +1,58 @@
 'use strict';
 
-const { corsHeaders, securityHeaders, sendJson } = require('../httpUtils');
+const { config } = require('../config');
+const { corsHeaders, readJsonBody, securityHeaders, sendJson } = require('../httpUtils');
 const {
   buildAlarmsCsv,
   buildTripReportCsv,
   buildGeofenceReportCsv,
   buildHistoryTrackCsv,
+  buildMultimediaReportCsv,
   buildReportSummary,
   matchesValidationFilter,
 } = require('../reportsEngine');
 
 function createReportRoutes() {
-  return async function handleReportRoutes({ req, res, urlObj, pathname, session, bridge }) {
+  return async function handleReportRoutes({ req, res, urlObj, pathname, session, scopedDb, bridge }) {
+    // --- PER-ACCOUNT SHIFT CONFIGURATION SETTINGS ---
+    if (pathname === '/api/settings/shift') {
+      const defaults = {
+        timezoneOffsetHours: config.TIMEZONE_OFFSET_HOURS,
+        shiftDayStartHour: config.SHIFT_DAY_START_HOUR,
+        shiftNightStartHour: config.SHIFT_NIGHT_START_HOUR,
+      };
+      if (req.method === 'GET') {
+        const data = scopedDb?.getShiftSettings
+          ? scopedDb.getShiftSettings(defaults)
+          : { userId: session.userId.toLowerCase(), ...defaults, isCustom: false, updatedAt: null };
+        sendJson(res, 200, { data }, {}, req);
+        return true;
+      }
+      if (req.method === 'PUT') {
+        if (!scopedDb?.upsertShiftSettings) {
+          sendJson(res, 503, { error: 'UNAVAILABLE', message: 'Database pengaturan tidak tersedia.' }, {}, req);
+          return true;
+        }
+        const body = await readJsonBody(req, 4096);
+        const data = scopedDb.upsertShiftSettings({
+          timezoneOffsetHours: body?.timezoneOffsetHours,
+          shiftDayStartHour: body?.shiftDayStartHour,
+          shiftNightStartHour: body?.shiftNightStartHour,
+        });
+        sendJson(res, 200, { data }, {}, req);
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        if (!scopedDb?.resetShiftSettings) {
+          sendJson(res, 503, { error: 'UNAVAILABLE', message: 'Database pengaturan tidak tersedia.' }, {}, req);
+          return true;
+        }
+        const data = scopedDb.resetShiftSettings(defaults);
+        sendJson(res, 200, { data }, {}, req);
+        return true;
+      }
+    }
+
     // --- REPORTS SUMMARY ---
     if (req.method === 'GET' && pathname === '/api/reports/summary') {
       const from = urlObj.searchParams.get('from') || null;
@@ -54,7 +95,19 @@ function createReportRoutes() {
         baseValidatedTotal > 0 ? Number(((baseTrue / baseValidatedTotal) * 100).toFixed(1)) : null;
 
       if (validation) alarms = alarms.filter((a) => matchesValidationFilter(a, validation));
-      const summary = buildReportSummary(alarms, scopedDevices, { from, to, imei });
+      const shiftCfg = scopedDb?.getShiftSettings ? scopedDb.getShiftSettings() : null;
+      const summary = buildReportSummary(
+        alarms,
+        scopedDevices,
+        { from, to, imei },
+        shiftCfg
+          ? {
+              timezoneOffsetHours: shiftCfg.timezoneOffsetHours,
+              shiftDayStartHour: shiftCfg.shiftDayStartHour,
+              shiftNightStartHour: shiftCfg.shiftNightStartHour,
+            }
+          : {}
+      );
       summary.kpis.trueAlarms = baseTrue;
       summary.kpis.falseAlarms = baseFalse;
       summary.kpis.unvalidatedAlarms = baseUnval;
@@ -269,6 +322,72 @@ function createReportRoutes() {
           ...corsHeaders(req, {
             'Content-Type': 'text/csv; charset=utf-8',
             'Content-Disposition': `attachment; filename="minesafedrive-tracking-history-${safeUnit}-${tag}.csv"`,
+            'Cache-Control': 'no-store',
+            ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
+          }),
+        }
+      );
+      res.end(csv);
+      return true;
+    }
+
+    // --- MULTIMEDIA REPORT (DVR FILES: VIDEO & IMAGE, MAX 1 HARI / 24 JAM PER UNIT) ---
+    if (req.method === 'GET' && pathname === '/api/reports/multimedia') {
+      const imei = urlObj.searchParams.get('imei') || '';
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      if (!imei) {
+        sendJson(
+          res,
+          400,
+          { error: 'BAD_REQUEST', message: 'Pilih satu unit terlebih dahulu untuk memuat Multimedia Report.' },
+          {},
+          req
+        );
+        return true;
+      }
+      if (!bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const data = await bridge.fetchDvrFiles({ imei, from, to });
+      sendJson(res, 200, { data }, {}, req);
+      return true;
+    }
+
+    // --- MULTIMEDIA REPORT CSV EXPORT ---
+    if (req.method === 'GET' && pathname === '/api/reports/multimedia/export.csv') {
+      const imei = urlObj.searchParams.get('imei') || '';
+      const from = urlObj.searchParams.get('from') || null;
+      const to = urlObj.searchParams.get('to') || null;
+      const mediaType = urlObj.searchParams.get('mediaType') || '';
+      const channel = urlObj.searchParams.get('channel') || '';
+      const recordType = urlObj.searchParams.get('recordType') || '';
+      if (!imei) {
+        sendJson(
+          res,
+          400,
+          { error: 'BAD_REQUEST', message: 'Pilih satu unit terlebih dahulu untuk mengekspor Multimedia Report.' },
+          {},
+          req
+        );
+        return true;
+      }
+      if (!bridge.trackerMap.has(imei)) {
+        sendJson(res, 403, { error: 'FORBIDDEN', message: 'Unit tidak terdaftar pada akun Anda.' }, {}, req);
+        return true;
+      }
+      const report = await bridge.fetchDvrFiles({ imei, from, to });
+      const csv = buildMultimediaReportCsv(report, { mediaType, channel, recordType });
+      const tag = new Date().toISOString().slice(0, 10);
+      const safeUnit = String(report?.device?.trackerName || imei).replace(/[^0-9A-Za-z_-]/g, '_');
+      res.writeHead(
+        200,
+        {
+          ...securityHeaders(req, { isHtml: false }),
+          ...corsHeaders(req, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="minesafedrive-multimedia-${safeUnit}-${tag}.csv"`,
             'Cache-Control': 'no-store',
             ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
           }),

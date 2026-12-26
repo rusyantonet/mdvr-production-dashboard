@@ -23,6 +23,7 @@ import {
 import { LiveOperationsView } from './components/LiveOperationsView';
 import { LiveVideoModal } from './components/LiveVideoModal';
 import { LoginPage } from './components/LoginPage';
+import { ShiftSettingsModal } from './components/ShiftSettingsModal';
 import { WebhookSettingsModal } from './components/WebhookSettingsModal';
 
 // PERF-FE-04: Code-splitting tab berat (Recharts / Fleet / Streaming Wall) via React.lazy
@@ -45,6 +46,7 @@ import type {
   FleetDevice,
   HealthResponse,
   MapClientConfig,
+  ShiftSettings,
 } from './types';
 import { formatEventLabel, formatRelativeTime } from './utils/format';
 import { ALARM_SEVERITY_RANK, playAlarmSound, previewAlarmSound } from './utils/sound';
@@ -139,6 +141,8 @@ export function App() {
   } | null>(null);
   const [webhookModalOpen, setWebhookModalOpen] = useState(false);
   const [webhookActive, setWebhookActive] = useState(false);
+  const [shiftModalOpen, setShiftModalOpen] = useState(false);
+  const [shiftSettings, setShiftSettings] = useState<ShiftSettings | null>(null);
   const [accountGroups, setAccountGroups] = useState<AccountGroup[]>([]);
   const [escalations, setEscalations] = useState<FatigueEscalation[]>([]);
   const [customMaps, setCustomMaps] = useState<CustomMapLayer[]>([]);
@@ -197,6 +201,8 @@ export function App() {
     if (!user) {
       setWebhookActive(false);
       setWebhookModalOpen(false);
+      setShiftSettings(null);
+      setShiftModalOpen(false);
       return;
     }
     let active = true;
@@ -204,6 +210,12 @@ export function App() {
       .getWebhookSettings()
       .then((res) => {
         if (active) setWebhookActive(Boolean(res.data.enabled && res.data.url));
+      })
+      .catch(() => {});
+    api
+      .getShiftSettings()
+      .then((res) => {
+        if (active) setShiftSettings(res.data);
       })
       .catch(() => {});
     return () => {
@@ -1194,6 +1206,7 @@ export function App() {
               alertScope={alertScope}
               darkMode={darkMode}
               webhookActive={webhookActive}
+              shiftSettings={shiftSettings}
               loggingOut={loggingOut}
               onToggleSound={() =>
                 setSoundEnabled((v) => {
@@ -1217,6 +1230,7 @@ export function App() {
                 toast.info(`Filter Popup & Suara: ${ALERT_SCOPE_META[next].label}`);
               }}
               onSetDarkMode={(dark) => setDarkMode(dark)}
+              onOpenShiftSettings={() => setShiftModalOpen(true)}
               onOpenWebhook={() => setWebhookModalOpen(true)}
               onLogout={handleLogout}
             />
@@ -1336,6 +1350,7 @@ export function App() {
                 darkMode={darkMode}
                 cartoDarkUrl={cartoDarkUrl}
                 customMaps={customMaps}
+                shiftSettings={shiftSettings}
                 refreshToken={reportRefreshToken}
                 onInspectAlarm={handleInspectAlarm}
               />
@@ -1469,6 +1484,17 @@ export function App() {
         userId={user.userId}
         onClose={() => setWebhookModalOpen(false)}
         onStatusChanged={setWebhookActive}
+      />
+
+      <ShiftSettingsModal
+        open={shiftModalOpen}
+        userId={user.userId}
+        initialSettings={shiftSettings}
+        onClose={() => setShiftModalOpen(false)}
+        onSaved={(next) => {
+          setShiftSettings(next);
+          setReportRefreshToken((n) => n + 1);
+        }}
       />
 
       {/* PERF-FE-02: Popup Alarm Toast terisolasi agar timer 1 detik tidak me-render ulang seluruh App */}

@@ -15,7 +15,9 @@ import type {
   HistoryTrackData,
   LiveStreamStatusResponse,
   MapClientConfig,
+  MultimediaReportData,
   ReportSummary,
+  ShiftSettings,
   TripReportData,
   WebhookDeliveryLog,
   WebhookSettings,
@@ -437,6 +439,28 @@ export const api = {
     to?: string;
   } = {}) => `/api/reports/history-track/export.csv${toQuery(params)}`,
 
+  getMultimediaReport: (
+    params: {
+      imei: string;
+      from?: string;
+      to?: string;
+    },
+    signal?: AbortSignal
+  ) =>
+    fetchJson<{ data: MultimediaReportData }>(
+      `/api/reports/multimedia${toQuery(params)}`,
+      signal ? { signal } : undefined
+    ),
+
+  getMultimediaCsvUrl: (params: {
+    imei?: string;
+    from?: string;
+    to?: string;
+    mediaType?: string;
+    channel?: string;
+    recordType?: string;
+  } = {}) => `/api/reports/multimedia/export.csv${toQuery(params)}`,
+
   downloadFile: (url: string, fallbackFilename?: string) =>
     downloadAuthenticatedFile(url, fallbackFilename),
 
@@ -602,6 +626,25 @@ export const api = {
 
   clearWebhookLogs: () =>
     fetchJson<{ deleted: number }>('/api/webhook/logs', {
+      method: 'DELETE',
+    }),
+
+  getShiftSettings: () =>
+    fetchJson<{ data: ShiftSettings }>('/api/settings/shift'),
+
+  saveShiftSettings: (payload: {
+    timezoneOffsetHours: number;
+    shiftDayStartHour: number;
+    shiftNightStartHour: number;
+  }) =>
+    fetchJson<{ data: ShiftSettings }>('/api/settings/shift', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  resetShiftSettings: () =>
+    fetchJson<{ data: ShiftSettings }>('/api/settings/shift', {
       method: 'DELETE',
     }),
 };

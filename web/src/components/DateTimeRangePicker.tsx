@@ -8,6 +8,8 @@ interface DateTimeRangePickerProps {
   defaultOpen?: boolean;
   maxRangeDays?: number;
   maxRangeHours?: number;
+  shiftDayStartHour?: number;
+  shiftNightStartHour?: number;
   onApply: (from: string, to: string) => void;
 }
 
@@ -73,6 +75,8 @@ export function DateTimeRangePicker({
   defaultOpen = false,
   maxRangeDays = 31,
   maxRangeHours,
+  shiftDayStartHour = 6,
+  shiftNightStartHour = 18,
   onApply,
 }: DateTimeRangePickerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -249,17 +253,41 @@ export function DateTimeRangePicker({
       return;
     }
     if (mode === 'day_shift') {
-      setDraftFrom(
-        new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate(), 6, 0)
+      const start = new Date(
+        draftFrom.getFullYear(),
+        draftFrom.getMonth(),
+        draftFrom.getDate(),
+        shiftDayStartHour,
+        0
       );
-      setDraftTo(
-        new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate(), 18, 0)
+      const endDayOffset = shiftNightStartHour > shiftDayStartHour ? 0 : 1;
+      const end = new Date(
+        draftFrom.getFullYear(),
+        draftFrom.getMonth(),
+        draftFrom.getDate() + endDayOffset,
+        shiftNightStartHour,
+        0
       );
+      setDraftFrom(start);
+      setDraftTo(end);
       return;
     }
     if (mode === 'night_shift') {
-      const start = new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate(), 18, 0);
-      const end = new Date(draftFrom.getFullYear(), draftFrom.getMonth(), draftFrom.getDate() + 1, 6, 0);
+      const start = new Date(
+        draftFrom.getFullYear(),
+        draftFrom.getMonth(),
+        draftFrom.getDate(),
+        shiftNightStartHour,
+        0
+      );
+      const endDayOffset = shiftDayStartHour > shiftNightStartHour ? 0 : 1;
+      const end = new Date(
+        draftFrom.getFullYear(),
+        draftFrom.getMonth(),
+        draftFrom.getDate() + endDayOffset,
+        shiftDayStartHour,
+        0
+      );
       setDraftFrom(start);
       setDraftTo(end);
       return;
@@ -518,6 +546,7 @@ export function DateTimeRangePicker({
                     <button
                       type="button"
                       onClick={() => applyTimePreset('day_shift')}
+                      title={`Shift Siang (${pad2(shiftDayStartHour)}:00 – ${pad2(shiftNightStartHour)}:00)`}
                       className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-warning-soft border border-warning-line hover:opacity-90 text-warning font-medium transition-opacity cursor-pointer"
                     >
                       <Sun className="w-3 h-3" aria-hidden="true" /> Shift Siang
@@ -525,6 +554,7 @@ export function DateTimeRangePicker({
                     <button
                       type="button"
                       onClick={() => applyTimePreset('night_shift')}
+                      title={`Shift Malam (${pad2(shiftNightStartHour)}:00 – ${pad2(shiftDayStartHour)}:00)`}
                       className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-medium transition-colors cursor-pointer"
                     >
                       <Moon className="w-3 h-3" aria-hidden="true" /> Shift Malam

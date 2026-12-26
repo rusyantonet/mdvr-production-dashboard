@@ -11,7 +11,9 @@ import type {
   FleetDevice,
   GeofenceReportData,
   HistoryTrackData,
+  MultimediaReportData,
   ReportSummary,
+  ShiftSettings,
   TripReportData,
 } from '../types';
 import { formatEventLabel } from '../utils/format';
@@ -20,6 +22,7 @@ import { AlarmDetailTableCard } from './reports/AlarmDetailTableCard';
 import { DailyAlarmTrendCard, type DailyTrendChartRow } from './reports/DailyAlarmTrendCard';
 import { DmsShiftAnalyticsCard } from './reports/DmsShiftAnalyticsCard';
 import { GeofenceReportCard } from './reports/GeofenceReportCard';
+import { MultimediaReportCard } from './reports/MultimediaReportCard';
 import { ReportsFilterToolbar, type ReportSubTab } from './reports/ReportsFilterToolbar';
 import { ReportsKpiSection } from './reports/ReportsKpiSection';
 import {
@@ -28,6 +31,7 @@ import {
   formatBucketLabel,
   formatDayShort,
   MAX_HISTORY_TRACK_HOURS,
+  MAX_MULTIMEDIA_HOURS,
   MAX_REPORT_RANGE_DAYS,
   type RangePreset,
   toLocalDateTimeInput,
@@ -44,6 +48,7 @@ interface ReportsViewProps {
   darkMode: boolean;
   cartoDarkUrl?: string | null;
   customMaps?: CustomMapLayer[];
+  shiftSettings?: ShiftSettings | null;
   refreshToken: number;
   onInspectAlarm: (alarm: AlarmRecord, queue?: AlarmRecord[]) => void;
 }
@@ -54,6 +59,7 @@ export function ReportsView({
   darkMode,
   cartoDarkUrl = null,
   customMaps = [],
+  shiftSettings = null,
   refreshToken,
   onInspectAlarm,
 }: ReportsViewProps) {
@@ -85,6 +91,9 @@ export function ReportsView({
   const [historyTrack, setHistoryTrack] = useState<HistoryTrackData | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyLoadedSig, setHistoryLoadedSig] = useState<string | null>(null);
+  const [multimediaReport, setMultimediaReport] = useState<MultimediaReportData | null>(null);
+  const [multimediaError, setMultimediaError] = useState<string | null>(null);
+  const [multimediaLoadedSig, setMultimediaLoadedSig] = useState<string | null>(null);
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [activeBlockingCount, setActiveBlockingCount] = useState(0);
   const [activeSilentCount, setActiveSilentCount] = useState(0);
@@ -96,6 +105,7 @@ export function ReportsView({
   const tripRequestSeqRef = useRef(0);
   const geofenceRequestSeqRef = useRef(0);
   const historyRequestSeqRef = useRef(0);
+  const multimediaRequestSeqRef = useRef(0);
 
   const blockingLoading = activeBlockingCount > 0;
   const loading = blockingLoading || activeSilentCount > 0;
@@ -104,6 +114,7 @@ export function ReportsView({
   const tripAbortRef = useRef<AbortController | null>(null);
   const geofenceAbortRef = useRef<AbortController | null>(null);
   const historyAbortRef = useRef<AbortController | null>(null);
+  const multimediaAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
@@ -111,6 +122,7 @@ export function ReportsView({
       tripAbortRef.current?.abort();
       geofenceAbortRef.current?.abort();
       historyAbortRef.current?.abort();
+      multimediaAbortRef.current?.abort();
     };
   }, []);
 
@@ -325,6 +337,8 @@ export function ReportsView({
   const currentHistorySig = `${imei}|${appliedPreset}|${appliedCustomFrom}|${appliedCustomTo}`;
   const historyHasLoaded = Boolean(historyTrack && historyLoadedSig);
   const historyNeedsLoad = Boolean(imei && historyLoadedSig !== currentHistorySig);
+  const multimediaHasLoaded = Boolean(multimediaReport && multimediaLoadedSig);
+  const multimediaNeedsLoad = Boolean(imei && multimediaLoadedSig !== currentHistorySig);
 
   const loadHistoryTrack = useCallback(async () => {
     if (!imei) {
@@ -390,6 +404,70 @@ export function ReportsView({
     }
   }, [appliedPreset, appliedCustomFrom, appliedCustomTo, imei]);
 
+  const loadMultimediaReport = useCallback(async () => {
+    if (!imei) {
+      setMultimediaReport(null);
+      setMultimediaError(null);
+      setMultimediaLoadedSig(null);
+      setRangeError(null);
+      return;
+    }
+    const r = computeRange(
+      appliedPreset,
+      appliedCustomFrom,
+      appliedCustomTo,
+      MAX_MULTIMEDIA_HOURS
+    );
+    if (r.invalidOrder) {
+      const msg = 'Waktu mulai "Dari" tidak boleh lebih besar dari waktu selesai "Sampai".';
+      setRangeError(msg);
+      setMultimediaError(msg);
+      return;
+    }
+    if (r.exceedsMaxRange) {
+      const msg = `Rentang Multimedia Report maksimal adalah 1 hari (${MAX_MULTIMEDIA_HOURS} jam) per unit. Silakan perkecil rentang waktu.`;
+      setRangeError(msg);
+      setMultimediaError(msg);
+      return;
+    }
+    setRangeError(null);
+    setMultimediaError(null);
+    const seq = ++multimediaRequestSeqRef.current;
+    const reqSig = `${imei}|${appliedPreset}|${appliedCustomFrom}|${appliedCustomTo}`;
+    multimediaAbortRef.current?.abort();
+    const ac = new AbortController();
+    multimediaAbortRef.current = ac;
+
+    blockingCountRef.current += 1;
+    setActiveBlockingCount(blockingCountRef.current);
+    try {
+      const res = await api.getMultimediaReport(
+        {
+          imei,
+          from: r.from,
+          to: r.to,
+        },
+        ac.signal
+      );
+      if (seq !== multimediaRequestSeqRef.current || ac.signal.aborted) return;
+      setMultimediaReport(res.data);
+      setMultimediaLoadedSig(reqSig);
+    } catch (err) {
+      if (ac.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+      console.error('Multimedia report load failed:', err);
+      if (seq === multimediaRequestSeqRef.current) {
+        setMultimediaError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memuat data Multimedia DVR dari server.'
+        );
+      }
+    } finally {
+      blockingCountRef.current = Math.max(0, blockingCountRef.current - 1);
+      setActiveBlockingCount(blockingCountRef.current);
+    }
+  }, [appliedPreset, appliedCustomFrom, appliedCustomTo, imei]);
+
   // Fetch utama (dengan overlay layar penuh) untuk Safety, Trip, & GeoFence.
   // Khusus Tracking History: sengaja TIDAK auto-fetch saat klik unit/periode — menunggu tombol "Tampilkan Tracking".
   useEffect(() => {
@@ -410,12 +488,15 @@ export function ReportsView({
     }
   }, [reportTab, loadGeofenceReport]);
 
-  // Bersihkan hasil Tracking History bila unit dikosongkan
+  // Bersihkan hasil Tracking History & Multimedia bila unit dikosongkan
   useEffect(() => {
     if (!imei) {
       setHistoryTrack(null);
       setHistoryError(null);
       setHistoryLoadedSig(null);
+      setMultimediaReport(null);
+      setMultimediaError(null);
+      setMultimediaLoadedSig(null);
     }
   }, [imei]);
 
@@ -459,6 +540,11 @@ export function ReportsView({
     from: historyTrack?.range.from || range.from,
     to: historyTrack?.range.to || range.to,
   });
+  const multimediaExportUrl = api.getMultimediaCsvUrl({
+    imei: multimediaReport?.device.imei || imei || undefined,
+    from: multimediaReport?.range.from || range.from,
+    to: multimediaReport?.range.to || range.to,
+  });
   const historyPeriodLabel =
     appliedPreset === 'today'
       ? 'Hari Ini'
@@ -482,7 +568,7 @@ export function ReportsView({
   // PERF-FE-02: Memoize seluruh transformasi data chart & theme agar Recharts tidak re-render sia-sia
   const chartTheme = useMemo(() => buildChartTheme(darkMode), [darkMode]);
   const hasDimensionFilters =
-    reportTab === 'trip' || reportTab === 'history'
+    reportTab === 'trip' || reportTab === 'history' || reportTab === 'multimedia'
       ? Boolean(owner || imei)
       : reportTab === 'geofence'
         ? Boolean(owner || imei || geofenceAreaName)
@@ -617,6 +703,10 @@ export function ReportsView({
         blockingLoading={blockingLoading}
         historyHasLoaded={historyHasLoaded}
         historyNeedsLoad={historyNeedsLoad}
+        multimediaHasLoaded={multimediaHasLoaded}
+        multimediaNeedsLoad={multimediaNeedsLoad}
+        shiftDayStartHour={shiftSettings?.shiftDayStartHour ?? 6}
+        shiftNightStartHour={shiftSettings?.shiftNightStartHour ?? 18}
         exportUrl={
           reportTab === 'trip'
             ? tripExportUrl
@@ -624,7 +714,9 @@ export function ReportsView({
               ? geofenceExportUrl
               : reportTab === 'history'
                 ? historyExportUrl
-                : exportUrl
+                : reportTab === 'multimedia'
+                  ? multimediaExportUrl
+                  : exportUrl
         }
         onSelectPreset={(k) => {
           if (k === 'custom') {
@@ -654,6 +746,7 @@ export function ReportsView({
         }}
         onRefresh={() => setManualFetchSeq((n) => n + 1)}
         onLoadHistoryTrack={loadHistoryTrack}
+        onLoadMultimedia={loadMultimediaReport}
         onOwnerChange={(val) => {
           setOwner(val);
           setImei('');
@@ -709,9 +802,13 @@ export function ReportsView({
                 ? historyTrack
                   ? 'Memperbarui Tracking History rute unit...'
                   : 'Memuat Tracking History rute unit...'
-                : summary
-                  ? 'Memperbarui laporan & analitik...'
-                  : 'Memuat laporan & analitik periode...'
+                : reportTab === 'multimedia'
+                  ? multimediaReport
+                    ? 'Memperbarui daftar DVR Multimedia...'
+                    : 'Memuat daftar DVR Video & Image...'
+                  : summary
+                    ? 'Memperbarui laporan & analitik...'
+                    : 'Memuat laporan & analitik periode...'
         }
         sublabel={
           reportTab === 'trip'
@@ -720,7 +817,9 @@ export function ReportsView({
               ? 'Mengumpulkan aktivitas masuk/keluar area GeoFence & durasi tinggal (dwell time) armada'
               : reportTab === 'history'
                 ? 'Mengunduh titik GPS, segmen berhenti, profil kecepatan, dan pin alarm safety sepanjang rute'
-                : 'Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada'
+                : reportTab === 'multimedia'
+                  ? 'Mengambil daftar rekaman Video & Image DVR dari server produksi'
+                  : 'Menghitung tren alarm harian, safety scorecard, dan analisis kecepatan armada'
         }
       />
 
@@ -762,6 +861,16 @@ export function ReportsView({
           onLoadTrack={loadHistoryTrack}
           onSelectImei={(nextImei) => setImei(nextImei)}
           onInspectAlarm={onInspectAlarm}
+        />
+      ) : reportTab === 'multimedia' ? (
+        <MultimediaReportCard
+          data={multimediaReport}
+          selectedDevice={ownerScopedDevices.find((d) => d.imei === imei) || null}
+          periodLabel={historyPeriodLabel}
+          loading={blockingLoading}
+          error={multimediaError}
+          needsLoad={multimediaNeedsLoad}
+          onLoad={loadMultimediaReport}
         />
       ) : (
         <>

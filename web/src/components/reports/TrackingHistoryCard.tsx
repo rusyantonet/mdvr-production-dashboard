@@ -506,7 +506,7 @@ export function TrackingHistoryCard({
             {summary.alarmCount}
           </div>
           <div className="mt-0.5 text-[11px] text-ink-muted truncate">
-            {categoryBreakdown || 'Tidak ada pelanggaran safety'}
+            {categoryBreakdown || 'Tidak ada event safety'}
           </div>
         </div>
       </div>

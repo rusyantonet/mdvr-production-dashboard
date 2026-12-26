@@ -660,3 +660,83 @@ export interface WebhookTestResult {
   errorMessage: string;
   responseSnippet: string;
 }
+
+export interface ShiftSettings {
+  userId: string;
+  timezoneOffsetHours: number;
+  shiftDayStartHour: number;
+  shiftNightStartHour: number;
+  isCustom: boolean;
+  updatedAt: string | null;
+}
+
+export interface MultimediaFileItem {
+  id: string;
+  imei: string;
+  trackerName: string;
+  mediaType: 'video' | 'image';
+  fileName: string;
+  channel: number;
+  channelLabel: string;
+  startTime: string;
+  endTime: string;
+  occurredAt: string;
+  duration: string;
+  durationSec: number;
+  fileSizeBytes: number;
+  fileSizeLabel: string;
+  eventCode: number | null;
+  eventLabel: string;
+  category: 'DMS' | 'ADAS' | 'BSD' | 'OVERSPEED' | 'FACE' | 'NORMAL' | 'OTHER' | string;
+  isSafetyAlarm: boolean;
+  recordType: 'alarm' | 'normal';
+  bitStream: number;
+  latitude: number | null;
+  longitude: number | null;
+  mediaUrl: string;
+  playableUrl: string;
+  downloadUrl: string;
+}
+
+export interface MultimediaChannelStat {
+  channel: number;
+  channelLabel: string;
+  total: number;
+  videoCount: number;
+  imageCount: number;
+  sizeBytes: number;
+}
+
+export interface MultimediaReportData {
+  range: {
+    from: string;
+    to: string;
+    maxRangeHours: number;
+  };
+  device: {
+    imei: string;
+    trackerName: string;
+    trackerType: string;
+    online: boolean;
+    ownerAccounts: string[];
+    primaryOwner: string;
+  };
+  summary: {
+    totalFiles: number;
+    videoCount: number;
+    imageCount: number;
+    alarmCount: number;
+    normalCount: number;
+    safetyAlarmCount: number;
+    totalSizeBytes: number;
+    totalSizeLabel: string;
+    videoSizeBytes: number;
+    videoSizeLabel: string;
+    imageSizeBytes: number;
+    imageSizeLabel: string;
+    totalVideoDurationSec: number;
+    totalVideoDuration: string;
+    channels: MultimediaChannelStat[];
+  };
+  files: MultimediaFileItem[];
+}
